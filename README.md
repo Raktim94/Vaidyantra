@@ -6,11 +6,13 @@ Vaidyantra is hospital management software that starts at outpatient reception. 
 
 1. **Find or register a demo patient.** Search the register by four digit code or create a synthetic patient using a new code.
 2. **Book an appointment.** Choose general outpatient or follow-up service and a 30-minute slot. The demo uses one facility in Asia/Kolkata. PostgreSQL prevents a service or patient from being double-booked at the same time.
-3. **See availability before booking.** Available times respect both the service capacity and the selected patient’s bookings across services. The database confirms the final result. Keyed retries recover the same appointment after a lost response, including after later cancellation.
+3. **See availability before booking.** Available times respect both the service capacity and the selected patient’s bookings across services. The database confirms the final result. Keyed retries recover the same appointment after a lost response, including after later cancellation. Unresolved requests survive page closure in the same browser and origin, with an explicit retry when reception returns.
 4. **Review appointment history.** Expand a queue item to see its persisted status events and their recorded times in IST.
 5. **Manage arrivals.** Open the queue for a date, check a patient in, hand off a checked-in appointment, or cancel a scheduled appointment to release its slot. Changes are persisted and recorded as appointment events.
 
 The reception workspace follows a shared semantic token palette with light/dark themes, visible recovery states, status filtering, and a mobile layout. Queue totals describe the selected facility date; unavailable data is shown as unknown.
+
+Browser recovery stores only the synthetic patient ID, service, local time, request key and demo database ID. Keep this site’s browser data until requests are resolved. Storage denial blocks new bookings; clearing browser data or changing browser/origin removes this recovery path. A replaced demo database rejects old intents before booking.
 
 The current release is a loopback demo with synthetic data. A hospital pilot requires staff accounts and authorization, facility-specific workflows, and operational review. Clinical, pharmacy, finance, patient portal, and native client capabilities are covered in the design documents.
 

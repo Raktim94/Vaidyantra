@@ -68,6 +68,17 @@ func (a app) book(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
+	if instance := r.Header.Get("Demo-Instance"); instance != "" {
+		var current string
+		if err = tx.QueryRow(r.Context(), "SELECT id::text FROM demo_instance WHERE singleton").Scan(&current); err != nil {
+			databaseError(w, err)
+			return
+		}
+		if instance != current {
+			problem(w, 409, "This request belongs to a different demo database. It was not booked here. Check the current patient and queue before starting a new booking.")
+			return
+		}
+	}
 	if key != "" {
 		// Serialize retries of one intent, including requests arriving before commit.
 		if _, err = tx.Exec(r.Context(), "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", key); err != nil {
