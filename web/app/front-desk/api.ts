@@ -6,12 +6,12 @@ export class ApiError extends Error {
   constructor(message: string, public uncertain = false) { super(message); }
 }
 
-export async function api<T>(path: string, signal?: AbortSignal, change?: { method: string; data: object; key?: string }): Promise<T> {
+export async function api<T>(path: string, signal?: AbortSignal, change?: { method: string; data: object; key?: string; instance?: string }): Promise<T> {
   let response: Response;
   try {
     response = await fetch("/api/" + path, {
       signal, cache: "no-store",
-      ...(change ? { method: change.method, headers: { "Content-Type": "application/json", ...(change.key ? { "Idempotency-Key": change.key } : {}) }, body: JSON.stringify(change.data) } : {}),
+      ...(change ? { method: change.method, headers: { "Content-Type": "application/json", ...(change.key ? { "Idempotency-Key": change.key } : {}), ...(change.instance ? { "Demo-Instance": change.instance } : {}) }, body: JSON.stringify(change.data) } : {}),
     });
   } catch (error) {
     if (signal?.aborted) throw error;

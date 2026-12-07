@@ -1,3 +1,9 @@
+CREATE TABLE IF NOT EXISTS demo_instance (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    id uuid NOT NULL DEFAULT gen_random_uuid()
+);
+INSERT INTO demo_instance (singleton) VALUES (true) ON CONFLICT DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS patients (
     id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     alias text NOT NULL UNIQUE CHECK (alias ~ '^Demo Patient [0-9]{4}$')

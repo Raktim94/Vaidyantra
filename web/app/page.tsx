@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, ApiError, useResource } from "./front-desk/api";
+import { useBookingRecovery, type BookingIntent } from "./front-desk/booking-recovery";
 import { History } from "./front-desk/history";
-import { dateFormat, services, statuses, timeFormat, type Appointment, type Booking, type Patient, type Service, type Slot, type Status } from "./front-desk/model";
+import { dateFormat, services, statuses, timeFormat, type Appointment, type Patient, type Service, type Slot, type Status } from "./front-desk/model";
 
 export default function FrontDesk() {
   const [date, setDate] = useState("");
@@ -18,7 +19,11 @@ export default function FrontDesk() {
   const mutationLock = useRef(false);
   const [notice, setNotice] = useState("");
   const [failure, setFailure] = useState("");
-  const [pending, setPending] = useState<{ data: Booking; key: string } | null>(null);
+  const recovery = useBookingRecovery();
+  const demo = useResource<{ id: string }>("demo-instance", revision);
+  const lastInstance = useRef("");
+  const pending = recovery.intents[0] ?? null;
+  const paused = !recovery.ready || !demo.ready || Boolean(pending);
   const patients = useResource<Patient[]>("patients?code=" + encodeURIComponent(patientCode), revision);
   const queue = useResource<Appointment[]>(date ? "appointments?date=" + date : null, revision);
   const availability = useResource<Slot[]>(date && selected ? `availability?date=${date}&service=${service}&patientId=${selected.id}` : null, revision);
@@ -28,6 +33,15 @@ export default function FrontDesk() {
   const refresh = () => setRevision((value) => value + 1);
 
   useEffect(() => { setDate(dateFormat.format(new Date())); }, []);
+  useEffect(() => {
+    if (!demo.data) return;
+    if (lastInstance.current && lastInstance.current !== demo.data.id) {
+      setSelected(null); setSlot("");
+      setFailure("The demo database changed. Find the patient again before booking.");
+    }
+    lastInstance.current = demo.data.id;
+  }, [demo.data?.id]);
+  useEffect(() => { if (pending) setDate(pending.data.localTime.slice(0, 10)); }, [pending?.key]);
   useEffect(() => {
     function resume() { if (document.visibilityState === "visible") refresh(); }
     window.addEventListener("online", refresh);
@@ -46,31 +60,33 @@ export default function FrontDesk() {
 
   function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (paused) return;
     void change(async () => {
       const patient = await api<Patient>("patients", undefined, { method: "POST", data: { code } });
       setPatientCode(""); setSelected(patient); setCode(""); setSlot("");
     }, "Patient registered.");
   }
 
-  async function sendBooking(intent: { data: Booking; key: string }) {
+  async function sendBooking(intent: BookingIntent) {
     try {
-      await api("appointments", undefined, { method: "POST", data: intent.data, key: intent.key });
-      setPending(null); setSlot("");
+      await api("appointments", undefined, { method: "POST", data: intent.data, key: intent.key, instance: intent.instance });
+      setSlot("");
     } catch (error) {
-      if (error instanceof ApiError && error.uncertain) setPending(intent);
-      else setPending(null);
+      if (error instanceof ApiError && !error.uncertain) recovery.clear(intent);
       throw error;
     }
+    recovery.clear(intent);
   }
 
   function book(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected || !selectedSlot || pending) return;
-    const intent = { key: crypto.randomUUID(), data: { patientId: selected.id, service, localTime: date + "T" + slot } };
-    void change(() => sendBooking(intent), "Appointment booked.");
+    if (!selected || !selectedSlot || paused || !demo.data) return;
+    const intent = { key: crypto.randomUUID(), instance: demo.data.id, data: { patientId: selected.id, service, localTime: date + "T" + slot } };
+    void change(async () => { recovery.save(intent); await sendBooking(intent); }, "Appointment booked.");
   }
 
   function update(item: Appointment, status: Status) {
+    if (paused) return;
     if (status === "cancelled" && !window.confirm(`Cancel ${services[item.service]} for ${item.alias} at ${timeFormat.format(new Date(item.startsAt))} IST? This releases the slot.`)) return;
     void change(async () => {
       await api("appointments/" + item.id, undefined, { method: "PATCH", data: { status } });
@@ -89,42 +105,44 @@ export default function FrontDesk() {
       <main id="workspace" aria-busy={busy}>
         <header className="page-header"><div><p className="eyebrow">Outpatient reception</p><h1>Front desk</h1><p>Find a patient, reserve a time, and manage arrivals.</p></div><span className="demo-label">Synthetic data demo</span></header>
         <div className="day-bar">
-          <label>Booking and queue date<input type="date" value={date} disabled={busy || Boolean(pending)} onChange={(event) => { setDate(event.target.value); setSlot(""); }} /></label>
+          <label>Booking and queue date<input type="date" value={date} disabled={busy || paused} onChange={(event) => { setDate(event.target.value); setSlot(""); }} /></label>
           <div className="day-context"><strong>India Standard Time</strong><span>08:00–18:00 · 30-minute appointments</span></div>
           <button className="secondary" onClick={refresh} disabled={busy}>Refresh</button>
         </div>
         <div className="feedback" aria-live="polite">{busy && <p>Saving changes…</p>}{notice && <p className="success">{notice}</p>}</div>
         {failure && <p role="alert" className="error">{failure} {!pending && "Your entries are preserved. Refresh to check the current records before retrying."}</p>}
-        {pending && <section className="recovery" aria-label="Unconfirmed booking"><h2>Check the booking result</h2><p>{services[pending.data.service]} · {pending.data.localTime.replace("T", " at ")} IST</p><p>Keep this page open. Retry this exact request to recover its result without creating a second booking.</p><button disabled={busy} onClick={() => void change(() => sendBooking(pending), "Booking request confirmed. Check its current status in the queue.")}>Retry original booking</button></section>}
+        {demo.error && <p role="alert" className="error">The demo database could not be identified. Changes are paused. Refresh to retry.</p>}
+        {recovery.error && <p role="alert" className="error">{recovery.error}</p>}
+        {pending && <section className="recovery" aria-label="Unconfirmed booking"><h2>Check the booking result</h2><p>Patient reference #{pending.data.patientId} · {services[pending.data.service]} · {pending.data.localTime.replace("T", " at ")} IST</p><p>This request is saved in this browser. Retry it to confirm the result; if it never reached the server, this will book the original time. No request is sent automatically. Keep this site’s browser data until recovery is complete.</p><p>{recovery.intents.length} unresolved booking request(s). Resolve each before making other changes.</p><button disabled={busy || !recovery.ready} onClick={() => void change(() => sendBooking(pending), "Booking request confirmed. Check its current status in the queue.")}>Retry original booking</button></section>}
         <div className="controls">
           <section id="patient-register" aria-labelledby="patients-heading">
             <div className="section-heading"><span className="step">01</span><div><h2 id="patients-heading">Find a patient</h2><p>Use a four digit synthetic patient code.</p></div></div>
             <form onSubmit={(event) => { event.preventDefault(); setPatientCode(String(new FormData(event.currentTarget).get("patientCode"))); setSelected(null); setSlot(""); }}>
-              <label>Find by patient code<input name="patientCode" pattern="[0-9]{4}" inputMode="numeric" maxLength={4} placeholder="e.g. 0042" disabled={busy || Boolean(pending)} /></label>
-              <button className="secondary" disabled={busy || Boolean(pending)}>Find patients</button>
+              <label>Find by patient code<input name="patientCode" pattern="[0-9]{4}" inputMode="numeric" maxLength={4} placeholder="e.g. 0042" disabled={busy || paused} /></label>
+              <button className="secondary" disabled={busy || paused}>Find patients</button>
             </form>
             <p className="help">Leave blank to show the latest 100 patients.</p>
             {patients.loading && <p role="status">Loading patient register…</p>}
             {patients.error && <p role="alert" className="error">Could not load the patient register. <button className="secondary" onClick={refresh}>Retry register</button></p>}
             {patients.ready && !patients.data?.length && <p>No patients found. Check the code or register a new demo patient.</p>}
             <div className="register-block"><h3>New patient?</h3><form onSubmit={register}>
-              <label>New demo patient code<input value={code} onChange={(event) => setCode(event.target.value)} pattern="[0-9]{4}" inputMode="numeric" maxLength={4} placeholder="0042" required disabled={busy || Boolean(pending)} /></label>
-              <button className="secondary" disabled={busy || Boolean(pending)}>Register patient</button>
+              <label>New demo patient code<input value={code} onChange={(event) => setCode(event.target.value)} pattern="[0-9]{4}" inputMode="numeric" maxLength={4} placeholder="0042" required disabled={busy || paused} /></label>
+              <button className="secondary" disabled={busy || paused}>Register patient</button>
             </form></div>
           </section>
           <section aria-labelledby="booking-heading">
             <div className="section-heading"><span className="step">02</span><div><h2 id="booking-heading">Book an appointment</h2><p>Availability is checked against saved bookings.</p></div></div>
             <form onSubmit={book} className="booking-form">
-              <div className="field"><label htmlFor="booking-patient">Patient</label><select id="booking-patient" value={selected?.id ?? ""} onChange={(event) => { setSelected(patientOptions.find((p) => String(p.id) === event.target.value) ?? null); setSlot(""); }} required disabled={busy || Boolean(pending) || !patients.ready}>
+              <div className="field"><label htmlFor="booking-patient">Patient</label><select id="booking-patient" value={selected?.id ?? ""} onChange={(event) => { setSelected(patientOptions.find((p) => String(p.id) === event.target.value) ?? null); setSlot(""); }} required disabled={busy || paused || !patients.ready}>
                 <option value="">Select a demo patient</option>{patientOptions.map((p) => <option key={p.id} value={p.id}>{p.alias}</option>)}
               </select></div>
-              <div className="field"><label htmlFor="booking-service">Service</label><select id="booking-service" value={service} onChange={(event) => { setService(event.target.value as Service); setSlot(""); }} disabled={busy || Boolean(pending)}>{Object.entries(services).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></div>
-              <div className="field"><label htmlFor="booking-time">Time</label><select id="booking-time" value={selectedSlot ? slot : ""} onChange={(event) => setSlot(event.target.value)} required disabled={busy || Boolean(pending) || !availability.ready}>
+              <div className="field"><label htmlFor="booking-service">Service</label><select id="booking-service" value={service} onChange={(event) => { setService(event.target.value as Service); setSlot(""); }} disabled={busy || paused}>{Object.entries(services).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></div>
+              <div className="field"><label htmlFor="booking-time">Time</label><select id="booking-time" value={selectedSlot ? slot : ""} onChange={(event) => setSlot(event.target.value)} required disabled={busy || paused || !availability.ready}>
                 <option value="">{availability.loading ? "Checking availability…" : "Select an available time"}</option>
                 {availability.data?.map((item) => <option key={item.localTime} value={item.localTime} disabled={!item.available}>{item.localTime}{item.reason ? ` · ${item.reason}` : ""}</option>)}
               </select></div>
               <p className="help booking-help" role={availability.error ? "alert" : undefined}>{!selected ? "Find or register a patient to see available times." : availability.error ? "Availability could not be loaded. Refresh to retry." : availability.ready && !availability.data?.some((s) => s.available) ? "No available times. Choose another service or date." : "Choose a time to book for the selected date. Capacity is confirmed when saved."}</p>
-              <button disabled={busy || Boolean(pending) || !date || !selectedSlot || !patients.ready}>Book appointment</button>
+              <button disabled={busy || paused || !date || !selectedSlot || !patients.ready}>Book appointment</button>
             </form>
           </section>
         </div>
@@ -135,7 +153,7 @@ export default function FrontDesk() {
           <div className="scroll"><table><caption className="sr-only">Appointments for {date}, India Standard Time</caption><thead><tr><th scope="col">Time · IST</th><th scope="col">Patient / service</th><th scope="col">Status</th><th scope="col">Next action</th></tr></thead>
             <tbody>{rows.map((item) => <tr key={item.id}>
               <td className="appointment-time">{timeFormat.format(new Date(item.startsAt))}</td><td><strong>{item.alias}</strong><span className="cell-meta">{services[item.service]} · #{item.id}</span></td><td><span className={`status status-${item.status}`}>{statuses[item.status]}</span></td>
-              <td><div className="row-actions">{item.status === "scheduled" && <><button disabled={busy || Boolean(pending) || !queue.ready} onClick={() => update(item, "checked_in")}>Check in</button><button className="secondary" disabled={busy || Boolean(pending) || !queue.ready} onClick={() => update(item, "cancelled")}>Cancel</button></>}{item.status === "checked_in" && <button disabled={busy || Boolean(pending) || !queue.ready} onClick={() => update(item, "handed_off")}>Hand off</button>}{item.status === "handed_off" && <span className="help">Reception complete</span>}{item.status === "cancelled" && <span className="help">Slot released</span>}</div><History id={item.id} revision={revision} /></td>
+              <td><div className="row-actions">{item.status === "scheduled" && <><button disabled={busy || paused || !queue.ready} onClick={() => update(item, "checked_in")}>Check in</button><button className="secondary" disabled={busy || paused || !queue.ready} onClick={() => update(item, "cancelled")}>Cancel</button></>}{item.status === "checked_in" && <button disabled={busy || paused || !queue.ready} onClick={() => update(item, "handed_off")}>Hand off</button>}{item.status === "handed_off" && <span className="help">Reception complete</span>}{item.status === "cancelled" && <span className="help">Slot released</span>}</div><History id={item.id} revision={revision} /></td>
             </tr>)}</tbody></table></div>}
         </section>
         <footer>One facility · Synthetic reception demo · Handoff records reception progress, not a completed consultation.</footer>

@@ -15,6 +15,15 @@ type slot struct {
 	Reason    string `json:"reason,omitempty"`
 }
 
+func (a app) demoInstance(w http.ResponseWriter, r *http.Request) {
+	var id string
+	if err := a.db.QueryRow(r.Context(), "SELECT id::text FROM demo_instance WHERE singleton").Scan(&id); err != nil {
+		databaseError(w, err)
+		return
+	}
+	respond(w, 200, map[string]string{"id": id})
+}
+
 // Availability is advisory; the database remains the final capacity authority.
 func (a app) availability(w http.ResponseWriter, r *http.Request) {
 	day, err := time.ParseInLocation(time.DateOnly, r.URL.Query().Get("date"), a.zone)
