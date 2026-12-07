@@ -1,0 +1,1666 @@
+{
+  "date": "2026-12-07",
+  "scope": "global; exploratory secondary research",
+  "status": "candidate requirements; not field-validated",
+  "source_register": "SOURCES.md",
+  "area_count": 30,
+  "problem_count": 120,
+  "problems": [
+    {
+      "id": "HOSP-001",
+      "area": "Registration and identity",
+      "problem": "Possible duplicates and mixed identities",
+      "proposed_response": "Search before creation and queue uncertain matches for human review",
+      "owner_to_validate": "Registration supervisor",
+      "context_source_ids": [
+        8
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: possible duplicates and mixed identities. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-002",
+      "area": "Registration and identity",
+      "problem": "Incorrect or incomplete demographics",
+      "proposed_response": "Validate configurable fields and preserve correction history",
+      "owner_to_validate": "Registration supervisor",
+      "context_source_ids": [
+        8
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: incorrect or incomplete demographics. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-003",
+      "area": "Registration and identity",
+      "problem": "Unidentified emergency arrival",
+      "proposed_response": "Create temporary identity with controlled later reconciliation",
+      "owner_to_validate": "Registration supervisor",
+      "context_source_ids": [
+        8
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: unidentified emergency arrival. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-004",
+      "area": "Registration and identity",
+      "problem": "Shared phone numbers and family records",
+      "proposed_response": "Separate patient identity from contact and proxy identity",
+      "owner_to_validate": "Registration supervisor",
+      "context_source_ids": [
+        8
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: shared phone numbers and family records. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-005",
+      "area": "Appointments and queues",
+      "problem": "Two users claim the same slot",
+      "proposed_response": "Reserve capacity atomically with expiring holds",
+      "owner_to_validate": "Reception manager",
+      "context_source_ids": [
+        15
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: two users claim the same slot. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-006",
+      "area": "Appointments and queues",
+      "problem": "Clinician leave and overruns",
+      "proposed_response": "Reschedule affected bookings and communicate uncertain delay",
+      "owner_to_validate": "Reception manager",
+      "context_source_ids": [
+        15
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: clinician leave and overruns. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-007",
+      "area": "Appointments and queues",
+      "problem": "Walk-ins compete with booked visits",
+      "proposed_response": "Support locally approved queue and urgent-care policies",
+      "owner_to_validate": "Reception manager",
+      "context_source_ids": [
+        15
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: walk-ins compete with booked visits. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-008",
+      "area": "Appointments and queues",
+      "problem": "Cancelled slots remain unused",
+      "proposed_response": "Offer waitlist invitations with explicit expiry",
+      "owner_to_validate": "Reception manager",
+      "context_source_ids": [
+        15
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: cancelled slots remain unused. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-009",
+      "area": "Outpatient consultation",
+      "problem": "Relevant history is difficult to find",
+      "proposed_response": "Show longitudinal summary with source and date",
+      "owner_to_validate": "Clinical lead",
+      "context_source_ids": [
+        14,
+        16
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: relevant history is difficult to find. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-010",
+      "area": "Outpatient consultation",
+      "problem": "Unsigned or stale clinical notes",
+      "proposed_response": "Track draft and signed records with amendments",
+      "owner_to_validate": "Clinical lead",
+      "context_source_ids": [
+        14,
+        16
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: unsigned or stale clinical notes. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-011",
+      "area": "Outpatient consultation",
+      "problem": "Orders lack an accountable owner",
+      "proposed_response": "Assign order destination and responsible clinician",
+      "owner_to_validate": "Clinical lead",
+      "context_source_ids": [
+        14,
+        16
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: orders lack an accountable owner. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-012",
+      "area": "Outpatient consultation",
+      "problem": "Specialty forms differ",
+      "proposed_response": "Use versioned specialty templates after staff validation",
+      "owner_to_validate": "Clinical lead",
+      "context_source_ids": [
+        14,
+        16
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: specialty forms differ. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-013",
+      "area": "Emergency department",
+      "problem": "Unknown identity during urgent arrival",
+      "proposed_response": "Permit temporary registration without delaying care",
+      "owner_to_validate": "Emergency clinical lead",
+      "context_source_ids": [
+        1
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: unknown identity during urgent arrival. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-014",
+      "area": "Emergency department",
+      "problem": "Triage and reassessment tasks get lost",
+      "proposed_response": "Track clinician-approved priority and reassessment ownership",
+      "owner_to_validate": "Emergency clinical lead",
+      "context_source_ids": [
+        1
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: triage and reassessment tasks get lost. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-015",
+      "area": "Emergency department",
+      "problem": "Boarding obscures patient location",
+      "proposed_response": "Record actual location and accepted transfer status",
+      "owner_to_validate": "Emergency clinical lead",
+      "context_source_ids": [
+        1
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: boarding obscures patient location. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-016",
+      "area": "Emergency department",
+      "problem": "Emergency downtime blocks access",
+      "proposed_response": "Provide rehearsed paper workflow and reconciliation",
+      "owner_to_validate": "Emergency clinical lead",
+      "context_source_ids": [
+        1
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: emergency downtime blocks access. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-017",
+      "area": "Admission transfer and beds",
+      "problem": "A physically occupied bed looks available",
+      "proposed_response": "Separate reserved occupied cleaning and unavailable states",
+      "owner_to_validate": "Bed manager",
+      "context_source_ids": [
+        22
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: a physically occupied bed looks available. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-018",
+      "area": "Admission transfer and beds",
+      "problem": "Transfer request mistaken for acceptance",
+      "proposed_response": "Require receiving-team acknowledgment",
+      "owner_to_validate": "Bed manager",
+      "context_source_ids": [
+        22
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: transfer request mistaken for acceptance. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-019",
+      "area": "Admission transfer and beds",
+      "problem": "Bed type does not fit clinical needs",
+      "proposed_response": "Record clinician-verified resource constraints",
+      "owner_to_validate": "Bed manager",
+      "context_source_ids": [
+        22
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: bed type does not fit clinical needs. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-020",
+      "area": "Admission transfer and beds",
+      "problem": "Discharge paperwork delays bed turnover",
+      "proposed_response": "Coordinate readiness tasks and cleaning notification",
+      "owner_to_validate": "Bed manager",
+      "context_source_ids": [
+        22
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: discharge paperwork delays bed turnover. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-021",
+      "area": "Nursing and medication administration",
+      "problem": "Shift tasks disappear at handover",
+      "proposed_response": "Transfer pending tasks with receiver acknowledgment",
+      "owner_to_validate": "Nurse lead",
+      "context_source_ids": [
+        1,
+        4
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: shift tasks disappear at handover. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-022",
+      "area": "Nursing and medication administration",
+      "problem": "Medication omitted or given twice",
+      "proposed_response": "Record administration separately from dispensing",
+      "owner_to_validate": "Nurse lead",
+      "context_source_ids": [
+        1,
+        4
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: medication omitted or given twice. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-023",
+      "area": "Nursing and medication administration",
+      "problem": "Deterioration reassessment is missed",
+      "proposed_response": "Schedule locally approved observation tasks and escalation",
+      "owner_to_validate": "Nurse lead",
+      "context_source_ids": [
+        1,
+        4
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: deterioration reassessment is missed. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-024",
+      "area": "Nursing and medication administration",
+      "problem": "Falls and pressure-care checks lack ownership",
+      "proposed_response": "Use approved care tasks with completion and exception reasons",
+      "owner_to_validate": "Nurse lead",
+      "context_source_ids": [
+        1,
+        4
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: falls and pressure-care checks lack ownership. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-025",
+      "area": "Laboratory specimens",
+      "problem": "Wrong or unlabelled specimen",
+      "proposed_response": "Match order patient and specimen at collection",
+      "owner_to_validate": "Laboratory supervisor",
+      "context_source_ids": [
+        7
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: wrong or unlabelled specimen. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-026",
+      "area": "Laboratory specimens",
+      "problem": "Sample unsuitable for analysis",
+      "proposed_response": "Record rejection reason and recollection task",
+      "owner_to_validate": "Laboratory supervisor",
+      "context_source_ids": [
+        7
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: sample unsuitable for analysis. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-027",
+      "area": "Laboratory specimens",
+      "problem": "External send-out test disappears",
+      "proposed_response": "Track destination expected return and reconciliation",
+      "owner_to_validate": "Laboratory supervisor",
+      "context_source_ids": [
+        7
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: external send-out test disappears. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-028",
+      "area": "Laboratory specimens",
+      "problem": "Analyzer results mismatch local test codes",
+      "proposed_response": "Review mappings units and rejected interface messages",
+      "owner_to_validate": "Laboratory supervisor",
+      "context_source_ids": [
+        7
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: analyzer results mismatch local test codes. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-029",
+      "area": "Results and follow-up",
+      "problem": "Report delivered but no action taken",
+      "proposed_response": "Track review communication and follow-up separately",
+      "owner_to_validate": "Ordering clinician",
+      "context_source_ids": [
+        7,
+        9
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: report delivered but no action taken. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-030",
+      "area": "Results and follow-up",
+      "problem": "Responsible clinician is unavailable",
+      "proposed_response": "Escalate to configured coverage staff",
+      "owner_to_validate": "Ordering clinician",
+      "context_source_ids": [
+        7,
+        9
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: responsible clinician is unavailable. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-031",
+      "area": "Results and follow-up",
+      "problem": "Corrected report leaves old advice in use",
+      "proposed_response": "Version reports and notify responsible recipients",
+      "owner_to_validate": "Ordering clinician",
+      "context_source_ids": [
+        7,
+        9
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: corrected report leaves old advice in use. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-032",
+      "area": "Results and follow-up",
+      "problem": "Patient cannot access released report",
+      "proposed_response": "Provide authenticated report access and support queue",
+      "owner_to_validate": "Ordering clinician",
+      "context_source_ids": [
+        7,
+        9
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: patient cannot access released report. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-033",
+      "area": "Radiology and imaging",
+      "problem": "Order appointment and report are disconnected",
+      "proposed_response": "Track request scheduling performance and signed report",
+      "owner_to_validate": "Radiology lead",
+      "context_source_ids": [
+        18
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: order appointment and report are disconnected. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-034",
+      "area": "Radiology and imaging",
+      "problem": "Patient or study identity mismatch",
+      "proposed_response": "Reconcile patient and accession identifiers",
+      "owner_to_validate": "Radiology lead",
+      "context_source_ids": [
+        18
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: patient or study identity mismatch. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-035",
+      "area": "Radiology and imaging",
+      "problem": "Equipment unavailability causes cancellations",
+      "proposed_response": "Link maintenance status and affected appointments",
+      "owner_to_validate": "Radiology lead",
+      "context_source_ids": [
+        18
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: equipment unavailability causes cancellations. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-036",
+      "area": "Radiology and imaging",
+      "problem": "Outside images are unavailable",
+      "proposed_response": "Use authorized PACS import and provenance workflow",
+      "owner_to_validate": "Radiology lead",
+      "context_source_ids": [
+        18
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: outside images are unavailable. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-037",
+      "area": "Pharmacy POS",
+      "problem": "Dispensing chooses an ineligible batch",
+      "proposed_response": "Block expired recalled and quarantined stock",
+      "owner_to_validate": "Pharmacist in charge",
+      "context_source_ids": [
+        12,
+        14
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: dispensing chooses an ineligible batch. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-038",
+      "area": "Pharmacy POS",
+      "problem": "Prescription cannot be filled completely",
+      "proposed_response": "Record partial dispense and remaining authorized quantity",
+      "owner_to_validate": "Pharmacist in charge",
+      "context_source_ids": [
+        12,
+        14
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: prescription cannot be filled completely. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-039",
+      "area": "Pharmacy POS",
+      "problem": "POS retry creates duplicate transaction",
+      "proposed_response": "Use idempotent sale and stock transactions",
+      "owner_to_validate": "Pharmacist in charge",
+      "context_source_ids": [
+        12,
+        14
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: pos retry creates duplicate transaction. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-040",
+      "area": "Pharmacy POS",
+      "problem": "Returns silently re-enter saleable stock",
+      "proposed_response": "Separate refund from pharmacist-approved stock disposition",
+      "owner_to_validate": "Pharmacist in charge",
+      "context_source_ids": [
+        12,
+        14
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: returns silently re-enter saleable stock. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-041",
+      "area": "Medication procurement",
+      "problem": "Purchase order receipt and invoice disagree",
+      "proposed_response": "Match quantities and prices with discrepancy approval",
+      "owner_to_validate": "Procurement manager",
+      "context_source_ids": [
+        12,
+        16
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: purchase order receipt and invoice disagree. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-042",
+      "area": "Medication procurement",
+      "problem": "Supplier lead time is uncertain",
+      "proposed_response": "Track actual lead times and overdue orders",
+      "owner_to_validate": "Procurement manager",
+      "context_source_ids": [
+        12,
+        16
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: supplier lead time is uncertain. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-043",
+      "area": "Medication procurement",
+      "problem": "Emergency purchases bypass accountability",
+      "proposed_response": "Use explicit urgent approval path and audit",
+      "owner_to_validate": "Procurement manager",
+      "context_source_ids": [
+        12,
+        16
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: emergency purchases bypass accountability. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-044",
+      "area": "Medication procurement",
+      "problem": "Rejected goods are counted as usable",
+      "proposed_response": "Receive into inspection then accept or quarantine",
+      "owner_to_validate": "Procurement manager",
+      "context_source_ids": [
+        12,
+        16
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: rejected goods are counted as usable. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-045",
+      "area": "Stores and ward stock",
+      "problem": "Ward cupboards are invisible to central stock",
+      "proposed_response": "Track item batch location and movement",
+      "owner_to_validate": "Stores manager",
+      "context_source_ids": [
+        16
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: ward cupboards are invisible to central stock. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-046",
+      "area": "Stores and ward stock",
+      "problem": "Pack conversion corrupts quantities",
+      "proposed_response": "Define base units and verified conversion factors",
+      "owner_to_validate": "Stores manager",
+      "context_source_ids": [
+        16
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: pack conversion corrupts quantities. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-047",
+      "area": "Stores and ward stock",
+      "problem": "Physical counts disagree with ledger",
+      "proposed_response": "Record blind counts and approved adjustments",
+      "owner_to_validate": "Stores manager",
+      "context_source_ids": [
+        16
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: physical counts disagree with ledger. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-048",
+      "area": "Stores and ward stock",
+      "problem": "Inter-ward transfer arrives short",
+      "proposed_response": "Require dispatch receipt and discrepancy resolution",
+      "owner_to_validate": "Stores manager",
+      "context_source_ids": [
+        16
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: inter-ward transfer arrives short. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-049",
+      "area": "Expiry recalls and cold chain",
+      "problem": "Near-expiry stock is discovered too late",
+      "proposed_response": "List eligible batches and propose authorized transfer",
+      "owner_to_validate": "Pharmacist and quality lead",
+      "context_source_ids": [
+        12
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: near-expiry stock is discovered too late. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-050",
+      "area": "Expiry recalls and cold chain",
+      "problem": "Recalled stock is still available",
+      "proposed_response": "Quarantine matching lots across locations",
+      "owner_to_validate": "Pharmacist and quality lead",
+      "context_source_ids": [
+        12
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: recalled stock is still available. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-051",
+      "area": "Expiry recalls and cold chain",
+      "problem": "Temperature excursion is ignored",
+      "proposed_response": "Record excursion and qualified disposition",
+      "owner_to_validate": "Pharmacist and quality lead",
+      "context_source_ids": [
+        12
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: temperature excursion is ignored. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-052",
+      "area": "Expiry recalls and cold chain",
+      "problem": "Write-off is confused with disposal",
+      "proposed_response": "Create separate write-off and waste custody tasks",
+      "owner_to_validate": "Pharmacist and quality lead",
+      "context_source_ids": [
+        12
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: write-off is confused with disposal. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-053",
+      "area": "Waste generation and segregation",
+      "problem": "Waste category or container is wrong",
+      "proposed_response": "Apply facility-approved category and container policy",
+      "owner_to_validate": "Waste management lead",
+      "context_source_ids": [
+        2
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: waste category or container is wrong. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-054",
+      "area": "Waste generation and segregation",
+      "problem": "Waste origin cannot be traced",
+      "proposed_response": "Identify container generation location and time",
+      "owner_to_validate": "Waste management lead",
+      "context_source_ids": [
+        2
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: waste origin cannot be traced. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-055",
+      "area": "Waste generation and segregation",
+      "problem": "Manual weight entry is unreliable",
+      "proposed_response": "Store unit tare gross and net with validation",
+      "owner_to_validate": "Waste management lead",
+      "context_source_ids": [
+        2
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: manual weight entry is unreliable. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-056",
+      "area": "Waste generation and segregation",
+      "problem": "Sharps or chemical incidents are unreported",
+      "proposed_response": "Route incident to responsible safety staff",
+      "owner_to_validate": "Waste management lead",
+      "context_source_ids": [
+        2
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: sharps or chemical incidents are unreported. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-057",
+      "area": "Waste collection and disposal",
+      "problem": "Collection is overdue",
+      "proposed_response": "Alert against versioned local storage policy",
+      "owner_to_validate": "Waste management lead",
+      "context_source_ids": [
+        2
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: collection is overdue. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-058",
+      "area": "Waste collection and disposal",
+      "problem": "Pickup has no verifiable handover",
+      "proposed_response": "Record sender receiver time and destination",
+      "owner_to_validate": "Waste management lead",
+      "context_source_ids": [
+        2
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: pickup has no verifiable handover. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-059",
+      "area": "Waste collection and disposal",
+      "problem": "Treatment proof is missing",
+      "proposed_response": "Keep disposal pending until authorized evidence reviewed",
+      "owner_to_validate": "Waste management lead",
+      "context_source_ids": [
+        2
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: treatment proof is missing. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-060",
+      "area": "Waste collection and disposal",
+      "problem": "Duplicate scans inflate waste totals",
+      "proposed_response": "Use unique container events and deduplicated weights",
+      "owner_to_validate": "Waste management lead",
+      "context_source_ids": [
+        2
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: duplicate scans inflate waste totals. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-061",
+      "area": "Infection prevention and housekeeping",
+      "problem": "Room status changes before cleaning is complete",
+      "proposed_response": "Require defined cleaning task and supervisor exception",
+      "owner_to_validate": "IPC lead",
+      "context_source_ids": [
+        3
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: room status changes before cleaning is complete. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-062",
+      "area": "Infection prevention and housekeeping",
+      "problem": "Isolation requirements are not communicated",
+      "proposed_response": "Display scoped approved precautions to relevant staff",
+      "owner_to_validate": "IPC lead",
+      "context_source_ids": [
+        3
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: isolation requirements are not communicated. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-063",
+      "area": "Infection prevention and housekeeping",
+      "problem": "Cleaning supplies run out",
+      "proposed_response": "Link housekeeping stock to reorder tasks",
+      "owner_to_validate": "IPC lead",
+      "context_source_ids": [
+        3
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: cleaning supplies run out. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-064",
+      "area": "Infection prevention and housekeeping",
+      "problem": "Surveillance data lacks denominators",
+      "proposed_response": "Record locally defined definitions and denominator sources",
+      "owner_to_validate": "IPC lead",
+      "context_source_ids": [
+        3
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: surveillance data lacks denominators. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-065",
+      "area": "Theatre and sterile services",
+      "problem": "Team room and equipment availability conflict",
+      "proposed_response": "Coordinate resource readiness and approved scheduling",
+      "owner_to_validate": "Theatre coordinator",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: team room and equipment availability conflict. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-066",
+      "area": "Theatre and sterile services",
+      "problem": "Required implant or instrument is missing",
+      "proposed_response": "Reserve supplies and confirm readiness",
+      "owner_to_validate": "Theatre coordinator",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: required implant or instrument is missing. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-067",
+      "area": "Theatre and sterile services",
+      "problem": "Sterilized tray cannot be traced",
+      "proposed_response": "Record tray cycle release and procedure linkage",
+      "owner_to_validate": "Theatre coordinator",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: sterilized tray cannot be traced. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-068",
+      "area": "Theatre and sterile services",
+      "problem": "Case cancellation reason is lost",
+      "proposed_response": "Capture reason and downstream stock or booking changes",
+      "owner_to_validate": "Theatre coordinator",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: case cancellation reason is lost. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-069",
+      "area": "Blood bank and transfusion",
+      "problem": "Component availability and expiry are unclear",
+      "proposed_response": "Track component-level state and controlled reservations",
+      "owner_to_validate": "Blood bank lead",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: component availability and expiry are unclear. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-070",
+      "area": "Blood bank and transfusion",
+      "problem": "Sample and recipient identities diverge",
+      "proposed_response": "Use approved identity and compatibility checkpoints",
+      "owner_to_validate": "Blood bank lead",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: sample and recipient identities diverge. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-071",
+      "area": "Blood bank and transfusion",
+      "problem": "Issued component is not reconciled",
+      "proposed_response": "Track issue return transfusion and disposal outcomes",
+      "owner_to_validate": "Blood bank lead",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: issued component is not reconciled. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-072",
+      "area": "Blood bank and transfusion",
+      "problem": "Transfusion reaction is not escalated",
+      "proposed_response": "Provide clinician-led reaction reporting and investigation",
+      "owner_to_validate": "Blood bank lead",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: transfusion reaction is not escalated. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-073",
+      "area": "Discharge and continuity",
+      "problem": "Discharge tasks have no common owner",
+      "proposed_response": "Show readiness and named pending dependencies",
+      "owner_to_validate": "Ward clinical lead",
+      "context_source_ids": [
+        5
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: discharge tasks have no common owner. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-074",
+      "area": "Discharge and continuity",
+      "problem": "Pending tests are abandoned after discharge",
+      "proposed_response": "Assign continuing result follow-up responsibility",
+      "owner_to_validate": "Ward clinical lead",
+      "context_source_ids": [
+        5
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: pending tests are abandoned after discharge. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-075",
+      "area": "Discharge and continuity",
+      "problem": "Patient does not understand instructions",
+      "proposed_response": "Provide reviewed plain-language plan and teach-back record",
+      "owner_to_validate": "Ward clinical lead",
+      "context_source_ids": [
+        5
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: patient does not understand instructions. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-076",
+      "area": "Discharge and continuity",
+      "problem": "Follow-up appointment is not arranged",
+      "proposed_response": "Track booked appointment or documented referral handover",
+      "owner_to_validate": "Ward clinical lead",
+      "context_source_ids": [
+        5
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: follow-up appointment is not arranged. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-077",
+      "area": "Billing and cashier",
+      "problem": "Services performed are missing from charges",
+      "proposed_response": "Reconcile completed billable services with charge ledger",
+      "owner_to_validate": "Finance supervisor",
+      "context_source_ids": [
+        14,
+        16
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: services performed are missing from charges. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-078",
+      "area": "Billing and cashier",
+      "problem": "Discounts refunds and voids lack approval",
+      "proposed_response": "Use approval limits and immutable reversal records",
+      "owner_to_validate": "Finance supervisor",
+      "context_source_ids": [
+        14,
+        16
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: discounts refunds and voids lack approval. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-079",
+      "area": "Billing and cashier",
+      "problem": "Payment status is guessed after timeout",
+      "proposed_response": "Reconcile provider references before marking paid",
+      "owner_to_validate": "Finance supervisor",
+      "context_source_ids": [
+        14,
+        16
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: payment status is guessed after timeout. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-080",
+      "area": "Billing and cashier",
+      "problem": "Cash totals differ at shift close",
+      "proposed_response": "Use till sessions reconciliation and variance explanation",
+      "owner_to_validate": "Finance supervisor",
+      "context_source_ids": [
+        14,
+        16
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: cash totals differ at shift close. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-081",
+      "area": "Insurance and payer claims",
+      "problem": "Coverage authorization is missing",
+      "proposed_response": "Track payer response documents and expiry",
+      "owner_to_validate": "Claims supervisor",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: coverage authorization is missing. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-082",
+      "area": "Insurance and payer claims",
+      "problem": "Claims rejected for incomplete data",
+      "proposed_response": "Validate required payer fields and manage rejection queue",
+      "owner_to_validate": "Claims supervisor",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: claims rejected for incomplete data. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-083",
+      "area": "Insurance and payer claims",
+      "problem": "Patient liability is unclear",
+      "proposed_response": "Show estimates and reconciled final responsibility",
+      "owner_to_validate": "Claims supervisor",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: patient liability is unclear. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-084",
+      "area": "Insurance and payer claims",
+      "problem": "Denied claim loses appeal deadline",
+      "proposed_response": "Assign appeal ownership and policy deadline",
+      "owner_to_validate": "Claims supervisor",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: denied claim loses appeal deadline. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-085",
+      "area": "Staff rosters and credentials",
+      "problem": "Leave creates uncovered roles",
+      "proposed_response": "Flag coverage gaps for manager assignment",
+      "owner_to_validate": "HR and department lead",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: leave creates uncovered roles. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-086",
+      "area": "Staff rosters and credentials",
+      "problem": "Credential renewal is missed",
+      "proposed_response": "Track verification and renewal tasks",
+      "owner_to_validate": "HR and department lead",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: credential renewal is missed. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-087",
+      "area": "Staff rosters and credentials",
+      "problem": "Shift swaps bypass approval",
+      "proposed_response": "Require role eligibility and supervisor acceptance",
+      "owner_to_validate": "HR and department lead",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: shift swaps bypass approval. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-088",
+      "area": "Staff rosters and credentials",
+      "problem": "Attendance metrics hide unsafe workload",
+      "proposed_response": "Show workload context with restricted staff access",
+      "owner_to_validate": "HR and department lead",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: attendance metrics hide unsafe workload. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-089",
+      "area": "Equipment and facilities",
+      "problem": "Device location and availability are unknown",
+      "proposed_response": "Maintain asset inventory and service state",
+      "owner_to_validate": "Biomedical engineering lead",
+      "context_source_ids": [
+        13
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: device location and availability are unknown. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-090",
+      "area": "Equipment and facilities",
+      "problem": "Calibration or preventive service is overdue",
+      "proposed_response": "Schedule maintenance and restrict use per policy",
+      "owner_to_validate": "Biomedical engineering lead",
+      "context_source_ids": [
+        13
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: calibration or preventive service is overdue. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-091",
+      "area": "Equipment and facilities",
+      "problem": "Repair does not restore readiness reliably",
+      "proposed_response": "Record qualified return-to-service confirmation",
+      "owner_to_validate": "Biomedical engineering lead",
+      "context_source_ids": [
+        13
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: repair does not restore readiness reliably. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-092",
+      "area": "Equipment and facilities",
+      "problem": "Oxygen power or water disruption is missed",
+      "proposed_response": "Log infrastructure incidents and contingency ownership",
+      "owner_to_validate": "Biomedical engineering lead",
+      "context_source_ids": [
+        13
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: oxygen power or water disruption is missed. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-093",
+      "area": "Patient portal and caregivers",
+      "problem": "Patients cannot complete booking unaided",
+      "proposed_response": "Provide accessible assisted and multilingual pathways",
+      "owner_to_validate": "Patient services lead",
+      "context_source_ids": [
+        10,
+        11
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: patients cannot complete booking unaided. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-094",
+      "area": "Patient portal and caregivers",
+      "problem": "Lab values appear without next steps",
+      "proposed_response": "Show reviewed context and care-team contact",
+      "owner_to_validate": "Patient services lead",
+      "context_source_ids": [
+        10,
+        11
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: lab values appear without next steps. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-095",
+      "area": "Patient portal and caregivers",
+      "problem": "Caregiver access is too broad",
+      "proposed_response": "Use verified scoped revocable proxy grants",
+      "owner_to_validate": "Patient services lead",
+      "context_source_ids": [
+        10,
+        11
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: caregiver access is too broad. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-096",
+      "area": "Patient portal and caregivers",
+      "problem": "Patient corrections silently overwrite records",
+      "proposed_response": "Route correction requests through accountable review",
+      "owner_to_validate": "Patient services lead",
+      "context_source_ids": [
+        10,
+        11
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: patient corrections silently overwrite records. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-097",
+      "area": "Nutrition laundry and transport",
+      "problem": "Meals conflict with current authorized diet",
+      "proposed_response": "Track reviewed diet order and delivery exceptions",
+      "owner_to_validate": "Support services manager",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: meals conflict with current authorized diet. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-098",
+      "area": "Nutrition laundry and transport",
+      "problem": "Linen availability or segregation fails",
+      "proposed_response": "Record issue return collection and stock status",
+      "owner_to_validate": "Support services manager",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: linen availability or segregation fails. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-099",
+      "area": "Nutrition laundry and transport",
+      "problem": "Porter or ambulance request has no owner",
+      "proposed_response": "Assign request acceptance pickup and arrival",
+      "owner_to_validate": "Support services manager",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: porter or ambulance request has no owner. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-100",
+      "area": "Nutrition laundry and transport",
+      "problem": "Support work competes without prioritization",
+      "proposed_response": "Show service queue with department-approved priorities",
+      "owner_to_validate": "Support services manager",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: support work competes without prioritization. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-101",
+      "area": "Maternity pediatrics and specialty care",
+      "problem": "Newborn and parent records are confused",
+      "proposed_response": "Maintain verified relationship and distinct identities",
+      "owner_to_validate": "Specialty clinical lead",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: newborn and parent records are confused. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-102",
+      "area": "Maternity pediatrics and specialty care",
+      "problem": "Age or specialty changes consent needs",
+      "proposed_response": "Configure reviewed local consent and proxy policies",
+      "owner_to_validate": "Specialty clinical lead",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: age or specialty changes consent needs. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-103",
+      "area": "Maternity pediatrics and specialty care",
+      "problem": "Recurring treatment has linked resource needs",
+      "proposed_response": "Coordinate longitudinal appointments and supplies",
+      "owner_to_validate": "Specialty clinical lead",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: recurring treatment has linked resource needs. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-104",
+      "area": "Maternity pediatrics and specialty care",
+      "problem": "Specialty orders require extra safeguards",
+      "proposed_response": "Use specialty-reviewed protocols outside generic MVP",
+      "owner_to_validate": "Specialty clinical lead",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: specialty orders require extra safeguards. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-105",
+      "area": "Mortuary and medico-legal records",
+      "problem": "Identity and custody documentation is incomplete",
+      "proposed_response": "Require controlled identity and custody checkpoints",
+      "owner_to_validate": "Authorized hospital officer",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: identity and custody documentation is incomplete. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-106",
+      "area": "Mortuary and medico-legal records",
+      "problem": "Release authority is unclear",
+      "proposed_response": "Record required authorization and recipient verification",
+      "owner_to_validate": "Authorized hospital officer",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: release authority is unclear. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-107",
+      "area": "Mortuary and medico-legal records",
+      "problem": "Sensitive documents have broad access",
+      "proposed_response": "Restrict roles and retain auditable access",
+      "owner_to_validate": "Authorized hospital officer",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: sensitive documents have broad access. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-108",
+      "area": "Mortuary and medico-legal records",
+      "problem": "Legal hold conflicts with normal deletion",
+      "proposed_response": "Track hold review and approved retention exceptions",
+      "owner_to_validate": "Authorized hospital officer",
+      "context_source_ids": [],
+      "evidence_status": "workflow hypothesis; direct evidence not reviewed",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: legal hold conflicts with normal deletion. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-109",
+      "area": "Quality incidents and complaints",
+      "problem": "Near misses go unreported",
+      "proposed_response": "Provide accessible reporting and feedback process",
+      "owner_to_validate": "Quality and patient relations lead",
+      "context_source_ids": [
+        1
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: near misses go unreported. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-110",
+      "area": "Quality incidents and complaints",
+      "problem": "Complaint is closed without resolution",
+      "proposed_response": "Assign investigation response and appeal ownership",
+      "owner_to_validate": "Quality and patient relations lead",
+      "context_source_ids": [
+        1
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: complaint is closed without resolution. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-111",
+      "area": "Quality incidents and complaints",
+      "problem": "Corrective actions are not completed",
+      "proposed_response": "Track action due date verification and recurrence",
+      "owner_to_validate": "Quality and patient relations lead",
+      "context_source_ids": [
+        1
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: corrective actions are not completed. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-112",
+      "area": "Quality incidents and complaints",
+      "problem": "Metrics hide definition changes",
+      "proposed_response": "Version measure definitions and preserve source denominators",
+      "owner_to_validate": "Quality and patient relations lead",
+      "context_source_ids": [
+        1
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: metrics hide definition changes. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-113",
+      "area": "Interoperability and data quality",
+      "problem": "Multiple systems use different identifiers",
+      "proposed_response": "Maintain verified cross-system identity mappings",
+      "owner_to_validate": "Integration lead",
+      "context_source_ids": [
+        19,
+        20
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: multiple systems use different identifiers. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-114",
+      "area": "Interoperability and data quality",
+      "problem": "Units codes or timestamps lose meaning",
+      "proposed_response": "Validate mappings profiles units and time zones",
+      "owner_to_validate": "Integration lead",
+      "context_source_ids": [
+        19,
+        20
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: units codes or timestamps lose meaning. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-115",
+      "area": "Interoperability and data quality",
+      "problem": "Failed interface messages vanish",
+      "proposed_response": "Use retry dead-letter queue and reconciliation",
+      "owner_to_validate": "Integration lead",
+      "context_source_ids": [
+        19,
+        20
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: failed interface messages vanish. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-116",
+      "area": "Interoperability and data quality",
+      "problem": "Import creates duplicate orders or results",
+      "proposed_response": "Use source identifiers idempotency and provenance",
+      "owner_to_validate": "Integration lead",
+      "context_source_ids": [
+        19,
+        20
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: import creates duplicate orders or results. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-117",
+      "area": "Security privacy and downtime",
+      "problem": "Shared accounts remove accountability",
+      "proposed_response": "Use individual identities roles and session controls",
+      "owner_to_validate": "IT and privacy lead",
+      "context_source_ids": [
+        21
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: shared accounts remove accountability. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-118",
+      "area": "Security privacy and downtime",
+      "problem": "Record links leak patient information",
+      "proposed_response": "Enforce record-level authorization and scoped downloads",
+      "owner_to_validate": "IT and privacy lead",
+      "context_source_ids": [
+        21
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: record links leak patient information. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-119",
+      "area": "Security privacy and downtime",
+      "problem": "Backup exists but cannot be restored",
+      "proposed_response": "Exercise restore with documented recovery objectives",
+      "owner_to_validate": "IT and privacy lead",
+      "context_source_ids": [
+        21
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: backup exists but cannot be restored. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    },
+    {
+      "id": "HOSP-120",
+      "area": "Security privacy and downtime",
+      "problem": "Network outage breaks daily work",
+      "proposed_response": "Use approved downtime procedure and conflict review",
+      "owner_to_validate": "IT and privacy lead",
+      "context_source_ids": [
+        21
+      ],
+      "evidence_status": "requirements hypothesis with domain context",
+      "automation_boundary": "Automate recording, reminders and routing; responsible staff approve clinical, financial or safety dispositions.",
+      "validation_question": "Walk through the most recent example of: network outage breaks daily work. Who handled it, what failed, and what existing tool was used?",
+      "measurement_candidate": "Frequency of this exception, time to resolution, unresolved backlog and staff correction rate; establish local definitions and baseline."
+    }
+  ]
+}

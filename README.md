@@ -1,21 +1,56 @@
 # Vaidyantra
 
-Vaidyantra is hospital management software. The current release is a local demo for outpatient reception. Register a synthetic patient with a four digit code, find that patient, and book a half hour appointment. The daily queue supports check-in, handoff, and cancellation. PostgreSQL prevents double booking at the same time for the same patient or service. Appointment creation and status changes record events in the same transaction.
+Vaidyantra is hospital management software that starts at outpatient reception. The first working release gives reception staff a way to find a patient, book an appointment, and track the visit from arrival to handoff.
 
-The demo uses one facility in the Asia/Kolkata time zone and one appointment per service per slot. Its API and UI are served from the same loopback address. Use a dedicated synthetic database. Staff authentication, access controls, and facility policy are required before a pilot.
+## What works today
 
-## Run
+1. **Find or register a demo patient.** Search the register by four digit code or create a synthetic patient using a new code.
+2. **Book an appointment.** Choose general outpatient or follow-up service and a 30-minute slot. The demo uses one facility in Asia/Kolkata. PostgreSQL prevents a service or patient from being double-booked at the same time.
+3. **Manage arrivals.** Open the queue for a date, check a patient in, hand off a checked-in appointment, or cancel a scheduled appointment to release its slot. Changes are persisted and recorded as appointment events.
 
-1. Use Node.js 26, Go 1.26.8 or later, and PostgreSQL 18.
-2. Provision a dedicated database and set `DATABASE_URL` to its connection string.
-3. In `web/`, run `npm ci` and `npm run build`.
-4. In `api/`, run `FRONT_DESK_DEMO=1 FRONT_DESK_WEB_DIR=../web/out go run .`.
-5. Open http://127.0.0.1:8080. Select a date, register a demo code such as `0042`, then book it from the appointment form.
+The current release is a loopback demo with synthetic data. A hospital pilot requires staff accounts and authorization, facility-specific workflows, and operational review. Clinical, pharmacy, finance, patient portal, and native client capabilities are covered in the design documents.
 
-The frontend follows Google's [web.dev forms guidance](https://web.dev/learn/html/forms) and [responsive accessibility guidance](https://web.dev/learn/design/accessibility) for labeled native controls, keyboard focus, and layouts that adapt to smaller screens.
+## Run the demo
 
-## Verify
+Prerequisites are Node.js 26, Go 1.26.8 or later, and PostgreSQL 18. Provision an empty PostgreSQL database dedicated to demo data and supply its connection string.
 
-Use a fresh test database for every run. Run `npm ci` and `npx playwright install chromium` from `web/`, then run `bash scripts/check.sh` from the project root. The script runs Go vet and unit tests with the race detector, builds the Next.js static frontend, and runs Chromium tests against the Go API and PostgreSQL. The workflow in `.github/workflows/check.yml` invokes these checks for pushes and pull requests.
+From a fresh checkout:
 
-See the [project requirements](requirements/PROJECT_REQUIREMENTS.md) and [verification record](VERIFICATION.md).
+```bash
+npm ci --prefix web
+npm run build --prefix web
+cd api
+export DATABASE_URL='postgres://USER:PASSWORD@127.0.0.1:5432/vaidyantra_demo'
+FRONT_DESK_DEMO=1 FRONT_DESK_WEB_DIR=../web/out go run .
+```
+
+Open [localhost:8080](http://127.0.0.1:8080). Register code `0042`, choose the date, and book a slot. Use the queue to check the patient in and hand off the appointment.
+
+## How it fits together
+
+- **Browser:** Next.js and TypeScript build a static frontend. Forms use native controls, visible labels, and keyboard focus based on [web.dev guidance](https://web.dev/learn/html/forms).
+- **Application:** The Go service serves the frontend and handles registration, bookings, and status changes.
+- **Data:** PostgreSQL stores patients, appointments, and status events. State changes and their events are written atomically.
+- **Planned clients and deployment:** Docker Compose is the proposed first deployment target, followed by Windows and shared mobile clients. The architecture also describes managed hosting and narrowly scoped Rust workloads.
+
+## Product design and research
+
+- [Project brief](requirements/PROJECT_REQUIREMENTS.md) explains the current release and its acceptance boundaries.
+- [Product requirements document](docs/PRD.md) covers the wider platform. The [requirements register](docs/hospital/REQUIREMENTS.md) and [workflow specifications](docs/hospital/WORKFLOWS.md) document proposed behavior, exceptions, and acceptance criteria.
+- [Research library](docs/research/README.md) includes the report, source register, 120 candidate problems, workflow discovery, and the validation plan. These are published-source findings and product hypotheses pending facility validation.
+- [Deployment architecture](docs/ARCHITECTURE.md) describes the Compose and managed cloud proposals, identity, background jobs, and recovery.
+- [Operational AI and OCR](docs/hospital/AI_SPEC.md) and [MCP](docs/hospital/MCP_SPEC.md) describe optional proposals and their access and approval boundaries.
+
+## Tests and CI
+
+Set `DATABASE_URL` to a fresh disposable database before each run. From the repository root:
+
+```bash
+npm ci --prefix web
+(cd web && npx playwright install chromium)
+bash scripts/check.sh
+```
+
+The script runs Go vet, unit tests with the race detector, the frontend build and type check, and Chromium end-to-end checks against PostgreSQL. The tests cover registration through handoff, persistence after reload, simultaneous bookings, and cancellation. [GitHub Actions](https://github.com/Raktim94/Vaidyantra/actions/workflows/check.yml) runs the same checks. See [verification notes](VERIFICATION.md) for recorded LOQ results.
+
+For changes, start with the relevant workflow or exception, keep sample records synthetic, and attach check results to the pull request.
