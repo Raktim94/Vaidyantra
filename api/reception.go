@@ -1,0 +1,111 @@
+package main
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type slot struct {
+	LocalTime string `json:"localTime"`
+	Available bool   `json:"available"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+// Availability is advisory; the database remains the final capacity authority.
+func (a app) availability(w http.ResponseWriter, r *http.Request) {
+	day, err := time.ParseInLocation(time.DateOnly, r.URL.Query().Get("date"), a.zone)
+	service := r.URL.Query().Get("service")
+	if err != nil || !validService(service) {
+		problem(w, 400, "Select a valid date and service.")
+		return
+	}
+	patientID := 0
+	if value := r.URL.Query().Get("patientId"); value != "" {
+		patientID, err = strconv.Atoi(value)
+		if err != nil || patientID < 1 {
+			problem(w, 400, "Select a valid patient.")
+			return
+		}
+		var exists bool
+		if err = a.db.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM patients WHERE id = $1)", patientID).Scan(&exists); err != nil {
+			databaseError(w, err)
+			return
+		}
+		if !exists {
+			problem(w, 404, "Patient not found.")
+			return
+		}
+	}
+	rows, err := a.db.Query(r.Context(), `SELECT starts_at, service = $3 FROM appointments
+  WHERE starts_at >= $1 AND starts_at < $2 AND status <> 'cancelled'
+  AND (service = $3 OR patient_id = $4)`, day, day.AddDate(0, 0, 1), service, patientID)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	defer rows.Close()
+	blocked := map[string]string{}
+	for rows.Next() {
+		var start time.Time
+		var sameService bool
+		if err = rows.Scan(&start, &sameService); err != nil {
+			databaseError(w, err)
+			return
+		}
+		reason := "Patient already booked"
+		if sameService {
+			reason = "Service fully booked"
+		}
+		blocked[start.In(a.zone).Format("15:04")] = reason
+	}
+	if err = rows.Err(); err != nil {
+		databaseError(w, err)
+		return
+	}
+	data := make([]slot, 0, (clinicCloseHour-clinicOpenHour)*60/slotMinutes)
+	for i := 0; i < (clinicCloseHour-clinicOpenHour)*60/slotMinutes; i++ {
+		local := day.Add(clinicOpenHour*time.Hour + time.Duration(i)*slotMinutes*time.Minute).Format("15:04")
+		reason := blocked[local]
+		data = append(data, slot{LocalTime: local, Available: reason == "", Reason: reason})
+	}
+	respond(w, 200, data)
+}
+
+type appointmentEvent struct {
+	ID         int64     `json:"id"`
+	Status     string    `json:"status"`
+	RecordedAt time.Time `json:"recordedAt"`
+}
+
+func (a app) history(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
+	if err != nil || id < 1 {
+		problem(w, 400, "Invalid appointment ID.")
+		return
+	}
+	var exists int
+	err = a.db.QueryRow(r.Context(), "SELECT id FROM appointments WHERE id = $1", id).Scan(&exists)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 404, "Appointment not found.")
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	rows, err := a.db.Query(r.Context(), `SELECT id, status, recorded_at FROM appointment_events WHERE appointment_id = $1 ORDER BY id`, id)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	data, err := pgx.CollectRows(rows, pgx.RowToStructByPos[appointmentEvent])
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	respond(w, 200, append([]appointmentEvent{}, data...))
+}

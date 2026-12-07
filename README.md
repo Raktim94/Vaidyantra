@@ -6,7 +6,11 @@ Vaidyantra is hospital management software that starts at outpatient reception. 
 
 1. **Find or register a demo patient.** Search the register by four digit code or create a synthetic patient using a new code.
 2. **Book an appointment.** Choose general outpatient or follow-up service and a 30-minute slot. The demo uses one facility in Asia/Kolkata. PostgreSQL prevents a service or patient from being double-booked at the same time.
-3. **Manage arrivals.** Open the queue for a date, check a patient in, hand off a checked-in appointment, or cancel a scheduled appointment to release its slot. Changes are persisted and recorded as appointment events.
+3. **See availability before booking.** Available times respect both the service capacity and the selected patient’s bookings across services. The database confirms the final result. Keyed retries recover the same appointment after a lost response, including after later cancellation.
+4. **Review appointment history.** Expand a queue item to see its persisted status events and their recorded times in IST.
+5. **Manage arrivals.** Open the queue for a date, check a patient in, hand off a checked-in appointment, or cancel a scheduled appointment to release its slot. Changes are persisted and recorded as appointment events.
+
+The reception workspace follows a shared semantic token palette with light/dark themes, visible recovery states, status filtering, and a mobile layout. Queue totals describe the selected facility date; unavailable data is shown as unknown.
 
 The current release is a loopback demo with synthetic data. A hospital pilot requires staff accounts and authorization, facility-specific workflows, and operational review. Clinical, pharmacy, finance, patient portal, and native client capabilities are covered in the design documents.
 
@@ -51,6 +55,14 @@ npm ci --prefix web
 bash scripts/check.sh
 ```
 
+The browser suite also checks patient conflicts across services, concurrent retries, history integrity, recovery after a deliberately lost response, queue errors, and reflow at 375/768/1440 pixels.
+
 The script runs Go vet, unit tests with the race detector, the frontend build and type check, and Chromium end-to-end checks against PostgreSQL. The tests cover registration through handoff, persistence after reload, simultaneous bookings, and cancellation. [GitHub Actions](https://github.com/Raktim94/Vaidyantra/actions/workflows/check.yml) runs the same checks. See [verification notes](VERIFICATION.md) for recorded LOQ results.
+
+## Reception API and design decisions
+
+- [API contract](docs/RECEPTION_API.md) documents availability, booking retry keys and event history.
+- [Reliability and code structure](docs/decisions/RECEPTION_RELIABILITY.md) records the design brief, refactor inventory and scoped issue progress.
+- [Focused security review](docs/decisions/RECEPTION_SECURITY.md) records source-visible controls and review limits.
 
 For changes, start with the relevant workflow or exception, keep sample records synthetic, and attach check results to the pull request.

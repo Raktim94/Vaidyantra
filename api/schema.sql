@@ -23,3 +23,12 @@ CREATE TABLE IF NOT EXISTS appointment_events (
     status text NOT NULL CHECK (status IN ('scheduled', 'checked_in', 'handed_off', 'cancelled')),
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+
+-- Retain request intent even after cancellation so a delayed retry cannot rebook.
+CREATE TABLE IF NOT EXISTS booking_requests (
+    request_key text PRIMARY KEY CHECK (length(request_key) BETWEEN 1 AND 128),
+    appointment_id integer NOT NULL REFERENCES appointments(id),
+    patient_id integer NOT NULL REFERENCES patients(id),
+    service text NOT NULL,
+    starts_at timestamptz NOT NULL
+);

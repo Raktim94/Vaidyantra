@@ -1,0 +1,13 @@
+export type Patient = { id: number; alias: string };
+export const services = { general: "General outpatient", "follow-up": "Follow-up" };
+export const statuses = { scheduled: "Scheduled", checked_in: "Checked in", handed_off: "Handed off", cancelled: "Cancelled" };
+export type Service = keyof typeof services;
+export type Status = keyof typeof statuses;
+export type Appointment = { id: number; alias: string; service: Service; startsAt: string; status: Status };
+export type Slot = { localTime: string; available: boolean; reason?: string };
+export type AppointmentEvent = { id: number; status: Status; recordedAt: string };
+export type Booking = { patientId: number; service: Service; localTime: string };
+export const zone = "Asia/Kolkata";
+export const dateFormat = new Intl.DateTimeFormat("sv-SE", { timeZone: zone, dateStyle: "short" });
+export const timeFormat = new Intl.DateTimeFormat("en-IN", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+export const eventFormat = new Intl.DateTimeFormat("en-IN", { timeZone: zone, dateStyle: "medium", timeStyle: "short" });

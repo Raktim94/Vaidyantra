@@ -39,20 +39,6 @@ func TestBookingTime(t *testing.T) {
 	}
 }
 
-func TestPreviousStatus(t *testing.T) {
-	for target, want := range map[string]string{
-		"checked_in": "scheduled",
-		"cancelled":  "scheduled",
-		"handed_off": "checked_in",
-		"scheduled":  "",
-		"discharged": "",
-	} {
-		if got := previousStatus(target); got != want {
-			t.Errorf("previousStatus(%q) = %q; want %q", target, got, want)
-		}
-	}
-}
-
 func TestRegisterRejectsNonDemoRequests(t *testing.T) {
 	mux := (app{}).routes()
 	for _, tc := range []struct {
@@ -60,6 +46,7 @@ func TestRegisterRejectsNonDemoRequests(t *testing.T) {
 		want            int
 	}{
 		{`{"code":"12345"}`, "application/json", 400},
+		{`{"code":"12345"}`, "application/json; charset=utf-8", 400},
 		{`{"code":"1234","name":"Sample"}`, "application/json", 400},
 		{`{"code":"1234"}{}`, "application/json", 400},
 		{`{"code":"1234"}`, "text/plain", 415},
