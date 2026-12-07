@@ -1,0 +1,20 @@
+{
+  "name": "hospital-front-desk",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "e2e": "node --test e2e/front-desk.mjs"
+  },
+  "dependencies": {
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "playwright": "1.65.2",
+    "typescript": "7.0.2"
+  }
+}

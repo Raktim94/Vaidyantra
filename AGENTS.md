@@ -1,17 +1,7 @@
-# Vaidyantra — agent instructions
+# Vaidyantra project instructions
 
-## Scope
+Vaidyantra is the hospital management software project. Use the [hospital project requirements](requirements/PROJECT_REQUIREMENTS.md) as the starting brief. The current implementation starts with outpatient reception. Record implementation, verification, and limitations in the hospital hackathon evidence pack. Keep all demo and test data synthetic.
 
-- Vaidyantra is the sole project for this hackathon. Keep all planning, research, design, implementation, tests, documentation, Codex evidence, and release work focused on Vaidyantra.
-- Follow [the project requirements](requirements/PROJECT_REQUIREMENTS.md) as the starting brief.
-- Do not continue, import, reference, or submit any previous project, code, requirements, research, designs, assets, or evidence as part of Vaidyantra. Build this project independently from its own brief and record only Vaidyantra work.
-- This is a Vaidyantra-specific boundary for this repository and hackathon. It does not alter or make claims about other repositories.
-- Do not commit credentials, confidential data, or real personal health, mood, financial, or journal entries.
+Use Next.js and TypeScript for the browser client, Go for application workflows, and PostgreSQL for authoritative records. Add Rust components when a backend workload calls for them. Keep appointment capacity and status changes enforced by the server and the database.
 
-## Work and evidence
-
-- Keep product scope, implementation status, and documentation truthful.
-- Use the challenge lifecycle stages and record actual work, tools, models, and results contemporaneously.
-- Never invent tests, implementation, user research, prior history, or Codex evidence.
-- Keep the README current after every 2–3 meaningful improvements and at major milestones.
-- Prefer small, reviewable changes. Make no paid-service commitment without explicit user authorization.
+Run the check script against a fresh PostgreSQL database on the LOQ before pushing changes. Use the GitHub Actions workflow to verify the pushed commit. Update the README as functionality and setup change.
