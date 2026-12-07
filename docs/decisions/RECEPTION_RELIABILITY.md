@@ -37,3 +37,16 @@ This slice advances issues #7 (availability and retry safety) and #38 (responsiv
 Continue completing and fixing GitHub issues, fix confirmed bugs when discovered, and raise new actionable issues for uncovered gaps. Each delivery loop reads the relevant PRD/workflow, implements a coherent slice, runs required checks, reviews the result, and updates the tracker/evidence. Do not mark broad phase tickets complete for partial work. Pause when accumulated old context costs more than it contributes, leaving a concise continuation record.
 
 Tracked concrete defects for this slice: #72 (ambiguous booking result recovery) and #73 (stale patient choices). The original #7 and #38 remain broader scope.
+
+## Page-closure recovery — issues #75 and #76
+
+Reception must recover an unresolved booking after losing its page as well as its response. Keep the existing semantic palette, native controls and recovery region; show patient reference, intended service/time, pending count and the effect of retry. The return visit never writes automatically. Broad facility, identity, holds and capacity work remain outside this slice.
+
+Untangle inventory and redesign before implementation:
+
+- The pending request lived in page state, so closing the component destroyed the only link to its durable server key. Colocate persistence, validation and cross-tab synchronization in `front-desk/booking-recovery.ts`; keep HTTP and rendering in their existing modules.
+- A shared list snapshot could make independently opened tabs overwrite each other. Give each intent its own storage entry, and clear only that entry after a definitive result. Retain the special case for uncertain transport/server responses because the outcome is genuinely unknown.
+- Local storage outlives disposable databases; integer patient IDs can be reused. Record one durable UUID per database and enforce it in Go inside the booking transaction before replay or insert. The reviewer found this concrete risk during the initial source review; it is tracked as #76 and fixed in this slice. Refresh also clears patient/time selections when it observes a changed database identity, preventing a stale selection from acquiring the replacement identity.
+- Retain server capacity constraints, payload-bound idempotency and explicit retry. Storage is not an authorization boundary. No speculative generalized persistence framework or additional dependency is needed.
+
+The two optional comment/test cleanups remain approved. New tests exercise observable workflow outcomes and transport/storage failures rather than mirroring helper internals. Formal assistive-technology and facility usability studies remain unverified.

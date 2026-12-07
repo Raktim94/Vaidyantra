@@ -50,6 +50,7 @@ func main() {
 
 func (a app) routes() *http.ServeMux {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/demo-instance", a.demoInstance)
 	mux.HandleFunc("GET /api/patients", a.patients)
 	mux.HandleFunc("POST /api/patients", a.register)
 	mux.HandleFunc("GET /api/appointments", a.queue)

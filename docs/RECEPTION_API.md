@@ -28,3 +28,13 @@ Keys remain optional for compatibility, but clients that need safe retries must 
 ## History
 
 `GET /api/appointments/1/events` returns `id`, `status`, and RFC3339 `recordedAt`, ordered by event ID. An unknown appointment returns 404 and a malformed ID returns 400. No actor identity is implied: individual accounts and protected audit access are separate future work.
+
+## Browser recovery and database identity
+
+`GET /api/demo-instance` returns `{ "id": "<UUID>" }`, a singleton identity created once per synthetic database. Schema initialization preserves it on ordinary restarts. It is an instance marker, not an authentication credential.
+
+Browser booking requests send this value in `Demo-Instance`. Go checks it inside the booking transaction before using the retry key or creating records; a mismatch returns 409 without booking. API clients omitting the header retain the existing nonpersistent contract. Any client persisting intents must bind them to this identity and send the header on every retry.
+
+The browser persists a separate localStorage entry per unresolved request before transport, containing the exact booking payload, key and database ID. Reloading or reopening on the same browser profile/origin displays an explicit retry; it never submits automatically. The retry can create the original booking if no earlier attempt reached the server. A confirmed response or definitive rejection clears only that intent. Network/5xx/unreadable responses retain it, including when other staff have cancelled the appointment. The queue describes its current status.
+
+Distinct requests do not overwrite each other across tabs; storage events synchronize the recovery list. Recovery blocks registration, new bookings and queue writes until all saved requests are resolved. Denied or invalid storage is visible and fails closed; write failure never sends an unrecorded booking, and failure to remove a confirmed intent leaves a safe same-key retry. Clearing site data, using another origin/profile or private-session expiry loses browser recovery. This synthetic-only persistence must be reconsidered alongside staff/facility scope and a protected-device retention policy before pilot data.

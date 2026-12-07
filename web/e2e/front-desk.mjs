@@ -130,10 +130,11 @@ test("booking retries return one durable result and one event, including after c
   } finally { await client.dispose(); }
 });
 
-test("lost booking response can recover the original result in the browser", { timeout: 60_000 }, async () => {
+test("lost committed response survives page closure and recovers a later cancellation", { timeout: 60_000 }, async () => {
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    let page = await context.newPage();
     page.setDefaultTimeout(10_000);
     await page.goto(baseURL);
     await page.getByLabel("New demo patient code").fill("0103");
@@ -154,12 +155,24 @@ test("lost booking response can recover the original result in the browser", { t
     const row = page.getByRole("row").filter({ hasText: "Demo Patient 0103" });
     await row.getByRole("cell", { name: "Scheduled", exact: true }).waitFor();
     assert.equal(await row.getByRole("button", { name: "Cancel", exact: true }).isDisabled(), true);
+    const before = await (await page.request.get(baseURL + "/api/appointments?date=2030-02-03")).json();
+    assert.equal((await page.request.patch(baseURL + `/api/appointments/${before[0].id}`, { data: { status: "cancelled" } })).status(), 200);
+    await page.close();
+    page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    await page.goto(baseURL);
+    await page.getByRole("heading", { name: "Check the booking result" }).waitFor();
+    assert.equal(await page.getByLabel("Booking and queue date").inputValue(), "2030-02-03");
+    const recoveredRow = page.getByRole("row").filter({ hasText: "Demo Patient 0103" });
+    await recoveredRow.getByRole("cell", { name: "Cancelled", exact: true }).waitFor();
     await page.getByRole("button", { name: "Retry original booking" }).click();
     await page.getByText("Booking request confirmed. Check its current status in the queue.", { exact: true }).waitFor();
-    assert.equal(await row.count(), 1);
-    await row.getByText("History", { exact: false }).click();
-    await row.getByRole("list").waitFor();
-    assert.equal(await row.getByRole("listitem").count(), 1);
+    assert.equal(await recoveredRow.count(), 1);
+    await recoveredRow.getByText("History", { exact: false }).click();
+    await recoveredRow.getByRole("list").waitFor();
+    assert.deepEqual(await recoveredRow.getByRole("listitem").locator("strong").allTextContents(), ["Scheduled", "Cancelled"]);
+    await page.reload();
+    assert.equal(await page.getByRole("heading", { name: "Check the booking result" }).count(), 0);
   } finally { await browser.close(); }
 });
 
@@ -187,6 +200,193 @@ test("reception has recoverable loading errors and responsive layouts", { timeou
     if (process.env.VISUAL_CAPTURE === "1") console.log("VISUAL_DARK:" + (await page.screenshot({ fullPage: true })).toString("base64"));
     await page.getByLabel("Show status").selectOption("scheduled");
     await page.getByText("No appointments with this status").waitFor();
+  } finally { await browser.close(); }
+});
+
+test("booking is saved before transport and can be sent after closing the original page", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext();
+    let page = await context.newPage();
+    page.setDefaultTimeout(8_000);
+    await page.goto(baseURL);
+    await page.getByLabel("New demo patient code").fill("0104");
+    await page.getByRole("button", { name: "Register patient" }).click();
+    await page.getByText("Patient registered.", { exact: true }).waitFor();
+    await page.getByLabel("Booking and queue date").fill("2030-02-04");
+    await page.getByLabel("Time", { exact: true }).selectOption("09:00");
+    let original, started, release, finished;
+    const began = new Promise((resolve) => { started = resolve; });
+    const gate = new Promise((resolve) => { release = resolve; });
+    const completed = new Promise((resolve) => { finished = resolve; });
+    await page.route("**/api/appointments", async (route) => {
+      const req = route.request();
+      original = { key: req.headers()["idempotency-key"], instance: req.headers()["demo-instance"], data: req.postDataJSON() };
+      const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem("vaidyantra.demo.booking.v1." + key)), original.key);
+      assert.deepEqual(stored, original);
+      started();
+      await gate;
+      try { await route.abort("failed"); } catch { /* Closing the page aborts its pending transport. */ }
+      finally { finished(); }
+    });
+    await page.getByRole("button", { name: "Book appointment", exact: true }).click();
+    await began;
+    await page.getByRole("heading", { name: "Check the booking result" }).waitFor();
+    assert.deepEqual(await (await page.request.get(baseURL + "/api/appointments?date=2030-02-04")).json(), []);
+    await page.close();
+    release(); await completed;
+    page = await context.newPage();
+    let reopenedPosts = 0;
+    page.on("request", (req) => { if (req.method() === "POST" && req.url().endsWith("/api/appointments")) reopenedPosts++; });
+    page.setDefaultTimeout(8_000);
+    await page.goto(baseURL);
+    await page.getByRole("heading", { name: "Check the booking result" }).waitFor();
+    // Closing an in-flight transport can still commit; reopening does not write.
+    assert.equal(reopenedPosts, 0);
+    await page.route("**/api/appointments", async (route) => {
+      assert.equal(route.request().headers()["idempotency-key"], original.key);
+      assert.deepEqual(route.request().postDataJSON(), original.data);
+      assert.equal(route.request().headers()["demo-instance"], original.instance);
+      await route.continue();
+    });
+    await page.getByRole("button", { name: "Retry original booking" }).click();
+    await page.getByText("Booking request confirmed. Check its current status in the queue.", { exact: true }).waitFor();
+    const rows = await (await page.request.get(baseURL + "/api/appointments?date=2030-02-04")).json();
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].status, "scheduled");
+    assert.equal((await (await page.request.get(baseURL + `/api/appointments/${rows[0].id}/events`)).json()).length, 1);
+  } finally { await browser.close(); }
+});
+
+test("recovery preserves distinct intents and synchronizes open tabs", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext();
+    const first = await context.newPage();
+    first.setDefaultTimeout(8_000);
+    await first.goto(baseURL);
+    const patientId = (await (await first.request.post(baseURL + "/api/patients", { data: { code: "0105" } })).json()).id;
+    const instance = (await (await first.request.get(baseURL + "/api/demo-instance")).json()).id;
+    await first.evaluate(({ patientId, instance }) => {
+      for (const [key, localTime] of [["multi-a", "2030-02-05T09:00"], ["multi-b", "2030-02-05T10:00"]]) {
+        localStorage.setItem("vaidyantra.demo.booking.v1." + key, JSON.stringify({ key, instance, data: { patientId, service: "general", localTime } }));
+      }
+    }, { patientId, instance });
+    await first.reload();
+    const second = await context.newPage();
+    second.setDefaultTimeout(8_000);
+    await second.goto(baseURL);
+    await first.getByText("2 unresolved booking request(s).", { exact: false }).waitFor();
+    await second.getByText("2 unresolved booking request(s).", { exact: false }).waitFor();
+    await first.getByRole("button", { name: "Retry original booking" }).click();
+    await second.getByText("1 unresolved booking request(s).", { exact: false }).waitFor();
+    assert.equal(await second.getByRole("button", { name: "Book appointment", exact: true }).isDisabled(), true);
+    await second.getByRole("button", { name: "Retry original booking" }).click();
+    await second.getByText("Booking request confirmed. Check its current status in the queue.", { exact: true }).waitFor();
+    await first.getByRole("heading", { name: "Check the booking result" }).waitFor({ state: "detached" });
+    const rows = await (await first.request.get(baseURL + "/api/appointments?date=2030-02-05")).json();
+    assert.equal(rows.length, 2);
+  } finally { await browser.close(); }
+});
+
+test("storage write failure never sends a booking and corrupt recovery blocks new writes", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8_000);
+    await page.goto(baseURL);
+    await page.getByLabel("New demo patient code").fill("0106");
+    await page.getByRole("button", { name: "Register patient" }).click();
+    await page.getByText("Patient registered.", { exact: true }).waitFor();
+    await page.getByLabel("Booking and queue date").fill("2030-02-06");
+    await page.getByLabel("Time", { exact: true }).selectOption("09:00");
+    let sent = 0;
+    page.on("request", (req) => { if (req.method() === "POST" && req.url().endsWith("/api/appointments")) sent++; });
+    await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException("Synthetic quota error", "QuotaExceededError"); }; });
+    await page.getByRole("button", { name: "Book appointment", exact: true }).click();
+    await page.getByRole("alert").filter({ hasText: "Browser booking recovery is unavailable" }).waitFor();
+    assert.equal(sent, 0);
+    assert.deepEqual(await (await page.request.get(baseURL + "/api/appointments?date=2030-02-06")).json(), []);
+    await page.reload();
+    await page.evaluate(() => { localStorage.setItem("vaidyantra.demo.booking.v1.corrupt", "{bad json"); });
+    await page.reload();
+    await page.getByRole("alert").filter({ hasText: "Browser booking recovery is unavailable" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Book appointment", exact: true }).isDisabled(), true);
+    assert.equal(await page.getByRole("button", { name: "Register patient", exact: true }).isDisabled(), true);
+  } finally { await browser.close(); }
+});
+
+test("a saved intent from a replaced database cannot book a reused patient ID", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 1000 } });
+    page.setDefaultTimeout(8_000);
+    await page.goto(baseURL);
+    const patientId = (await (await page.request.post(baseURL + "/api/patients", { data: { code: "0107" } })).json()).id;
+    const instance = (await (await page.request.get(baseURL + "/api/demo-instance")).json()).id;
+    assert.match(instance, /^[0-9a-f-]{36}$/);
+    await page.evaluate((patientId) => {
+      const intent = { key: "replaced-database", instance: crypto.randomUUID(), data: { patientId, service: "general", localTime: "2030-02-07T09:00" } };
+      localStorage.setItem("vaidyantra.demo.booking.v1." + intent.key, JSON.stringify(intent));
+    }, patientId);
+    await page.reload();
+    await page.getByRole("heading", { name: "Check the booking result" }).waitFor();
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    if (process.env.VISUAL_CAPTURE === "1") console.log("VISUAL_RECOVERY:" + (await page.screenshot({ fullPage: true })).toString("base64"));
+    await page.getByRole("button", { name: "Retry original booking" }).click();
+    await page.getByRole("alert").filter({ hasText: "different demo database" }).waitFor();
+    assert.deepEqual(await (await page.request.get(baseURL + "/api/appointments?date=2030-02-07")).json(), []);
+    // The stale intent is rejected before it can reserve capacity or a retry key.
+    const fresh = { patientId, service: "general", localTime: "2030-02-07T09:00" };
+    const response = await page.request.post(baseURL + "/api/appointments", { headers: { "Demo-Instance": instance, "Idempotency-Key": "replaced-database" }, data: fresh });
+    assert.equal(response.status(), 201);
+    const { id } = await response.json();
+    assert.equal((await (await page.request.get(baseURL + `/api/appointments/${id}/events`)).json()).length, 1);
+  } finally { await browser.close(); }
+});
+
+test("failure to clear recovery retains a safely replayable committed booking", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8_000);
+    await page.goto(baseURL);
+    await page.getByLabel("New demo patient code").fill("0108");
+    await page.getByRole("button", { name: "Register patient" }).click();
+    await page.getByText("Patient registered.", { exact: true }).waitFor();
+    await page.getByLabel("Booking and queue date").fill("2030-02-08");
+    await page.getByLabel("Time", { exact: true }).selectOption("09:00");
+    await page.evaluate(() => { Storage.prototype.removeItem = () => { throw new DOMException("Synthetic storage failure"); }; });
+    await page.getByRole("button", { name: "Book appointment", exact: true }).click();
+    await page.getByRole("alert").filter({ hasText: "browser recovery could not be cleared" }).waitFor();
+    await page.reload();
+    await page.getByRole("button", { name: "Retry original booking" }).click();
+    await page.getByText("Booking request confirmed. Check its current status in the queue.", { exact: true }).waitFor();
+    const rows = await (await page.request.get(baseURL + "/api/appointments?date=2030-02-08")).json();
+    assert.equal(rows.length, 1);
+    assert.equal((await (await page.request.get(baseURL + `/api/appointments/${rows[0].id}/events`)).json()).length, 1);
+  } finally { await browser.close(); }
+});
+
+test("refreshing a replaced database clears the previously selected patient", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8_000);
+    await page.goto(baseURL);
+    await page.getByLabel("New demo patient code").fill("0109");
+    await page.getByRole("button", { name: "Register patient" }).click();
+    await page.getByText("Patient registered.", { exact: true }).waitFor();
+    await page.getByLabel("Booking and queue date").fill("2030-02-09");
+    await page.getByLabel("Time", { exact: true }).selectOption("09:00");
+    const selector = page.getByLabel("Patient", { exact: true });
+    assert.notEqual(await selector.inputValue(), "");
+    await page.route("**/api/demo-instance", (route) => route.fulfill({ status: 200, contentType: "application/json", body: '{"id":"11111111-1111-4111-8111-111111111111"}' }));
+    await page.route("**/api/patients?**", (route) => route.fulfill({ status: 200, contentType: "application/json", body: '[{"id":1,"alias":"Demo Patient 9999"}]' }));
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await page.getByRole("alert").filter({ hasText: "The demo database changed" }).waitFor();
+    assert.equal(await selector.inputValue(), "");
+    assert.equal(await page.getByRole("button", { name: "Book appointment", exact: true }).isDisabled(), true);
   } finally { await browser.close(); }
 });
 
