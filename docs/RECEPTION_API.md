@@ -27,7 +27,9 @@ Keys remain optional for compatibility, but clients that need safe retries must 
 
 ## History
 
-`GET /api/appointments/1/events?instance=<queue row instance>` returns `id`, `status`, and RFC3339 `recordedAt`, ordered by event ID. An unknown appointment returns 404 and a malformed ID returns 400. No actor identity is implied: individual accounts and protected audit access are separate future work.
+`GET /api/appointments/1/events?instance=<queue row instance>` returns `id`, `status`, and RFC3339 `recordedAt`, ordered by event ID. An unknown appointment returns 404 and a malformed ID returns 400.
+
+In staff mode, a successful new registration, booking, or status change returns an `X-Request-ID` header. PostgreSQL records that server-generated ID with the authenticated actor, facility, instance, action, record ID, source and time in the same transaction. Booking replays return the original appointment ID without a new audit row. Staff audit records are internal. The history response keeps its existing fields.
 
 ## Browser recovery and database identity
 

@@ -21,4 +21,12 @@ Run the check script against a fresh PostgreSQL database on the LOQ before pushi
 - The current reception data model belongs to one synthetic installation; database-instance provenance prevents stale browser references being reused after replacement. This does not implement multiple facility policies.
 - Staff identity provider and pilot facility remain unselected. OIDC integration must verify identity before issuing a session; browser-provided actor, role or facility values cannot grant access.
 - Loopback host/origin checks protect the synthetic browser boundary and are not authentication. Staff sessions must be independently revocable and permissions must be checked on the server.
+- Derive staff write attribution from authenticated server context and record it in the transaction applying the write. Preserve anonymous demo compatibility and the public appointment history shape.
 - Continue authorized coding, testing, pushing, and merge verification without routine approvals. Ask before deletions or disruptive operations. Keep prompts stable, reads targeted, and handoffs concise. Use smaller agents for independent routine work when requested and available.
+
+## Codex context and tool output
+
+- Keep the initial project instructions stable. Add current task details in the next message or a short handoff. Prompt caching depends on matching input prefixes and the selected model.
+- On the Mac, use `rtk` explicitly for compact routine Git output, `jq` for selected JSON fields, and `ast-grep` for structural searches. Use `rg` for text. Keep raw logs when needed, then read failures or small excerpts directly. Leave the LOQ runner and its exit status intact.
+- At a meaningful boundary, save the current branch, verified results, pending work and ownership under `../evidence/`. Use CLI `/new` for a fresh chat or `/compact` to stay in the current chat. Stop the old writer before the new one takes over.
+- When delegation is requested, use a smaller model for independent routine reads and summaries when available. Keep implementation and integration decisions with the lead. Reserve the Batch API for separately authorized, noninteractive API work.

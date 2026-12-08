@@ -70,3 +70,18 @@ CREATE TABLE IF NOT EXISTS staff_sessions (
     FOREIGN KEY (staff_id, facility_id) REFERENCES staff_grants(staff_id, facility_id) ON DELETE CASCADE,
     CHECK (expires_at > created_at)
 );
+
+-- Keep the recorded identity and scope after a grant or account is removed.
+CREATE TABLE IF NOT EXISTS staff_reception_audit (
+    request_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    staff_id uuid NOT NULL,
+    facility_id uuid NOT NULL,
+    instance_id uuid NOT NULL,
+    recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    source text NOT NULL DEFAULT 'staff_api' CHECK (source = 'staff_api'),
+    action text NOT NULL CHECK (action IN (
+        'patient.register', 'appointment.book', 'appointment.checked_in',
+        'appointment.handed_off', 'appointment.cancelled'
+    )),
+    record_id integer NOT NULL CHECK (record_id > 0)
+);

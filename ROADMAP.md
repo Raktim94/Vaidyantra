@@ -12,7 +12,7 @@ This roadmap separates the working synthetic reception demo from proposed hospit
 
 ## Next foundations
 
-1. **Staff identity and authorization ([#3](https://github.com/Raktim94/Vaidyantra/issues/3)).** Define identity-provider integration, session lifecycle and server-owned permissions. Verify denied as well as permitted requests. The [staff session foundation](docs/decisions/STAFF_SESSION_FOUNDATION.md) adds opt-in API authorization to the synthetic server. OIDC sign-in and actor attribution remain open.
+1. **Staff identity and authorization ([#3](https://github.com/Raktim94/Vaidyantra/issues/3)).** Define identity-provider integration, session lifecycle and server-owned permissions. Verify denied as well as permitted requests. The [staff session foundation](docs/decisions/STAFF_SESSION_FOUNDATION.md) adds opt-in API authorization and atomic staff attribution for synthetic reception writes. OIDC sign-in, protected audit access and broader authorization remain open.
 2. **Facility scope and policy ([#2](https://github.com/Raktim94/Vaidyantra/issues/2)).** Model facility/time-zone context, access isolation and versioned policy before widening deployment.
 3. **Booking resources and holds ([#7](https://github.com/Raktim94/Vaidyantra/issues/7)).** Validate resource/capacity requirements, hold expiry and concurrent allocation. Existing retry safety does not complete this issue.
 4. **Workflow and accessibility qualification ([#38](https://github.com/Raktim94/Vaidyantra/issues/38)).** Extend keyboard-only and assistive-technology studies, operational error recovery and measured performance. Responsive browser checks cover only part of this work.
