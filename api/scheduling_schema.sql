@@ -177,3 +177,12 @@ CREATE OR REPLACE TRIGGER recheck_appointment BEFORE UPDATE ON appointments
 
 CREATE INDEX IF NOT EXISTS active_appointment_start ON appointments (starts_at) WHERE status <> 'cancelled';
 DROP INDEX IF EXISTS booked_service_slot;
+
+-- Each original appointment may be replaced once. Preserve its booking keys,
+-- hold receipt and event history, including when the replacement later moves.
+CREATE TABLE IF NOT EXISTS appointment_moves (
+    original_id integer PRIMARY KEY REFERENCES appointments(id),
+    replacement_id integer NOT NULL UNIQUE REFERENCES appointments(id),
+    request_id uuid NOT NULL UNIQUE REFERENCES staff_reception_audit(request_id),
+    CHECK (original_id <> replacement_id)
+);
