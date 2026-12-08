@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 export class ApiError extends Error {
   constructor(message: string, public uncertain = false) { super(message); }
@@ -25,21 +25,21 @@ export async function api<T>(path: string, signal?: AbortSignal, change?: { meth
   catch { throw new ApiError("The server response could not be read. The result is unknown.", true); }
 }
 
-// A response belongs to its exact request, never to newly selected filters.
+// Returning to an earlier filter still starts a fresh request.
 export function useResource<T>(path: string | null, revision: number) {
-  const key = JSON.stringify([path, revision]);
-  const [state, setState] = useState<{ key: string; data?: T; error?: string; updated?: Date }>({ key: "" });
+  const request = useMemo(() => ({ path, revision }), [path, revision]);
+  const [state, setState] = useState<{ request: typeof request; data?: T; error?: string; updated?: Date }>();
   useEffect(() => {
-    if (!path) return;
-    const request = new AbortController();
-    api<T>(path, request.signal).then((data) => {
-      if (!request.signal.aborted) setState({ key, data, updated: new Date() });
+    if (!request.path) return;
+    const controller = new AbortController();
+    api<T>(request.path, controller.signal).then((data) => {
+      if (!controller.signal.aborted) setState({ request, data, updated: new Date() });
     }).catch((error) => {
-      if (!request.signal.aborted) setState({ key, error: error instanceof Error ? error.message : "Could not load records." });
+      if (!controller.signal.aborted) setState({ request, error: error instanceof Error ? error.message : "Could not load records." });
     });
-    return () => request.abort();
-  }, [path, key]);
-  const current = Boolean(path) && state.key === key;
-  return { data: current ? state.data : undefined, error: current ? state.error : undefined,
-    ready: current && state.data !== undefined, loading: Boolean(path) && !current, updated: current ? state.updated : undefined };
+    return () => controller.abort();
+  }, [request]);
+  const current = state?.request === request ? state : undefined;
+  return { data: current?.data, error: current?.error, ready: current?.data !== undefined,
+    loading: Boolean(path) && current === undefined, updated: current?.updated };
 }
