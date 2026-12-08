@@ -5,7 +5,7 @@ All routes are served from the loopback demo origin. JSON responses are not cach
 ## Patients and queue
 
 - `GET /api/patients?code=0042`: exact optional four digit code; without code, the latest 100 synthetic aliases.
-- `POST /api/patients` with `{ "code": "0042" }`: creates `{ "id": 1, "alias": "Demo Patient 0042" }` with status 201. Duplicate codes return 409. After an uncertain registration, find the code before retrying.
+- `POST /api/patients` with `{ "code": "0042" }`: creates `{ "id": 1, "alias": "Demo Patient 0042", "instance": "<UUID>" }` with status 201. Duplicate codes return 409. After an uncertain registration, find the code before retrying.
 - `GET /api/appointments?date=2030-02-01`: chronological appointments within that date in Asia/Kolkata. Entries contain `id`, synthetic `alias`, `service`, RFC3339 `startsAt`, and `status`.
 - `PATCH /api/appointments/1` with `{ "status": "checked_in" }`: scheduled → checked_in or cancelled; checked_in → handed_off. Invalid action is 400; an unavailable prior state returns 409. Refresh after an uncertain status change rather than assuming it failed. The event and update are atomic.
 
@@ -33,7 +33,7 @@ Keys remain optional for compatibility, but clients that need safe retries must 
 
 `GET /api/demo-instance` returns `{ "id": "<UUID>" }`, a singleton identity created once per synthetic database. Schema initialization preserves it on ordinary restarts. It is an instance marker, not an authentication credential.
 
-Browser booking requests send this value in `Demo-Instance`. Go checks it inside the booking transaction before using the retry key or creating records; a mismatch returns 409 without booking. API clients omitting the header retain the existing nonpersistent contract. Any client persisting intents must bind them to this identity and send the header on every retry.
+Patient lookup and registration return `instance` in the same SQL snapshot as the patient record. Browser booking requests send the selected patient’s original `instance` value in `Demo-Instance`. Go checks it inside the booking transaction before using the retry key or creating records; a mismatch returns 409 without booking. API clients omitting the header retain the existing nonpersistent contract. Any client persisting intents must bind them to this identity and send the header on every retry.
 
 The browser persists a separate localStorage entry per unresolved request before transport, containing the exact booking payload, key and database ID. Reloading or reopening on the same browser profile/origin displays an explicit retry; it never submits automatically. The retry can create the original booking if no earlier attempt reached the server. A confirmed response or definitive rejection clears only that intent. Network/5xx/unreadable responses retain it, including when other staff have cancelled the appointment. The queue describes its current status.
 
@@ -45,3 +45,5 @@ Distinct requests do not overwrite each other across tabs; storage events synchr
 `GET /api/appointments?date=2030-02-10` returns queue rows with `id`, `instance`, `alias`, `service`, `startsAt` and `status`. The `instance` is selected with the row in the same database query. The browser uses that exact row identity for `PATCH /api/appointments/1` (`Demo-Instance` header) and history (`instance` query parameter), rather than a separately refreshed identity.
 
 Status changes and history reject a supplied mismatched identity with 409 before reading the replacement record or applying a status/event. A shared row lock keeps the singleton stable through the transaction. History state remounts when a replacement row reuses an ID. Unbound API calls remain compatible, but cannot detect stale database references; clients retaining queue rows must propagate their original identity. This marker does not authorize access.
+
+Patient snapshots with a different marker from the identified database are excluded from selection and booking, including delayed lookup/registration responses. Refresh the register to load compatible records. The saved intent retains this patient marker for every retry; the separate demo-instance response never rebinds a cached patient ID.

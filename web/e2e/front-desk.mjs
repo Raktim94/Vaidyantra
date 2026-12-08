@@ -382,7 +382,7 @@ test("refreshing a replaced database clears the previously selected patient", { 
     const selector = page.getByLabel("Patient", { exact: true });
     assert.notEqual(await selector.inputValue(), "");
     await page.route("**/api/demo-instance", (route) => route.fulfill({ status: 200, contentType: "application/json", body: '{"id":"11111111-1111-4111-8111-111111111111"}' }));
-    await page.route("**/api/patients?**", (route) => route.fulfill({ status: 200, contentType: "application/json", body: '[{"id":1,"alias":"Demo Patient 9999"}]' }));
+    await page.route("**/api/patients?**", (route) => route.fulfill({ status: 200, contentType: "application/json", body: '[{"id":1,"alias":"Demo Patient 9999","instance":"11111111-1111-4111-8111-111111111111"}]' }));
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await page.getByRole("alert").filter({ hasText: "The demo database changed" }).waitFor();
     assert.equal(await selector.inputValue(), "");
@@ -486,4 +486,79 @@ test("stale queue actions and history cannot target replacement database records
     await newRow.getByRole("list").waitFor();
     assert.deepEqual(await newRow.getByRole("listitem").locator("strong").allTextContents(), ["Scheduled", "Checked in", "Handed off"]);
   } finally { await client.dispose(); await browser.close(); }
+});
+
+test("delayed patient snapshots never rebind reused IDs to a newer database", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  let release;
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8_000);
+    const response = await page.request.post(baseURL + "/api/patients", { data: { code: "0112" } });
+    assert.equal(response.status(), 201);
+    const current = await response.json();
+    assert.match(current.instance, /^[0-9a-f-]{36}$/);
+    const old = { ...current, alias: "Demo Patient 9112", instance: "22222222-2222-4222-8222-222222222222" };
+    let marker = old.instance;
+    await page.route("**/api/demo-instance", (route) => route.fulfill({ json: { id: marker } }));
+    await page.route("**/api/patients?**", (route) => route.fulfill({ json: [old] }));
+    await page.goto(baseURL);
+    const selector = page.getByLabel("Patient", { exact: true });
+    await selector.selectOption({ label: old.alias });
+    let started;
+    let began = new Promise((resolve) => { started = resolve; });
+    let gate = new Promise((resolve) => { release = resolve; });
+    await page.route("**/api/patients?**", async (route) => { started(); await gate; await route.fulfill({ json: [old] }); });
+    marker = current.instance;
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await began;
+    await page.getByRole("alert").filter({ hasText: "The demo database changed" }).waitFor();
+    release();
+    await page.getByRole("alert").filter({ hasText: "Patient records belong" }).waitFor();
+    assert.equal(await selector.inputValue(), "");
+    assert.equal(await selector.getByRole("option", { name: old.alias, exact: true }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Book appointment", exact: true }).isDisabled(), true);
+
+    // A delayed registration must also be rejected against an already-known newer marker.
+    began = new Promise((resolve) => { started = resolve; });
+    gate = new Promise((resolve) => { release = resolve; });
+    await page.route("**/api/patients", async (route) => { started(); await gate; await route.fulfill({ status: 201, json: old }); });
+    await page.getByLabel("New demo patient code").fill("9112");
+    await page.getByRole("button", { name: "Register patient", exact: true }).click();
+    await began;
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    release();
+    await page.getByText("Patient registered.", { exact: true }).waitFor();
+    await page.getByRole("alert").filter({ hasText: "Patient records belong" }).waitFor();
+    assert.equal(await selector.inputValue(), "");
+    assert.equal(await page.getByRole("button", { name: "Book appointment", exact: true }).isDisabled(), true);
+    const queue = await (await page.request.get(baseURL + "/api/appointments?date=2030-02-12")).json();
+    assert.equal(queue.length, 0);
+
+    await page.unroute("**/api/patients?**");
+    await page.unroute("**/api/patients");
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await selector.selectOption({ label: current.alias });
+    await page.getByLabel("Booking and queue date").fill("2030-02-12");
+    await page.getByLabel("Time", { exact: true }).selectOption("09:00");
+    const sent = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/api/appointments"));
+    await page.route("**/api/appointments", (route) => route.abort("connectionfailed"));
+    await page.getByRole("button", { name: "Book appointment", exact: true }).click();
+    assert.equal((await sent).headers()["demo-instance"], current.instance);
+    await page.getByRole("region", { name: "Unconfirmed booking" }).waitFor();
+    const saved = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("vaidyantra.demo.booking.v1.")).map((key) => JSON.parse(localStorage.getItem(key))));
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].instance, current.instance);
+    assert.equal(saved[0].data.patientId, current.id);
+    await page.unroute("**/api/appointments");
+    await page.reload();
+    await page.getByRole("button", { name: "Retry original booking", exact: true }).click();
+    await page.getByText("Booking request confirmed. Check its current status in the queue.", { exact: true }).waitFor();
+    await page.getByLabel("New demo patient code").fill("0113");
+    await page.getByRole("button", { name: "Register patient", exact: true }).click();
+    await page.getByText("Patient registered.", { exact: true }).waitFor();
+    await page.getByLabel("Time", { exact: true }).selectOption("09:30");
+    await page.getByRole("button", { name: "Book appointment", exact: true }).click();
+    await page.getByRole("row").filter({ hasText: "Demo Patient 0113" }).waitFor();
+  } finally { release?.(); await browser.close(); }
 });
