@@ -13,7 +13,12 @@ import (
 )
 
 //go:embed schema.sql
-var schema string
+var baseSchema string
+
+//go:embed scheduling_schema.sql
+var schedulingSchema string
+
+var schema = baseSchema + "\n" + schedulingSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -39,7 +44,7 @@ func main() {
 	if _, err := db.Exec(ctx, schema); err != nil {
 		log.Fatal(err)
 	}
-	zone, err := time.LoadLocation("Asia/Kolkata")
+	zone, err := time.LoadLocation(syntheticFacilityZone)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -59,6 +64,7 @@ func (a app) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/patients", a.requireStaff(receptionRead, a.patients))
 	mux.HandleFunc("POST /api/patients", a.requireStaff(receptionWrite, a.register))
 	mux.HandleFunc("GET /api/appointments", a.requireStaff(receptionRead, a.queue))
+	mux.HandleFunc("GET /api/scheduling-policy", a.requireStaff(receptionRead, a.scheduling))
 	mux.HandleFunc("GET /api/availability", a.requireStaff(receptionRead, a.availability))
 	mux.HandleFunc("GET /api/appointments/{id}/events", a.requireStaff(receptionRead, a.history))
 	mux.HandleFunc("POST /api/appointments", a.requireStaff(receptionWrite, a.book))
