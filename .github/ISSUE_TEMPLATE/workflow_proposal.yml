@@ -1,0 +1,25 @@
+name: Workflow proposal
+description: Propose a bounded hospital workflow or exception path.
+title: "workflow: "
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: User, task and problem
+      description: Describe the actor, facility context and concrete problem. Distinguish observed needs from hypotheses; use synthetic examples.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Proposed behavior and authority
+      description: Include permissions, state changes, failure/recovery paths and what stays out of scope.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance and validation
+      description: Define observable outcomes, concurrency/exception cases and stakeholder validation still needed. Link relevant requirements.
+    validations:
+      required: true

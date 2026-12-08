@@ -1,6 +1,37 @@
+<div align="center">
+
+<img src="docs/assets/overview.svg" alt="Vaidyantra: hospital operations, starting at reception. Find a patient, book a time, manage arrivals." width="100%">
+
 # Vaidyantra
 
+**Hospital management software · Outpatient reception first**
+
+[![Reception CI](https://github.com/Raktim94/Vaidyantra/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/Raktim94/Vaidyantra/actions/workflows/check.yml)
+[![Status: synthetic demo](https://img.shields.io/badge/status-synthetic_demo-6d4aff)](requirements/PROJECT_REQUIREMENTS.md)
+[![Next.js + TypeScript](https://img.shields.io/badge/web-Next.js_+_TypeScript-3178c6)](web/package.json)
+[![Go](https://img.shields.io/badge/API-Go-00add8)](api/go.mod)
+[![PostgreSQL](https://img.shields.io/badge/data-PostgreSQL-4169e1)](api/schema.sql)
+
+[Run the demo](#run-the-demo) · [Screenshots](#screenshots) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+</div>
+
 Vaidyantra is hospital management software that starts at outpatient reception. The first working release gives reception staff a way to find a patient, book an appointment, and track the visit from arrival to handoff.
+
+> **Current release:** a loopback demo using synthetic records, one facility and no staff sign-in. Use it to explore reception workflows. Staff identity, authorization and facility policy are prerequisites for a hospital pilot. See the [roadmap](ROADMAP.md).
+
+## Screenshots
+
+Actual Chromium captures from isolated LOQ checks on 8 December 2026, using synthetic data. The desktop view shows reception handoff; the mobile view shows explicit recovery after an interrupted booking. These are interface examples, not evidence of a clinical consultation.
+
+![Desktop reception workspace with patient lookup, booking controls and a handed-off synthetic appointment](docs/assets/reception-desktop.png)
+
+<details>
+<summary>Mobile booking recovery at 375px</summary>
+
+<img src="docs/assets/reception-recovery-mobile.png" alt="Mobile front desk with a saved synthetic booking request and explicit Retry original booking button" width="300">
+
+</details>
 
 ## What works today
 
@@ -67,4 +98,13 @@ The script runs Go vet, unit tests with the race detector, the frontend build an
 - [Reliability and code structure](docs/decisions/RECEPTION_RELIABILITY.md) records the design brief, refactor inventory and scoped issue progress.
 - [Focused security review](docs/decisions/RECEPTION_SECURITY.md) records source-visible controls and review limits.
 
-For changes, start with the relevant workflow or exception, keep sample records synthetic, and attach check results to the pull request.
+## Repository guide
+
+- [`web/`](web/) — reception workspace, browser recovery and Chromium workflow tests.
+- [`api/`](api/) — Go HTTP service, PostgreSQL schema, booking and event transactions.
+- [`scripts/`](scripts/) — shared verification entry point.
+- [`requirements/`](requirements/) — current release brief.
+- [`docs/`](docs/README.md) — product proposals, research, API contract and decisions.
+- [`.github/`](.github/) — CI and contribution templates.
+
+Start with [Contributing](CONTRIBUTING.md) for workflow and verification, [Security](SECURITY.md) for the demo boundary and reporting, and the [roadmap](ROADMAP.md) for what remains. Keep sample records synthetic and attach check results to pull requests.
