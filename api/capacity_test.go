@@ -118,4 +118,75 @@ func checkCapacity(t *testing.T, ctx context.Context, db *pgxpool.Pool, zone *ti
 		}
 		expect(book(1, service, "00:30"), 201)
 	}
+
+	// A visit and a live hold end exactly at local midnight. Neither may
+	// acquire the next version's longer duration or consume its first slot.
+	evening := first.AddDate(0, 0, 4).Format(time.DateOnly)
+	morning := first.AddDate(0, 0, 5).Format(time.DateOnly)
+	short := allocation{Places: 2, Slots: 1, Provider: "night", ProviderLimit: 2, Location: "room", LocationLimit: 2, Resource: "station", ResourceLimit: 2}
+	publishDay := func(day string, opens, closes, step int, assignment allocation) {
+		t.Helper()
+		capacity := serviceCapacity{General: assignment, FollowUp: assignment}
+		body, err := json.Marshal(publicationDraft{EffectiveFrom: day, OpensMinute: opens, ClosesMinute: closes, SlotMinutes: step, Reason: "Midnight boundary", Capacity: &capacity})
+		if err != nil {
+			t.Fatal(err)
+		}
+		expect(publish(string(body)), 201)
+	}
+	publishDay(evening, 1380, 1440, 30, short)
+	visit := func(patient int, start string) string {
+		return fmt.Sprintf(`{"patientId":%d,"service":"general","localTime":%q}`, patient, start)
+	}
+	expect(call("POST", "/api/appointments", visit(1, evening+"T23:30")), 201)
+	hold := httptest.NewRequest("POST", "/api/holds", strings.NewReader(visit(2, evening+"T23:30"))).WithContext(ctx)
+	hold.Header.Set("Content-Type", "application/json")
+	hold.Header.Set("Idempotency-Key", "midnight-hold")
+	held := httptest.NewRecorder()
+	handler.ServeHTTP(held, hold)
+	expect(held, 201)
+	long := short
+	long.Slots = 2
+	publishDay(morning, 0, 120, 60, long)
+	available := func(day string) []slot {
+		t.Helper()
+		body := expect(call("GET", "/api/availability?service=general&date="+day, ""), 200)
+		var data []slot
+		if err := json.Unmarshal([]byte(body), &data); err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	before, after := available(evening), available(morning)
+	if len(before) != 2 || before[1].Remaining != 0 || before[1].DurationMinutes != 30 ||
+		len(after) != 1 || after[0].LocalTime != "00:00" || after[0].Remaining != 2 || after[0].DurationMinutes != 120 ||
+		before[1].PolicyVersion == after[0].PolicyVersion {
+		t.Fatalf("midnight policy leak: %v -> %v", before, after)
+	}
+	for _, patient := range []int{1, 2} {
+		expect(call("POST", "/api/appointments", visit(patient, morning+"T00:00")), 201)
+	}
+	expect(call("POST", "/api/appointments", visit(3, morning+"T00:00")), 409)
+	var receipt holdReceipt
+	if err := json.Unmarshal(held.Body.Bytes(), &receipt); err != nil {
+		t.Fatal(err)
+	}
+	expect(call("POST", "/api/holds/confirm", fmt.Sprintf(`{"token":%q}`, receipt.Token)), 201)
+	if available(evening)[1].Remaining != 0 || available(morning)[0].Remaining != 0 {
+		t.Fatal("confirmation changed adjacent day capacity")
+	}
+	midnight, err := parseFacilityDate(morning, zone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var original int
+	err = db.QueryRow(ctx, `
+ SELECT count(*) FROM appointments a
+ JOIN facility_scheduling_policies p ON p.version=a.scheduling_policy_version
+ WHERE a.starts_at=$1::timestamptz - interval '30 minutes'
+   AND p.version=$2 AND a.status='scheduled'
+   AND a.starts_at + make_interval(mins => p.slot_minutes * (p.capacity->a.service->>'slots')::int)=$1`,
+		midnight, before[1].PolicyVersion).Scan(&original)
+	if err != nil || original != 2 {
+		t.Fatalf("original visits ending at midnight: %d, %v", original, err)
+	}
 }

@@ -81,17 +81,25 @@ ALTER TABLE facility_scheduling_policies ADD COLUMN IF NOT EXISTS capacity jsonb
 -- touching the requested range. Adjacent visits may reuse the same place.
 CREATE OR REPLACE FUNCTION booking_capacity(v integer, svc text, at_time timestamptz, patient integer, as_of timestamptz, except_id integer DEFAULT NULL)
 RETURNS TABLE(remaining integer, reason text) LANGUAGE sql STABLE AS $$
-WITH policy AS (
+-- Visits cannot cross closing time, including a midnight close. Keep
+-- claims on the same local day as the lock and the effective policy.
+WITH facility_day AS (
+    SELECT (at_time AT TIME ZONE 'Asia/Kolkata')::date AS day
+), bounds AS (
+    SELECT day::timestamp AT TIME ZONE 'Asia/Kolkata' AS opens,
+        (day + 1)::timestamp AT TIME ZONE 'Asia/Kolkata' AS closes
+    FROM facility_day
+), policy AS (
     SELECT capacity, capacity->svc AS target, make_interval(mins => slot_minutes) AS step
     FROM facility_scheduling_policies WHERE version = v
 ), claims AS (
-    SELECT patient_id, service, starts_at, false AS held FROM appointments
-    WHERE status <> 'cancelled' AND id IS DISTINCT FROM except_id AND starts_at > at_time - interval '1 day'
-        AND starts_at < at_time + interval '1 day'
+    SELECT patient_id, service, starts_at, false AS held FROM appointments CROSS JOIN bounds
+    WHERE status <> 'cancelled' AND id IS DISTINCT FROM except_id
+        AND starts_at >= opens AND starts_at < closes
     UNION ALL
-    SELECT patient_id, service, starts_at, true FROM booking_holds
+    SELECT patient_id, service, starts_at, true FROM booking_holds CROSS JOIN bounds
     WHERE appointment_id IS NULL AND expires_at > as_of
-        AND starts_at > at_time - interval '1 day' AND starts_at < at_time + interval '1 day'
+        AND starts_at >= opens AND starts_at < closes
 ), usage_by_slot AS (
     SELECT n, p.target,
         count(*) FILTER (WHERE c.service = svc) AS booked,
