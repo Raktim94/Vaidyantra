@@ -1,0 +1,26 @@
+name: Bug report
+description: Report a reproducible problem using synthetic data.
+title: "bug: "
+body:
+  - type: markdown
+    attributes:
+      value: "Use synthetic records only. For vulnerabilities, read [SECURITY.md](https://github.com/Raktim94/Vaidyantra/blob/main/SECURITY.md) before sharing details."
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include the affected commit, browser/environment and minimal synthetic steps.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and observed behavior
+      description: Explain the workflow result and any visible recovery state.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence and scope
+      description: Sanitized logs or synthetic screenshots, affected workflow and frequency. Do not include credentials or patient data.

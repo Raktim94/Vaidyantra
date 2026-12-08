@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+  <title id="title">Vaidyantra — hospital operations, starting at reception</title>
+  <desc id="desc">A synthetic reception demo: find a patient, book a time, manage arrivals. Next.js, Go and PostgreSQL.</desc>
+  <rect width="1200" height="360" rx="24" fill="#18181b"/>
+  <circle cx="1120" cy="20" r="240" fill="#242032"/>
+  <rect x="48" y="48" width="52" height="52" rx="12" fill="#f0ebff"/>
+  <text x="74" y="84" text-anchor="middle" font-family="system-ui, sans-serif" font-size="34" font-weight="700" fill="#4c2ec7">V</text>
+  <text x="118" y="85" font-family="system-ui, sans-serif" font-size="38" font-weight="650" fill="#ffffff">Vaidyantra</text>
+  <text x="48" y="158" font-family="system-ui, sans-serif" font-size="32" font-weight="600" fill="#ffffff">Hospital operations.</text>
+  <text x="48" y="201" font-family="system-ui, sans-serif" font-size="32" fill="#d7cfff">Starting at reception.</text>
+  <text x="48" y="258" font-family="system-ui, sans-serif" font-size="20" fill="#d4d4d8">Find a patient  →  Book a time  →  Manage arrivals</text>
+  <text x="48" y="314" font-family="system-ui, sans-serif" font-size="16" fill="#b8b8c3">SYNTHETIC DEMO  ·  Next.js / TypeScript  ·  Go  ·  PostgreSQL</text>
+  <g fill="none" stroke="#9682ff" stroke-width="2">
+    <rect x="844" y="92" width="292" height="178" rx="16"/>
+    <path d="M844 144h292M870 170h240M870 200h154M870 230h198"/>
+  </g>
+  <circle cx="1098" cy="118" r="7" fill="#b5a5ff"/>
+</svg>
