@@ -22,11 +22,11 @@ type schedulingPolicy struct {
 	TimeZone     string `json:"timeZone"`
 }
 
-type schedulingReader interface {
+type rowQuerier interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-func loadSchedulingPolicy(ctx context.Context, db schedulingReader, date string, zone *time.Location) (schedulingPolicy, error) {
+func loadSchedulingPolicy(ctx context.Context, db rowQuerier, date string, zone *time.Location) (schedulingPolicy, error) {
 	policy := schedulingPolicy{TimeZone: zone.String()}
 	err := db.QueryRow(ctx, `
 		SELECT p.version, p.opens_minute, p.closes_minute, p.slot_minutes

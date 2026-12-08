@@ -53,3 +53,13 @@ Distinct requests do not overwrite each other across tabs; storage events synchr
 Status changes and history reject a supplied mismatched identity with 409 before reading the replacement record or applying a status/event. A shared row lock keeps the singleton stable through the transaction. History state remounts when a replacement row reuses an ID. Unbound API calls remain compatible, but cannot detect stale database references; clients retaining queue rows must propagate their original identity. This marker does not authorize access.
 
 Patient snapshots with a different marker from the identified database are excluded from selection and booking, including delayed lookup/registration responses. Refresh the register to load compatible records. The saved intent retains this patient marker for every retry; the separate demo-instance response never rebinds a cached patient ID.
+
+## Staff schedule publication
+
+Staff mode exposes `GET /api/scheduling-policy/versions` and `POST /api/scheduling-policy/versions` to a facility's `scheduling_admin` role. This role can read scheduling policy and manage its own session. Reception and patient permissions remain assigned to the existing staff roles. Publication requires the staff session's CSRF token in `X-CSRF-Token`.
+
+Send `effectiveFrom` (a facility-local date), `opensMinute`, `closesMinute`, `slotMinutes`, and `reason` (up to 500 characters). Choose a date after today, all previously published dates, and all non-cancelled reservations. The opening window must divide into complete slots. The server serializes publication with booking so a new schedule cannot affect an existing reservation.
+
+A successful publication returns 201 with `version` and `requestId`. The same actor and instance can repeat the same payload for 200 with the original IDs. Conflicting changes return 409. The audit records the server-derived actor, instance, reason, and publication time. Versions and publication records are immutable.
+
+Version history returns up to 100 entries in descending version order. Pass the final version as `beforeVersion` to read older entries. The original baseline has a null `effectiveFrom`. Rows published by staff include `publishedAt`, `publishedBy`, `requestId`, and `reason`.
