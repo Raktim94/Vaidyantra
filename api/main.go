@@ -16,13 +16,18 @@ import (
 var schema string
 
 type app struct {
-	db   *pgxpool.Pool
-	zone *time.Location
+	db          *pgxpool.Pool
+	zone        *time.Location
+	staffAccess bool
 }
 
 func main() {
 	if os.Getenv("FRONT_DESK_DEMO") != "1" || os.Getenv("DATABASE_URL") == "" {
 		log.Fatal("Set FRONT_DESK_DEMO=1 and DATABASE_URL for the synthetic demo database")
+	}
+	mode := os.Getenv("FRONT_DESK_ACCESS_MODE")
+	if mode != "" && mode != "demo" && mode != "staff" {
+		log.Fatal("FRONT_DESK_ACCESS_MODE must be demo or staff")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -38,7 +43,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	a := app{db: db, zone: zone}
+	a := app{db: db, zone: zone, staffAccess: mode == "staff"}
 	mux := a.routes()
 	if root := os.Getenv("FRONT_DESK_WEB_DIR"); root != "" {
 		mux.Handle("/", http.FileServer(http.Dir(root)))
@@ -50,13 +55,17 @@ func main() {
 
 func (a app) routes() *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/demo-instance", a.demoInstance)
-	mux.HandleFunc("GET /api/patients", a.patients)
-	mux.HandleFunc("POST /api/patients", a.register)
-	mux.HandleFunc("GET /api/appointments", a.queue)
-	mux.HandleFunc("GET /api/availability", a.availability)
-	mux.HandleFunc("GET /api/appointments/{id}/events", a.history)
-	mux.HandleFunc("POST /api/appointments", a.book)
-	mux.HandleFunc("PATCH /api/appointments/{id}", a.transition)
+	mux.HandleFunc("GET /api/demo-instance", a.requireStaff(receptionRead, a.demoInstance))
+	mux.HandleFunc("GET /api/patients", a.requireStaff(receptionRead, a.patients))
+	mux.HandleFunc("POST /api/patients", a.requireStaff(receptionWrite, a.register))
+	mux.HandleFunc("GET /api/appointments", a.requireStaff(receptionRead, a.queue))
+	mux.HandleFunc("GET /api/availability", a.requireStaff(receptionRead, a.availability))
+	mux.HandleFunc("GET /api/appointments/{id}/events", a.requireStaff(receptionRead, a.history))
+	mux.HandleFunc("POST /api/appointments", a.requireStaff(receptionWrite, a.book))
+	mux.HandleFunc("PATCH /api/appointments/{id}", a.requireStaff(receptionWrite, a.transition))
+	if a.staffAccess {
+		mux.HandleFunc("GET /api/staff/session", a.currentStaff)
+		mux.HandleFunc("DELETE /api/staff/session", a.requireStaff(receptionRead, a.logoutStaff))
+	}
 	return mux
 }
