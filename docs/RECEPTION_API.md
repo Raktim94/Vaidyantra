@@ -23,11 +23,11 @@ Availability is a snapshot, not a hold or reservation. Another caller can book b
 
 The key contains 1–128 ASCII letters, digits, underscores or hyphens. A new successful booking returns 201 and `{ "id": 1 }`. An identical keyed retry returns 200 with the original ID. Reusing a key with different patient/service/time details returns 409. Simultaneous retries commit one appointment, one initial event and one saved request. The transaction retains its key after cancellation: replay returns the original appointment ID and does not reserve capacity again. A successful replay confirms the original request; read the queue for current appointment status.
 
-Keys remain optional for compatibility, but clients that need safe retries must supply one. Generate a new key for a genuinely new intent. Keep the same key and exact payload after network failure or an ambiguous server failure. Do not retry with a fresh key to discover the old result. Current UI recovery retains the key while the page remains open; recovery across page/browser closure is not implemented. Request keys are not credentials and the single-facility demo has no staff/tenant scope.
+Keys remain optional for compatibility, but clients that need safe retries must supply one. Generate a new key for a genuinely new intent. Keep the same key and exact payload after network failure or an ambiguous server failure. Do not retry with a fresh key to discover the old result. Current UI recovery persists unresolved requests before transport and supports explicit recovery after page closure on the same browser/origin. Request keys are not credentials and the single-facility demo has no staff/tenant scope.
 
 ## History
 
-`GET /api/appointments/1/events` returns `id`, `status`, and RFC3339 `recordedAt`, ordered by event ID. An unknown appointment returns 404 and a malformed ID returns 400. No actor identity is implied: individual accounts and protected audit access are separate future work.
+`GET /api/appointments/1/events?instance=<queue row instance>` returns `id`, `status`, and RFC3339 `recordedAt`, ordered by event ID. An unknown appointment returns 404 and a malformed ID returns 400. No actor identity is implied: individual accounts and protected audit access are separate future work.
 
 ## Browser recovery and database identity
 
@@ -38,3 +38,10 @@ Browser booking requests send this value in `Demo-Instance`. Go checks it inside
 The browser persists a separate localStorage entry per unresolved request before transport, containing the exact booking payload, key and database ID. Reloading or reopening on the same browser profile/origin displays an explicit retry; it never submits automatically. The retry can create the original booking if no earlier attempt reached the server. A confirmed response or definitive rejection clears only that intent. Network/5xx/unreadable responses retain it, including when other staff have cancelled the appointment. The queue describes its current status.
 
 Distinct requests do not overwrite each other across tabs; storage events synchronize the recovery list. Recovery blocks registration, new bookings and queue writes until all saved requests are resolved. Denied or invalid storage is visible and fails closed; write failure never sends an unrecorded booking, and failure to remove a confirmed intent leaves a safe same-key retry. Clearing site data, using another origin/profile or private-session expiry loses browser recovery. This synthetic-only persistence must be reconsidered alongside staff/facility scope and a protected-device retention policy before pilot data.
+
+
+## Queue reference identity
+
+`GET /api/appointments?date=2030-02-10` returns queue rows with `id`, `instance`, `alias`, `service`, `startsAt` and `status`. The `instance` is selected with the row in the same database query. The browser uses that exact row identity for `PATCH /api/appointments/1` (`Demo-Instance` header) and history (`instance` query parameter), rather than a separately refreshed identity.
+
+Status changes and history reject a supplied mismatched identity with 409 before reading the replacement record or applying a status/event. A shared row lock keeps the singleton stable through the transaction. History state remounts when a replacement row reuses an ID. Unbound API calls remain compatible, but cannot detect stale database references; clients retaining queue rows must propagate their original identity. This marker does not authorize access.
