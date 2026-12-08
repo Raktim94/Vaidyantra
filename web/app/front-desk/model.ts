@@ -1,4 +1,4 @@
-export type Patient = { id: number; alias: string };
+export type Patient = { id: number; alias: string; instance: string };
 export const services = { general: "General outpatient", "follow-up": "Follow-up" };
 export const statuses = { scheduled: "Scheduled", checked_in: "Checked in", handed_off: "Handed off", cancelled: "Cancelled" };
 export type Service = keyof typeof services;

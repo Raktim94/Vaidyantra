@@ -26,8 +26,11 @@ export default function FrontDesk() {
   const paused = !recovery.ready || !demo.ready || Boolean(pending);
   const patients = useResource<Patient[]>("patients?code=" + encodeURIComponent(patientCode), revision);
   const queue = useResource<Appointment[]>(date ? "appointments?date=" + date : null, revision);
-  const availability = useResource<Slot[]>(date && selected ? `availability?date=${date}&service=${service}&patientId=${selected.id}` : null, revision);
-  const patientOptions = selected && !patients.data?.some((p) => p.id === selected.id) ? [selected, ...(patients.data ?? [])] : patients.data ?? [];
+  const patient = selected?.instance === demo.data?.id ? selected : null;
+  const currentPatients = patients.data?.filter((p) => p.instance === demo.data?.id) ?? [];
+  const incompatiblePatients = Boolean((selected && !patient) || patients.data?.some((p) => p.instance !== demo.data?.id));
+  const availability = useResource<Slot[]>(date && patient ? `availability?date=${date}&service=${service}&patientId=${patient.id}` : null, revision);
+  const patientOptions = patient && !currentPatients.some((p) => p.id === patient.id) ? [patient, ...currentPatients] : currentPatients;
   const selectedSlot = availability.data?.find((item) => item.localTime === slot && item.available);
   const rows = queue.data?.filter((item) => filter === "all" || item.status === filter) ?? [];
   const refresh = () => setRevision((value) => value + 1);
@@ -80,8 +83,8 @@ export default function FrontDesk() {
 
   function book(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected || !selectedSlot || paused || !demo.data) return;
-    const intent = { key: crypto.randomUUID(), instance: demo.data.id, data: { patientId: selected.id, service, localTime: date + "T" + slot } };
+    if (!patient || !selectedSlot || paused) return;
+    const intent = { key: crypto.randomUUID(), instance: patient.instance, data: { patientId: patient.id, service, localTime: date + "T" + slot } };
     void change(async () => { recovery.save(intent); await sendBooking(intent); }, "Appointment booked.");
   }
 
@@ -124,6 +127,7 @@ export default function FrontDesk() {
             <p className="help">Leave blank to show the latest 100 patients.</p>
             {patients.loading && <p role="status">Loading patient register…</p>}
             {patients.error && <p role="alert" className="error">Could not load the patient register. <button className="secondary" onClick={refresh}>Retry register</button></p>}
+            {incompatiblePatients && <p role="alert" className="error">Patient records belong to a different demo database. Refresh the patient register before booking.</p>}
             {patients.ready && !patients.data?.length && <p>No patients found. Check the code or register a new demo patient.</p>}
             <div className="register-block"><h3>New patient?</h3><form onSubmit={register}>
               <label>New demo patient code<input value={code} onChange={(event) => setCode(event.target.value)} pattern="[0-9]{4}" inputMode="numeric" maxLength={4} placeholder="0042" required disabled={busy || paused} /></label>
@@ -133,7 +137,7 @@ export default function FrontDesk() {
           <section aria-labelledby="booking-heading">
             <div className="section-heading"><span className="step">02</span><div><h2 id="booking-heading">Book an appointment</h2><p>Availability is checked against saved bookings.</p></div></div>
             <form onSubmit={book} className="booking-form">
-              <div className="field"><label htmlFor="booking-patient">Patient</label><select id="booking-patient" value={selected?.id ?? ""} onChange={(event) => { setSelected(patientOptions.find((p) => String(p.id) === event.target.value) ?? null); setSlot(""); }} required disabled={busy || paused || !patients.ready}>
+              <div className="field"><label htmlFor="booking-patient">Patient</label><select id="booking-patient" value={patient?.id ?? ""} onChange={(event) => { setSelected(patientOptions.find((p) => String(p.id) === event.target.value) ?? null); setSlot(""); }} required disabled={busy || paused || !patients.ready}>
                 <option value="">Select a demo patient</option>{patientOptions.map((p) => <option key={p.id} value={p.id}>{p.alias}</option>)}
               </select></div>
               <div className="field"><label htmlFor="booking-service">Service</label><select id="booking-service" value={service} onChange={(event) => { setService(event.target.value as Service); setSlot(""); }} disabled={busy || paused}>{Object.entries(services).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></div>
@@ -141,7 +145,7 @@ export default function FrontDesk() {
                 <option value="">{availability.loading ? "Checking availability…" : "Select an available time"}</option>
                 {availability.data?.map((item) => <option key={item.localTime} value={item.localTime} disabled={!item.available}>{item.localTime}{item.reason ? ` · ${item.reason}` : ""}</option>)}
               </select></div>
-              <p className="help booking-help" role={availability.error ? "alert" : undefined}>{!selected ? "Find or register a patient to see available times." : availability.error ? "Availability could not be loaded. Refresh to retry." : availability.ready && !availability.data?.some((s) => s.available) ? "No available times. Choose another service or date." : "Choose a time to book for the selected date. Capacity is confirmed when saved."}</p>
+              <p className="help booking-help" role={availability.error ? "alert" : undefined}>{!patient ? "Find or register a patient to see available times." : availability.error ? "Availability could not be loaded. Refresh to retry." : availability.ready && !availability.data?.some((s) => s.available) ? "No available times. Choose another service or date." : "Choose a time to book for the selected date. Capacity is confirmed when saved."}</p>
               <button disabled={busy || paused || !date || !selectedSlot || !patients.ready}>Book appointment</button>
             </form>
           </section>
