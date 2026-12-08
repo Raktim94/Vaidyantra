@@ -2,7 +2,7 @@
 
 ## Current support boundary
 
-The current branch is a loopback-only synthetic reception demo. It has no staff identity or authorization, and is not approved for real patient data or a hospital pilot. Do not expose it through a public proxy or tunnel. The demo's host/origin checks are browser-boundary controls, not staff authentication.
+The current branch is a loopback-only synthetic reception demo. The default demo runs without staff authentication. The [optional staff session foundation](docs/decisions/STAFF_SESSION_FOUNDATION.md) protects API routes when enabled and has no live identity-provider integration. Use the repository with synthetic data only. Do not expose it through a public proxy or tunnel. The demo's host/origin checks are browser-boundary controls, not staff authentication.
 
 Use only synthetic records in the demo, tests, logs and screenshots. Read the [focused reception security decisions](docs/decisions/RECEPTION_SECURITY.md), [verification limits](VERIFICATION.md) and [pilot prerequisites](ROADMAP.md#before-a-hospital-pilot). The repository does not claim a complete security audit, compliance certification or production support.
 

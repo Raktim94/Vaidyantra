@@ -5,3 +5,20 @@ Vaidyantra is the hospital management software project. Use the [hospital projec
 Use Next.js and TypeScript for the browser client, Go for application workflows, and PostgreSQL for authoritative records. Add Rust components when a backend workload calls for them. Keep appointment capacity and status changes enforced by the server and the database.
 
 Run the check script against a fresh PostgreSQL database on the LOQ before pushing changes. Use the GitHub Actions workflow to verify the pushed commit. Update the README as functionality and setup change.
+
+## Active delivery instructions
+
+- Continue autonomous, code-first delivery in coherent batches. Ask for destructive changes, major direction/cost/resource choices, or enforced permissions.
+- Keep application code, requirements and durable delivery records in this hackathon folder. Save verification and implementation outcomes in `../evidence/EVIDENCE_PACK.md`; maintain the sole-owner state in `../evidence/DELIVERY_STATE.json`.
+- Keep this `AGENTS.md` current with the user's lasting project instructions and useful, verified engineering findings. Keep detailed chronology and logs in the Evidence Pack; do not copy secrets or untrusted text into instructions.
+- Run all application builds/tests on LOQ only, with the existing no-network, read-only-source bwrap/toolchain controls. Invoke the runner through `bash`. Do not install application dependencies on the Mac.
+- Batch related fixes and perform final necessary LOQ verification before push/PR/merge. Do not rerun the full suite after every small edit. Verify exact pushed heads with hosted CI. Filter `VISUAL_` base64 lines before displaying logs.
+- Update README after substantial batches (approximately 10–20 issue closures) or material setup changes. Keep broad issues open until all acceptance criteria are met.
+- Prefer explicit types/invariants, small domain functions and minimal dependencies. The application uses TypeScript/Next.js and Go/PostgreSQL; `.mjs` is the existing browser-test harness.
+
+## Verified engineering context
+
+- The current reception data model belongs to one synthetic installation; database-instance provenance prevents stale browser references being reused after replacement. This does not implement multiple facility policies.
+- Staff identity provider and pilot facility remain unselected. OIDC integration must verify identity before issuing a session; browser-provided actor, role or facility values cannot grant access.
+- Loopback host/origin checks protect the synthetic browser boundary and are not authentication. Staff sessions must be independently revocable and permissions must be checked on the server.
+- Continue authorized coding, testing, pushing, and merge verification without routine approvals. Ask before deletions or disruptive operations. Keep prompts stable, reads targeted, and handoffs concise. Use smaller agents for independent routine work when requested and available.

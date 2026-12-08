@@ -1,0 +1,167 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func TestReceptionStaffSessions(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("requires a fresh disposable PostgreSQL database")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	db, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const issuer = "https://staff-fixture.invalid"
+	exec(schema)
+	defer func() {
+		exec("DELETE FROM staff_grants WHERE staff_id IN (SELECT id FROM staff_accounts WHERE issuer = $1)", issuer)
+		exec("DELETE FROM staff_accounts WHERE issuer = $1", issuer)
+		exec("DELETE FROM appointment_events WHERE appointment_id IN (SELECT id FROM appointments WHERE patient_id IN (SELECT id FROM patients WHERE alias = 'Demo Patient 9985'))")
+		exec("DELETE FROM appointments WHERE patient_id IN (SELECT id FROM patients WHERE alias = 'Demo Patient 9985')")
+		exec("DELETE FROM patients WHERE alias = 'Demo Patient 9985'")
+	}()
+	exec("INSERT INTO staff_accounts (issuer, subject) VALUES ($1, 'demo-receptionist'), ($1, 'demo-viewer')", issuer)
+	exec(`INSERT INTO staff_grants (staff_id, facility_id, role)
+		SELECT a.id, f.id, CASE a.subject WHEN 'demo-receptionist' THEN 'receptionist' ELSE 'reception_viewer' END
+		FROM staff_accounts a CROSS JOIN staff_facility f WHERE a.issuer = $1`, issuer)
+	zone, err := time.LoadLocation("Asia/Kolkata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := app{db: db, zone: zone, staffAccess: true}
+	handler := demoBoundary(a.routes())
+	if _, err := a.createStaffSession(ctx, "https://other-fixture.invalid", "demo-receptionist"); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("unregistered issuer: %v", err)
+	}
+	issue := func(subject string) string {
+		t.Helper()
+		token, err := a.createStaffSession(ctx, issuer, subject)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	var bookingBody string
+	call := func(method, path, token, csrf string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		body := `{"code":"9985"}`
+		if method == "POST" && path == "/api/appointments" {
+			body = bookingBody
+		}
+		r := httptest.NewRequest(method, "http://localhost:8080"+path, strings.NewReader(body)).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-CSRF-Token", csrf)
+		r.Header.Set("X-Staff-Role", "receptionist")
+		if token != "" {
+			r.AddCookie(staffSessionCookie(token))
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s: got %d, want %d: %s", method, path, w.Code, want, w.Body.String())
+		}
+		return w
+	}
+	for _, endpoint := range []struct{ method, path string }{
+		{"GET", "/api/demo-instance"}, {"GET", "/api/patients"}, {"POST", "/api/patients"},
+		{"GET", "/api/appointments"}, {"GET", "/api/availability"}, {"GET", "/api/appointments/1/events"},
+		{"POST", "/api/appointments"}, {"PATCH", "/api/appointments/1"}, {"GET", "/api/staff/session"},
+		{"DELETE", "/api/staff/session"},
+	} {
+		call(endpoint.method, endpoint.path, "", "", 401)
+	}
+	session := func(token, role string) string {
+		t.Helper()
+		w := call("GET", "/api/staff/session", token, "", 200)
+		var value struct {
+			staffPrincipal
+			CSRFToken string `json:"csrfToken"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &value); err != nil || value.Role != role ||
+			value.StaffID == "" || value.FacilityID == "" || value.CSRFToken == "" || value.CSRFToken == token ||
+			w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("session response did not contain the expected identity and separate CSRF token")
+		}
+		return value.CSRFToken
+	}
+	viewer := issue("demo-viewer")
+	receptionist := issue("demo-receptionist")
+	viewerCSRF := session(viewer, "reception_viewer")
+	receptionistCSRF := session(receptionist, "receptionist")
+	call("GET", "/api/patients", viewer, "", 200)
+	call("POST", "/api/patients", viewer, viewerCSRF, 403)
+	call("POST", "/api/patients", receptionist, "", 403)
+	call("POST", "/api/patients", receptionist, viewerCSRF, 403)
+	registered := call("POST", "/api/patients", receptionist, receptionistCSRF, 201)
+	var p patient
+	if err := json.Unmarshal(registered.Body.Bytes(), &p); err != nil || p.ID == 0 {
+		t.Fatal("expected a registered synthetic patient")
+	}
+	bookingBody = fmt.Sprintf(`{"patientId":%d,"service":"general","localTime":"2033-04-05T08:00"}`, p.ID)
+	call("POST", "/api/appointments", viewer, viewerCSRF, 403)
+	call("POST", "/api/appointments", receptionist, receptionistCSRF, 201)
+	call("DELETE", "/api/staff/session", receptionist, "", 403)
+	w := call("DELETE", "/api/staff/session", receptionist, receptionistCSRF, 204)
+	cookies := w.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != staffCookie || cookies[0].MaxAge >= 0 ||
+		!cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].Path != "/" ||
+		cookies[0].SameSite != http.SameSiteStrictMode || cookies[0].Domain != "" {
+		t.Fatal("logout did not expire the secure session cookie")
+	}
+	call("POST", "/api/appointments", receptionist, receptionistCSRF, 401)
+	exec("UPDATE staff_grants SET role = 'receptionist' WHERE staff_id = (SELECT id FROM staff_accounts WHERE issuer = $1 AND subject = 'demo-viewer')", issuer)
+	session(viewer, "receptionist")
+	expired := issue("demo-viewer")
+	hash := sessionDigest(expired)
+	exec("UPDATE staff_sessions SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour' WHERE token_hash = $1", hash[:])
+	call("GET", "/api/patients", expired, "", 401)
+	exec("UPDATE staff_accounts SET enabled = false WHERE issuer = $1 AND subject = 'demo-viewer'", issuer)
+	call("GET", "/api/patients", viewer, "", 401)
+	if _, err := a.createStaffSession(ctx, issuer, "demo-viewer"); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("disabled account: %v", err)
+	}
+	exec("UPDATE staff_accounts SET enabled = true WHERE issuer = $1 AND subject = 'demo-viewer'", issuer)
+	session(viewer, "receptionist")
+
+	var instanceID string
+	if err := db.QueryRow(ctx, "SELECT id::text FROM demo_instance WHERE singleton").Scan(&instanceID); err != nil {
+		t.Fatal(err)
+	}
+	defer exec("UPDATE demo_instance SET id = $1::text::uuid WHERE singleton", instanceID)
+	exec("UPDATE demo_instance SET id = gen_random_uuid() WHERE singleton")
+	call("GET", "/api/patients", viewer, "", 401)
+	replacement := issue("demo-viewer")
+	session(replacement, "receptionist")
+
+	exec("DELETE FROM staff_grants WHERE staff_id = (SELECT id FROM staff_accounts WHERE issuer = $1 AND subject = 'demo-viewer')", issuer)
+	call("GET", "/api/patients", replacement, "", 401)
+	exec(`INSERT INTO staff_grants (staff_id, facility_id, role)
+		SELECT a.id, f.id, 'receptionist' FROM staff_accounts a CROSS JOIN staff_facility f
+		WHERE a.issuer = $1 AND a.subject = 'demo-viewer'`, issuer)
+	call("GET", "/api/patients", replacement, "", 401)
+	session(issue("demo-viewer"), "receptionist")
+
+}
