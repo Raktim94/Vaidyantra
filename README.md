@@ -43,7 +43,7 @@ Actual Chromium captures from isolated LOQ checks on 8 December 2026, using synt
 
 The reception workspace follows a shared semantic token palette with light/dark themes, visible recovery states, status filtering, and a mobile layout. Queue totals describe the selected facility date; unavailable data is shown as unknown.
 
-Browser recovery stores only the synthetic patient ID, service, local time, request key and demo database ID. Keep this site’s browser data until requests are resolved. Storage denial blocks new bookings; clearing browser data or changing browser/origin removes this recovery path. A replaced demo database rejects old intents before booking.
+Browser recovery stores only the synthetic patient ID, service, local time, request key and demo database ID. Keep this site’s browser data until requests are resolved. Storage denial blocks new bookings; clearing browser data or changing browser/origin removes this recovery path. A replaced demo database rejects old intents before booking. Queue actions and history also carry the displayed row’s database identity, so a stale row cannot target a reused appointment ID.
 
 The current release is a loopback demo with synthetic data. A hospital pilot requires staff accounts and authorization, facility-specific workflows, and operational review. Clinical, pharmacy, finance, patient portal, and native client capabilities are covered in the design documents.
 

@@ -24,6 +24,23 @@ func (a app) demoInstance(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]string{"id": id})
 }
 
+// Bind references to the database that supplied them, including while a write commits.
+func checkDemoInstance(w http.ResponseWriter, r *http.Request, tx pgx.Tx, instance string) bool {
+	if instance == "" {
+		return true
+	}
+	var current string
+	if err := tx.QueryRow(r.Context(), "SELECT id::text FROM demo_instance WHERE singleton FOR SHARE").Scan(&current); err != nil {
+		databaseError(w, err)
+		return false
+	}
+	if instance != current {
+		problem(w, 409, "This request belongs to a different demo database. No action was applied here. Refresh the patient register and queue before continuing.")
+		return false
+	}
+	return true
+}
+
 // Availability is advisory; the database remains the final capacity authority.
 func (a app) availability(w http.ResponseWriter, r *http.Request) {
 	day, err := time.ParseInLocation(time.DateOnly, r.URL.Query().Get("date"), a.zone)
@@ -96,8 +113,17 @@ func (a app) history(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Invalid appointment ID.")
 		return
 	}
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	defer tx.Rollback(r.Context())
+	if !checkDemoInstance(w, r, tx, r.URL.Query().Get("instance")) {
+		return
+	}
 	var exists int
-	err = a.db.QueryRow(r.Context(), "SELECT id FROM appointments WHERE id = $1", id).Scan(&exists)
+	err = tx.QueryRow(r.Context(), "SELECT id FROM appointments WHERE id = $1", id).Scan(&exists)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 404, "Appointment not found.")
 		return
@@ -106,7 +132,7 @@ func (a app) history(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT id, status, recorded_at FROM appointment_events WHERE appointment_id = $1 ORDER BY id`, id)
+	rows, err := tx.Query(r.Context(), `SELECT id, status, recorded_at FROM appointment_events WHERE appointment_id = $1 ORDER BY id`, id)
 	if err != nil {
 		databaseError(w, err)
 		return

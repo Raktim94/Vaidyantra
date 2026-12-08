@@ -89,7 +89,7 @@ export default function FrontDesk() {
     if (paused) return;
     if (status === "cancelled" && !window.confirm(`Cancel ${services[item.service]} for ${item.alias} at ${timeFormat.format(new Date(item.startsAt))} IST? This releases the slot.`)) return;
     void change(async () => {
-      await api("appointments/" + item.id, undefined, { method: "PATCH", data: { status } });
+      await api("appointments/" + item.id, undefined, { method: "PATCH", data: { status }, instance: item.instance });
     }, "Appointment marked " + statuses[status].toLowerCase() + ".");
   }
 
@@ -153,7 +153,7 @@ export default function FrontDesk() {
           <div className="scroll"><table><caption className="sr-only">Appointments for {date}, India Standard Time</caption><thead><tr><th scope="col">Time · IST</th><th scope="col">Patient / service</th><th scope="col">Status</th><th scope="col">Next action</th></tr></thead>
             <tbody>{rows.map((item) => <tr key={item.id}>
               <td className="appointment-time">{timeFormat.format(new Date(item.startsAt))}</td><td><strong>{item.alias}</strong><span className="cell-meta">{services[item.service]} · #{item.id}</span></td><td><span className={`status status-${item.status}`}>{statuses[item.status]}</span></td>
-              <td><div className="row-actions">{item.status === "scheduled" && <><button disabled={busy || paused || !queue.ready} onClick={() => update(item, "checked_in")}>Check in</button><button className="secondary" disabled={busy || paused || !queue.ready} onClick={() => update(item, "cancelled")}>Cancel</button></>}{item.status === "checked_in" && <button disabled={busy || paused || !queue.ready} onClick={() => update(item, "handed_off")}>Hand off</button>}{item.status === "handed_off" && <span className="help">Reception complete</span>}{item.status === "cancelled" && <span className="help">Slot released</span>}</div><History id={item.id} revision={revision} /></td>
+              <td><div className="row-actions">{item.status === "scheduled" && <><button disabled={busy || paused || !queue.ready} onClick={() => update(item, "checked_in")}>Check in</button><button className="secondary" disabled={busy || paused || !queue.ready} onClick={() => update(item, "cancelled")}>Cancel</button></>}{item.status === "checked_in" && <button disabled={busy || paused || !queue.ready} onClick={() => update(item, "handed_off")}>Hand off</button>}{item.status === "handed_off" && <span className="help">Reception complete</span>}{item.status === "cancelled" && <span className="help">Slot released</span>}</div><History key={`${item.instance}:${item.id}`} id={item.id} instance={item.instance} revision={revision} /></td>
             </tr>)}</tbody></table></div>}
         </section>
         <footer>One facility · Synthetic reception demo · Handoff records reception progress, not a completed consultation.</footer>

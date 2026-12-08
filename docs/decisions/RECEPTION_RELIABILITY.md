@@ -50,3 +50,10 @@ Untangle inventory and redesign before implementation:
 - Retain server capacity constraints, payload-bound idempotency and explicit retry. Storage is not an authorization boundary. No speculative generalized persistence framework or additional dependency is needed.
 
 The two optional comment/test cleanups remain approved. New tests exercise observable workflow outcomes and transport/storage failures rather than mirroring helper internals. Formal assistive-technology and facility usability studies remain unverified.
+
+
+## Queue references across database replacement — issue #78
+
+A queue row's integer ID can be reused after replacement just like a booking's patient ID. Bind the database marker to each queue row in the same SQL query. Status actions carry the row's original marker; fetching a newer global marker must never rebind an old row. Enforce that marker in the same transaction as the status/event and hold a shared singleton lock until completion. History uses the row marker and remounts its local state when that marker changes.
+
+This removes a hidden link between the independently loaded database marker and cached queue IDs. The booking identity check now shares the same transaction helper. Unbound API clients retain compatibility, with their limitation documented; browser requests always bind cached queue references. Regression coverage rotates the synthetic database marker, reuses a queue ID for a different synthetic patient, and checks rejection without replacement writes/events before a fresh queue completes its normal workflow. No staff authentication or facility isolation is claimed.
