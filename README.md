@@ -63,6 +63,10 @@ FRONT_DESK_DEMO=1 FRONT_DESK_WEB_DIR=../web/out go run .
 
 Open [localhost:8080](http://127.0.0.1:8080). Register code `0042`, choose the date, and book a slot. Use the queue to check the patient in and hand off the appointment.
 
+For staff API integration tests, `FRONT_DESK_ACCESS_MODE=staff` enables session
+and permission checks on the loopback server. Browser sign-in is pending. See
+the [staff session decision](docs/decisions/STAFF_SESSION_FOUNDATION.md).
+
 ## How it fits together
 
 - **Browser:** Next.js and TypeScript build a static frontend. Forms use native controls, visible labels, and keyboard focus based on [web.dev guidance](https://web.dev/learn/html/forms).

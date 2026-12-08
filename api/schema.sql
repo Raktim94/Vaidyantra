@@ -38,3 +38,35 @@ CREATE TABLE IF NOT EXISTS booking_requests (
     service text NOT NULL,
     starts_at timestamptz NOT NULL
 );
+
+-- Single synthetic installation scope, not a multi-facility policy model.
+CREATE TABLE IF NOT EXISTS staff_facility (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid()
+);
+INSERT INTO staff_facility (singleton) VALUES (true) ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS staff_accounts (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    issuer text NOT NULL CHECK (length(issuer) BETWEEN 1 AND 512),
+    subject text NOT NULL CHECK (length(subject) BETWEEN 1 AND 512),
+    enabled boolean NOT NULL DEFAULT true,
+    UNIQUE (issuer, subject)
+);
+CREATE TABLE IF NOT EXISTS staff_grants (
+    staff_id uuid NOT NULL REFERENCES staff_accounts(id),
+    facility_id uuid NOT NULL REFERENCES staff_facility(id),
+    role text NOT NULL CHECK (role IN ('receptionist', 'reception_viewer')),
+    PRIMARY KEY (staff_id, facility_id)
+);
+CREATE TABLE IF NOT EXISTS staff_sessions (
+    token_hash bytea PRIMARY KEY CHECK (octet_length(token_hash) = 32),
+    staff_id uuid NOT NULL,
+    facility_id uuid NOT NULL,
+    instance_id uuid NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    expires_at timestamptz NOT NULL,
+    revoked_at timestamptz,
+    FOREIGN KEY (staff_id, facility_id) REFERENCES staff_grants(staff_id, facility_id) ON DELETE CASCADE,
+    CHECK (expires_at > created_at)
+);
