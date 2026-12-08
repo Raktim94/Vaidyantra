@@ -37,8 +37,10 @@ func TestReceptionStaffSessions(t *testing.T) {
 	const issuer = "https://staff-fixture.invalid"
 	exec(schema)
 	defer func() {
+		exec("DELETE FROM staff_reception_audit WHERE staff_id IN (SELECT id FROM staff_accounts WHERE issuer = $1)", issuer)
 		exec("DELETE FROM staff_grants WHERE staff_id IN (SELECT id FROM staff_accounts WHERE issuer = $1)", issuer)
 		exec("DELETE FROM staff_accounts WHERE issuer = $1", issuer)
+		exec("DELETE FROM booking_requests WHERE request_key = 'staff-fixture-9985'")
 		exec("DELETE FROM appointment_events WHERE appointment_id IN (SELECT id FROM appointments WHERE patient_id IN (SELECT id FROM patients WHERE alias = 'Demo Patient 9985'))")
 		exec("DELETE FROM appointments WHERE patient_id IN (SELECT id FROM patients WHERE alias = 'Demo Patient 9985')")
 		exec("DELETE FROM patients WHERE alias = 'Demo Patient 9985'")
@@ -71,10 +73,18 @@ func TestReceptionStaffSessions(t *testing.T) {
 		if method == "POST" && path == "/api/appointments" {
 			body = bookingBody
 		}
+		if method == "PATCH" {
+			body = `{"status":"checked_in"}`
+		}
 		r := httptest.NewRequest(method, "http://localhost:8080"+path, strings.NewReader(body)).WithContext(ctx)
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("X-CSRF-Token", csrf)
 		r.Header.Set("X-Staff-Role", "receptionist")
+		r.Header.Set("X-Staff-ID", "00000000-0000-0000-0000-000000000000")
+		r.Header.Set("X-Request-ID", "forged-request")
+		if method == "POST" && path == "/api/appointments" {
+			r.Header.Set("Idempotency-Key", "staff-fixture-9985")
+		}
 		if token != "" {
 			r.AddCookie(staffSessionCookie(token))
 		}
@@ -122,7 +132,15 @@ func TestReceptionStaffSessions(t *testing.T) {
 	}
 	bookingBody = fmt.Sprintf(`{"patientId":%d,"service":"general","localTime":"2033-04-05T08:00"}`, p.ID)
 	call("POST", "/api/appointments", viewer, viewerCSRF, 403)
-	call("POST", "/api/appointments", receptionist, receptionistCSRF, 201)
+	booked := call("POST", "/api/appointments", receptionist, receptionistCSRF, 201)
+	var appointment struct{ ID int }
+	if err := json.Unmarshal(booked.Body.Bytes(), &appointment); err != nil || appointment.ID == 0 {
+		t.Fatal("expected a booked synthetic appointment")
+	}
+	replay := call("POST", "/api/appointments", receptionist, receptionistCSRF, 200)
+	if replay.Body.String() != booked.Body.String() || replay.Header().Get("X-Request-ID") != "" {
+		t.Fatal("booking replay should return the original appointment without a new write ID")
+	}
 	call("DELETE", "/api/staff/session", receptionist, "", 403)
 	w := call("DELETE", "/api/staff/session", receptionist, receptionistCSRF, 204)
 	cookies := w.Result().Cookies()
@@ -134,6 +152,47 @@ func TestReceptionStaffSessions(t *testing.T) {
 	call("POST", "/api/appointments", receptionist, receptionistCSRF, 401)
 	exec("UPDATE staff_grants SET role = 'receptionist' WHERE staff_id = (SELECT id FROM staff_accounts WHERE issuer = $1 AND subject = 'demo-viewer')", issuer)
 	session(viewer, "receptionist")
+	appointmentPath := fmt.Sprintf("/api/appointments/%d", appointment.ID)
+	changed := call("PATCH", appointmentPath, viewer, viewerCSRF, 200)
+	call("PATCH", appointmentPath, viewer, viewerCSRF, 409)
+	for _, write := range []struct {
+		response        *httptest.ResponseRecorder
+		action, subject string
+		id              int
+	}{
+		{registered, "patient.register", "demo-receptionist", p.ID},
+		{booked, "appointment.book", "demo-receptionist", appointment.ID},
+		{changed, "appointment.checked_in", "demo-viewer", appointment.ID},
+	} {
+		requestID := write.response.Header().Get("X-Request-ID")
+		if requestID == "" || requestID == "forged-request" {
+			t.Fatalf("%s: missing server-owned request ID", write.action)
+		}
+		var matched bool
+		err := db.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM staff_reception_audit log
+			JOIN staff_accounts account ON account.id = log.staff_id
+			JOIN staff_facility facility ON facility.id = log.facility_id
+			JOIN demo_instance instance ON instance.id = log.instance_id
+			WHERE log.request_id = $1::text::uuid AND log.action = $2 AND log.record_id = $3
+			AND account.issuer = $4 AND account.subject = $5 AND log.source = 'staff_api'
+			AND log.recorded_at <= clock_timestamp()
+		)`, requestID, write.action, write.id, issuer, write.subject).Scan(&matched)
+		if err != nil || !matched {
+			t.Fatalf("%s: expected attributed audit record: %v", write.action, err)
+		}
+	}
+	var auditCount int
+	err = db.QueryRow(ctx, `SELECT count(*) FROM staff_reception_audit
+		WHERE staff_id IN (SELECT id FROM staff_accounts WHERE issuer = $1)`, issuer).Scan(&auditCount)
+	if err != nil || auditCount != 3 {
+		t.Fatalf("expected exactly three committed staff audit records, got %d: %v", auditCount, err)
+	}
+	history := call("GET", appointmentPath+"/events", viewer, "", 200)
+	if strings.Contains(history.Body.String(), "staffId") ||
+		strings.Contains(history.Body.String(), changed.Header().Get("X-Request-ID")) {
+		t.Fatal("public event shape must not reveal staff audit data")
+	}
 	expired := issue("demo-viewer")
 	hash := sessionDigest(expired)
 	exec("UPDATE staff_sessions SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour' WHERE token_hash = $1", hash[:])

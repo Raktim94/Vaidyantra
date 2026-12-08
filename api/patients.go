@@ -45,12 +45,31 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := patient{Alias: "Demo Patient " + input.Code}
-	err := a.db.QueryRow(r.Context(), `WITH registered AS (
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	defer tx.Rollback(r.Context())
+	if !checkDemoInstance(w, r, tx, "") {
+		return
+	}
+	err = tx.QueryRow(r.Context(), `WITH registered AS (
 		INSERT INTO patients (alias) VALUES ($1) RETURNING id, alias
 	) SELECT p.id, p.alias, d.id::text FROM registered p CROSS JOIN demo_instance d`, p.Alias).Scan(&p.ID, &p.Alias, &p.Instance)
 	if err != nil {
 		databaseError(w, err)
 		return
 	}
+	requestID, err := auditReceptionWrite(r, tx, "patient.register", int64(p.ID))
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	if err = tx.Commit(r.Context()); err != nil {
+		databaseError(w, err)
+		return
+	}
+	setAuditRequestID(w, requestID)
 	respond(w, 201, p)
 }

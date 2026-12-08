@@ -114,10 +114,16 @@ func (a app) book(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	requestID, err := auditReceptionWrite(r, tx, "appointment.book", int64(id))
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
 	if err = tx.Commit(r.Context()); err != nil {
 		databaseError(w, err)
 		return
 	}
+	setAuditRequestID(w, requestID)
 	respond(w, 201, map[string]int{"id": id})
 }
 
@@ -171,10 +177,16 @@ func (a app) transition(w http.ResponseWriter, r *http.Request) {
 		problem(w, 409, "Appointment unavailable for this action. Refresh the queue.")
 		return
 	}
+	requestID, err := auditReceptionWrite(r, tx, "appointment."+input.Status, id)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
 	if err = tx.Commit(r.Context()); err != nil {
 		databaseError(w, err)
 		return
 	}
+	setAuditRequestID(w, requestID)
 	respond(w, 200, map[string]string{"status": input.Status})
 }
 

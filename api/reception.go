@@ -26,7 +26,8 @@ func (a app) demoInstance(w http.ResponseWriter, r *http.Request) {
 
 // Bind references to the database that supplied them, including while a write commits.
 func checkDemoInstance(w http.ResponseWriter, r *http.Request, tx pgx.Tx, instance string) bool {
-	if instance == "" {
+	staffInstance := requestStaffPrincipal(r).instanceID
+	if instance == "" && staffInstance == "" {
 		return true
 	}
 	var current string
@@ -34,7 +35,11 @@ func checkDemoInstance(w http.ResponseWriter, r *http.Request, tx pgx.Tx, instan
 		databaseError(w, err)
 		return false
 	}
-	if instance != current {
+	if staffInstance != "" && staffInstance != current {
+		problem(w, 401, "A current staff session is required.")
+		return false
+	}
+	if instance != "" && instance != current {
 		problem(w, 409, "This request belongs to a different demo database. No action was applied here. Refresh the patient register and queue before continuing.")
 		return false
 	}
