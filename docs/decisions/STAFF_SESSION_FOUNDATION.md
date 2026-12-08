@@ -22,7 +22,14 @@ Grant removal deletes the associated sessions. Logout revokes the token. A
 request whose authorization check has already passed can finish after a
 concurrent revocation.
 
-OIDC integration, staff UI, idle locking, actor attribution on writes and the
-broader permissions in #3 remain open. The synthetic facility identifies the
+Staff-authenticated registrations, new bookings and status changes record the
+staff account, installation scope, action and affected record in
+`staff_reception_audit`. The write commits with its audit row, and the response
+provides the server-generated request ID. The workflow action describes the
+purpose of the write. The database retains the recorded identity and scope after
+grant removal. Anonymous demo writes keep their existing behavior.
+
+OIDC integration, staff UI, idle locking, protected audit access, human-entered
+reasons, delegation and the broader permissions in #3 remain open. The synthetic facility identifies the
 whole installation. Multi-facility record isolation and versioned policies
 remain in #2.

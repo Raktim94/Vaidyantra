@@ -28,6 +28,14 @@ type staffPrincipal struct {
 	FacilityID string    `json:"facilityId"`
 	Role       string    `json:"role"`
 	ExpiresAt  time.Time `json:"expiresAt"`
+	instanceID string
+}
+
+type staffPrincipalKey struct{}
+
+func requestStaffPrincipal(r *http.Request) staffPrincipal {
+	principal, _ := r.Context().Value(staffPrincipalKey{}).(staffPrincipal)
+	return principal
 }
 
 func (p staffPrincipal) allows(required permission) bool {
@@ -96,12 +104,13 @@ func (a app) staffSession(r *http.Request) (staffPrincipal, string, error) {
 		return principal, "", pgx.ErrNoRows
 	}
 	digest := sessionDigest(token)
-	err := a.db.QueryRow(r.Context(), `SELECT s.staff_id::text, s.facility_id::text, g.role, s.expires_at
+	err := a.db.QueryRow(r.Context(), `SELECT s.staff_id::text, s.facility_id::text, g.role, s.expires_at, s.instance_id::text
  FROM staff_sessions s JOIN staff_accounts a ON a.id = s.staff_id
  JOIN staff_grants g ON g.staff_id = s.staff_id AND g.facility_id = s.facility_id
  JOIN staff_facility f ON f.id = s.facility_id CROSS JOIN demo_instance i
  WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
- AND a.enabled AND f.singleton AND i.singleton AND s.instance_id = i.id`, digest[:]).Scan(&principal.StaffID, &principal.FacilityID, &principal.Role, &principal.ExpiresAt)
+ AND a.enabled AND f.singleton AND i.singleton AND s.instance_id = i.id`, digest[:]).Scan(
+		&principal.StaffID, &principal.FacilityID, &principal.Role, &principal.ExpiresAt, &principal.instanceID)
 	return principal, token, err
 }
 
@@ -130,6 +139,7 @@ func (a app) requireStaff(required permission, next http.HandlerFunc) http.Handl
 				problem(w, 403, "A valid session CSRF token is required.")
 				return
 			}
+			r = r.WithContext(context.WithValue(r.Context(), staffPrincipalKey{}, principal))
 		}
 		next(w, r)
 	}
