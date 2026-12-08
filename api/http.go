@@ -41,6 +41,9 @@ func databaseError(w http.ResponseWriter, err error) {
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) {
 		switch pg.Code {
+		case "VH001":
+			problem(w, 409, "This hold expired or is unavailable. Refresh and select a time.")
+			return
 		case "23505":
 			problem(w, 409, "That patient code or appointment slot is already in use.")
 			return
