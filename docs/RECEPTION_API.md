@@ -15,7 +15,7 @@ All routes are served from the loopback demo origin. JSON responses are not cach
 
 `GET /api/availability?date=2030-02-01&service=general&patientId=1`
 
-Returns entries from the policy in effect on the selected date. Each includes `localTime`, `policyVersion`, and `available`. A blocked entry also includes a reason of `Service fully booked` or `Patient already booked`. `patientId` is optional; when provided it must identify an existing patient. Dates and service values are validated. Services are `general` and `follow-up`.
+Returns entries from the policy in effect on the selected date. Each includes `localTime`, `policyVersion`, and `available`. A blocked entry also includes a reason of `Service fully booked`, `Patient already booked` or `Temporarily held`. `patientId` is optional; when provided it must identify an existing patient. Dates and service values are validated. Services are `general` and `follow-up`.
 
 Availability is a snapshot, not a hold or reservation. Another caller can book before submission. PostgreSQL prevents conflicting active service/time and patient/time reservations, and a race returns 409. Cancelled appointments release capacity; handed-off appointments retain their historical slot.
 
@@ -28,6 +28,16 @@ Clients can send the slot's `policyVersion` to avoid booking under a changed sch
 The key contains 1–128 ASCII letters, digits, underscores or hyphens. A new successful booking returns 201 and `{ "id": 1 }`. An identical keyed retry returns 200 with the original ID. Reusing a key with different patient/service/time details returns 409. Simultaneous retries commit one appointment, one initial event and one saved request. The transaction retains its key after cancellation: replay returns the original appointment ID and does not reserve capacity again. A successful replay confirms the original request; read the queue for current appointment status.
 
 Keys remain optional for compatibility, but clients that need safe retries must supply one. Generate a new key for a genuinely new intent. Keep the same key and exact payload after network failure or an ambiguous server failure. Do not retry with a fresh key to discover the old result. Current UI recovery persists unresolved requests before transport and supports explicit recovery after page closure on the same browser/origin. Request keys are not credentials and the single-facility demo has no staff/tenant scope.
+
+## Optional two-minute holds
+
+The browser still books immediately. API clients can reserve one patient and service slot while they confirm details.
+
+1. Send the booking JSON to `POST /api/holds` with a required, unique `Idempotency-Key`. Use a fresh random key for each hold. A 201 response contains a UUID `token`, RFC3339 `expiresAt` and `policyVersion`. Keep the token private. Retry with the same key and details for the original receipt (200), even after expiry or confirmation. This never extends the deadline. Changed details return 409. Hold keys and immediate booking keys have separate scopes.
+2. Send `{ "token": "<UUID>" }` to `POST /api/holds/confirm`. The server uses the original patient, service, facility-local time and schedule. A new confirmation returns 201 with the appointment ID. Retry with the same token for 200 and the original ID, including after cancellation. An expired, unconfirmed hold returns 409. Refresh availability before requesting a new hold.
+3. Send the original `Demo-Instance` on both calls and retries. Staff mode requires the same authorized receptionist and CSRF protection. A token outside the caller's scope returns 404. Creating a hold and confirming it each record their own staff audit entry.
+
+PostgreSQL checks expiry after acquiring the slot lock. Live holds block conflicting patient and service requests and schedule changes affecting the held date. Expired holds release capacity without a cleanup job. A hold creates no queue entry or appointment event until confirmation. The demo retains receipts for retries. Retention policy and configurable provider, location and resource capacity remain open.
 
 ## History
 

@@ -40,6 +40,9 @@ func checkSchedulingPublication(t *testing.T, ctx context.Context, db *pgxpool.P
 	request := func(method, path, body, session string, csrf, demo bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body)).WithContext(ctx)
 		r.Header.Set("Content-Type", "application/json")
+		if path == "/api/holds" {
+			r.Header.Set("Idempotency-Key", "staff-hold")
+		}
 		r.Header.Set("X-Staff-Role", "scheduling_admin")
 		if session != "" {
 			r.AddCookie(staffSessionCookie(session))
@@ -91,6 +94,24 @@ func checkSchedulingPublication(t *testing.T, ctx context.Context, db *pgxpool.P
 	requireStatus(request("GET", "/api/scheduling-policy?date="+day, "", admin, false, false), 200)
 	requireStatus(publish(draft(time.Now().In(zone).Format(time.DateOnly), 600)), 400)
 	requireStatus(publish(draft(day, 601)), 400)
+
+	const holds = "/api/holds"
+	held := request("POST", holds, booking(day, "09:15", 2), reception, true, false)
+	requireStatus(held, 201)
+	if held.Header().Get("X-Request-ID") == "" {
+		t.Fatal("missing hold audit identifier")
+	}
+	var receipt holdReceipt
+	if err = json.Unmarshal(held.Body.Bytes(), &receipt); err != nil {
+		t.Fatal(err)
+	}
+	confirm := fmt.Sprintf(`{"token":%q}`, receipt.Token)
+	requireStatus(request("POST", "/api/holds/confirm", confirm, "", false, true), 404)
+	requireStatus(publish(body), 409)
+	if _, err = db.Exec(ctx, "UPDATE booking_holds SET expires_at=clock_timestamp() WHERE request_key='staff-hold'"); err != nil {
+		t.Fatal(err)
+	}
+	requireStatus(request("POST", "/api/holds/confirm", confirm, reception, true, false), 409)
 
 	reservation := request("POST", "/api/appointments", booking(day, "09:15", 2), "", false, true)
 	requireStatus(reservation, 201)

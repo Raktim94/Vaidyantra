@@ -78,9 +78,12 @@ func (a app) availability(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT starts_at, service = $3 FROM appointments
+	rows, err := a.db.Query(r.Context(), `SELECT starts_at, service = $3, false FROM appointments
   WHERE starts_at >= $1 AND starts_at < $2 AND status <> 'cancelled'
-  AND (service = $3 OR patient_id = $4)`, day, day.AddDate(0, 0, 1), service, patientID)
+  AND (service = $3 OR patient_id = $4)
+  UNION ALL SELECT starts_at, service = $3, true FROM booking_holds
+  WHERE starts_at >= $1 AND starts_at < $2 AND appointment_id IS NULL
+  AND expires_at > clock_timestamp() AND (service = $3 OR patient_id = $4)`, day, day.AddDate(0, 0, 1), service, patientID)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -89,14 +92,17 @@ func (a app) availability(w http.ResponseWriter, r *http.Request) {
 	blocked := map[string]string{}
 	for rows.Next() {
 		var start time.Time
-		var sameService bool
-		if err = rows.Scan(&start, &sameService); err != nil {
+		var sameService, held bool
+		if err = rows.Scan(&start, &sameService, &held); err != nil {
 			databaseError(w, err)
 			return
 		}
 		reason := "Patient already booked"
 		if sameService {
 			reason = "Service fully booked"
+		}
+		if held {
+			reason = "Temporarily held"
 		}
 		blocked[start.In(a.zone).Format("15:04")] = reason
 	}
