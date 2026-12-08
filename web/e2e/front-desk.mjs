@@ -415,6 +415,18 @@ test("patient search cannot act on an older register while loading", { timeout: 
     await began;
     assert.equal(await selector.isDisabled(), true);
     assert.equal(await page.getByRole("button", { name: "Book appointment", exact: true }).isDisabled(), true);
+    let returned;
+    const returnStarted = new Promise((resolve) => { returned = resolve; });
+    await page.route("**/api/patients?code=", async (route) => {
+      returned(); await gate;
+      try { await route.continue(); }
+      catch { /* The obsolete browser request is intentionally aborted. */ }
+    }, { times: 1 });
+    await page.getByLabel("Find by patient code").fill("");
+    await page.getByRole("button", { name: "Find patients", exact: true }).click();
+    await returnStarted;
+    assert.equal(await selector.isDisabled(), true);
+    assert.equal(await selector.getByRole("option", { name: "Demo Patient 0042", exact: true }).count(), 0);
     await page.getByLabel("Find by patient code").fill("0043");
     await page.getByRole("button", { name: "Find patients", exact: true }).click();
     await selector.getByRole("option", { name: "Demo Patient 0043", exact: true }).waitFor({ state: "attached" });
