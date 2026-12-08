@@ -118,7 +118,7 @@ export default function FrontDesk() {
         <header className="page-header"><div><p className="eyebrow">Outpatient reception</p><h1>Front desk</h1><p>Find a patient, reserve a time, and manage arrivals.</p></div><span className="demo-label">Synthetic data demo</span></header>
         <div className="day-bar">
           <label>Booking and queue date<input type="date" value={date} disabled={busy || paused} onChange={(event) => { setDate(event.target.value); setSlot(""); }} /></label>
-          <div className="day-context">{clock && <strong>{clock.name}</strong>}{policy.data && <span>{clockTime(policy.data.opensMinute)}–{clockTime(policy.data.closesMinute)} · {policy.data.slotMinutes}-minute appointments</span>}{(policy.error || facility.error) && <span role="alert">Schedule details could not load. Refresh to retry.</span>}</div>
+          <div className="day-context">{clock && <strong>{clock.name}</strong>}{policy.data && <span>{clockTime(policy.data.opensMinute)}–{clockTime(policy.data.closesMinute)} · Starts every {policy.data.slotMinutes} minutes</span>}{(policy.error || facility.error) && <span role="alert">Schedule details could not load. Refresh to retry.</span>}</div>
           <button className="secondary" onClick={refresh} disabled={busy}>Refresh</button>
         </div>
         <div className="feedback" aria-live="polite">{busy && <p>Saving changes…</p>}{notice && <p className="success">{notice}</p>}</div>
@@ -144,7 +144,7 @@ export default function FrontDesk() {
             </form></div>
           </section>
           <section aria-labelledby="booking-heading">
-            <div className="section-heading"><span className="step">02</span><div><h2 id="booking-heading">Book an appointment</h2><p>Availability is checked against saved bookings.</p></div></div>
+            <div className="section-heading"><span className="step">02</span><div><h2 id="booking-heading">Book an appointment</h2><p>Availability includes bookings and active holds.</p></div></div>
             <form onSubmit={book} className="booking-form">
               <div className="field"><label htmlFor="booking-patient">Patient</label><select id="booking-patient" value={patient?.id ?? ""} onChange={(event) => { setSelected(patientOptions.find((p) => String(p.id) === event.target.value) ?? null); setSlot(""); }} required disabled={busy || paused || !patients.ready}>
                 <option value="">Select a demo patient</option>{patientOptions.map((p) => <option key={p.id} value={p.id}>{p.alias}</option>)}
@@ -154,7 +154,7 @@ export default function FrontDesk() {
                 <option value="">{availability.loading ? "Checking availability…" : "Select an available time"}</option>
                 {availability.data?.map((item) => <option key={item.localTime} value={item.localTime} disabled={!item.available}>{item.localTime}{item.reason ? ` · ${item.reason}` : ""}</option>)}
               </select></div>
-              <p className="help booking-help" role={availability.error ? "alert" : undefined}>{!patient ? "Find or register a patient to see available times." : availability.error ? "Availability could not be loaded. Refresh to retry." : availability.ready && !availability.data?.some((s) => s.available) ? "No available times. Choose another service or date." : "Choose a time to book for the selected date. Capacity is confirmed when saved."}</p>
+              <p className="help booking-help" role={availability.error ? "alert" : undefined}>{!patient ? "Find or register a patient to see available times." : availability.error ? "Availability could not be loaded. Refresh to retry." : availability.ready && !availability.data?.some((s) => s.available) ? "No available times. Choose another service or date." : selectedSlot ? `${selectedSlot.durationMinutes} minutes · ${selectedSlot.remaining} ${selectedSlot.remaining === 1 ? "place" : "places"} available at ${slot} ${clock?.name ?? "facility time"}.` : "Choose a time to book for the selected date. Capacity is confirmed when saved."}</p>
               <button disabled={busy || paused || !date || !selectedSlot || !patients.ready}>Book appointment</button>
             </form>
           </section>

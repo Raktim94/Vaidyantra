@@ -15,7 +15,7 @@ All routes are served from the loopback demo origin. JSON responses are not cach
 
 `GET /api/availability?date=2030-02-01&service=general&patientId=1`
 
-Returns entries from the policy in effect on the selected date. Each includes `localTime`, `policyVersion`, and `available`. A blocked entry also includes a reason of `Service fully booked`, `Patient already booked` or `Temporarily held`. `patientId` is optional; when provided it must identify an existing patient. Dates and service values are validated. Services are `general` and `follow-up`.
+Returns entries from the policy in effect on the selected date. Each includes `localTime`, `policyVersion`, `durationMinutes`, `remaining` and `available`. Remaining places reflect the most constrained interval of the entire visit and fall to zero for a patient conflict. A blocked entry also includes a reason of `Service fully booked`, `Patient already booked` `Temporarily held` or `Shared capacity unavailable`. `patientId` is optional; when provided it must identify an existing patient. Dates and service values are validated. Services are `general` and `follow-up`.
 
 Availability is a snapshot, not a hold or reservation. Another caller can book before submission. PostgreSQL prevents conflicting active service/time and patient/time reservations, and a race returns 409. Cancelled appointments release capacity; handed-off appointments retain their historical slot.
 
@@ -37,7 +37,7 @@ The browser still books immediately. API clients can reserve one patient and ser
 2. Send `{ "token": "<UUID>" }` to `POST /api/holds/confirm`. The server uses the original patient, service, facility-local time and schedule. A new confirmation returns 201 with the appointment ID. Retry with the same token for 200 and the original ID, including after cancellation. An expired, unconfirmed hold returns 409. Refresh availability before requesting a new hold.
 3. Send the original `Demo-Instance` on both calls and retries. Staff mode requires the same authorized receptionist and CSRF protection. A token outside the caller's scope returns 404. Creating a hold and confirming it each record their own staff audit entry.
 
-PostgreSQL checks expiry after acquiring the slot lock. Live holds block conflicting patient and service requests and schedule changes affecting the held date. Expired holds release capacity without a cleanup job. A hold creates no queue entry or appointment event until confirmation. The demo retains receipts for retries. Retention policy and configurable provider, location and resource capacity remain open.
+PostgreSQL checks expiry after acquiring the slot lock. Live holds block conflicting patient and service requests and schedule changes affecting the held date. Expired holds release capacity without a cleanup job. A hold creates no queue entry or appointment event until confirmation. The demo retains receipts for retries. Retention policy remains open.
 
 ## History
 
@@ -70,8 +70,40 @@ In staff mode, registration, booking, booking replay, and appointment status cha
 
 Staff mode exposes `GET /api/scheduling-policy/versions` and `POST /api/scheduling-policy/versions` to a facility's `scheduling_admin` role. This role can read scheduling policy and manage its own session. Reception and patient permissions remain assigned to the existing staff roles. Publication requires the staff session's CSRF token in `X-CSRF-Token`.
 
-Send `effectiveFrom` (a facility-local date), `opensMinute`, `closesMinute`, `slotMinutes`, and `reason` (up to 500 characters). Choose a date after today, all previously published dates, and all non-cancelled reservations. The opening window must divide into complete slots. The server serializes publication with booking so a new schedule cannot affect an existing reservation.
+Send `effectiveFrom` (a facility-local date), `opensMinute`, `closesMinute`, `slotMinutes`, and `reason` (up to 500 characters). Choose a date after today, all previously published dates, and all non-cancelled reservations and live holds. The opening window must divide into complete slots. The server serializes publication with booking so a new schedule cannot affect an existing reservation.
 
 A successful publication returns 201 with `version` and `requestId`. The same actor and instance can repeat the same payload for 200 with the original IDs. Conflicting changes return 409. The audit records the server-derived actor, instance, reason, and publication time. Versions and publication records are immutable.
 
 Version history returns up to 100 entries in descending version order. Pass the final version as `beforeVersion` to read older entries. The original baseline has a null `effectiveFrom`. Rows published by staff include `publishedAt`, `publishedBy`, `requestId`, and `reason`.
+
+## Assigning capacity to a schedule
+
+A scheduling administrator can include a `capacity` object when publishing a future version. Omitting it inherits the preceding assignments. Each service has one fixed assignment per version. The policy response and version history expose those assignments.
+
+```json
+{
+  "effectiveFrom": "2032-01-01",
+  "opensMinute": 480,
+  "closesMinute": 1080,
+  "slotMinutes": 30,
+  "reason": "Synthetic shared room demonstration",
+  "capacity": {
+    "general": {
+      "places": 2, "slots": 2,
+      "provider": "team-a", "providerLimit": 2,
+      "location": "room-a", "locationLimit": 2,
+      "resource": "station-a", "resourceLimit": 2
+    },
+    "follow-up": {
+      "places": 1, "slots": 1,
+      "provider": "team-b", "providerLimit": 1,
+      "location": "room-a", "locationLimit": 2,
+      "resource": "station-b", "resourceLimit": 1
+    }
+  }
+}
+```
+
+In this example a general appointment occupies two consecutive 30-minute intervals. A concurrent follow-up uses one of the same room's two places. Visits can start on any grid boundary where they finish by closing. An appointment ending at 09:00 releases its resources for a 09:00 start.
+
+Use positive integer limits and durations. Assignment IDs accept the same characters and length as request keys. Matching IDs within one category share capacity across services and require equal limits. Provider, location and resource IDs are independent categories. A patient can occupy only one place at any instant. The synthetic installation has no provider directory or individual provider picker.
