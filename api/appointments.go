@@ -13,6 +13,7 @@ import (
 
 type appointment struct {
 	ID       int       `json:"id"`
+	Instance string    `json:"instance"`
 	Alias    string    `json:"alias"`
 	Service  string    `json:"service"`
 	StartsAt time.Time `json:"startsAt"`
@@ -68,16 +69,8 @@ func (a app) book(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
-	if instance := r.Header.Get("Demo-Instance"); instance != "" {
-		var current string
-		if err = tx.QueryRow(r.Context(), "SELECT id::text FROM demo_instance WHERE singleton").Scan(&current); err != nil {
-			databaseError(w, err)
-			return
-		}
-		if instance != current {
-			problem(w, 409, "This request belongs to a different demo database. It was not booked here. Check the current patient and queue before starting a new booking.")
-			return
-		}
+	if !checkDemoInstance(w, r, tx, r.Header.Get("Demo-Instance")) {
+		return
 	}
 	if key != "" {
 		// Serialize retries of one intent, including requests arriving before commit.
@@ -154,7 +147,16 @@ func (a app) transition(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Unknown appointment action.")
 		return
 	}
-	tag, err := a.db.Exec(r.Context(), `
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	defer tx.Rollback(r.Context())
+	if !checkDemoInstance(w, r, tx, r.Header.Get("Demo-Instance")) {
+		return
+	}
+	tag, err := tx.Exec(r.Context(), `
 		WITH transition AS (
 			UPDATE appointments SET status = $2 WHERE id = $1 AND status = $3
 			RETURNING id, status
@@ -169,6 +171,10 @@ func (a app) transition(w http.ResponseWriter, r *http.Request) {
 		problem(w, 409, "Appointment unavailable for this action. Refresh the queue.")
 		return
 	}
+	if err = tx.Commit(r.Context()); err != nil {
+		databaseError(w, err)
+		return
+	}
 	respond(w, 200, map[string]string{"status": input.Status})
 }
 
@@ -178,8 +184,8 @@ func (a app) queue(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Select a valid appointment date.")
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT a.id, p.alias, a.service, a.starts_at, a.status
-		FROM appointments a JOIN patients p ON p.id = a.patient_id
+	rows, err := a.db.Query(r.Context(), `SELECT a.id, d.id::text, p.alias, a.service, a.starts_at, a.status
+		FROM appointments a JOIN patients p ON p.id = a.patient_id CROSS JOIN demo_instance d
 		WHERE a.starts_at >= $1 AND a.starts_at < $2 ORDER BY a.starts_at, a.id`, day, day.AddDate(0, 0, 1))
 	if err != nil {
 		databaseError(w, err)

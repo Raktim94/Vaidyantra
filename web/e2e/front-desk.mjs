@@ -434,3 +434,56 @@ test("patient search cannot act on an older register while loading", { timeout: 
 
   } finally { release?.(); await browser.close(); }
 });
+
+
+test("stale queue actions and history cannot target replacement database records", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  const client = await request.newContext({ baseURL });
+  try {
+    const register = async (code) => (await (await client.post("/api/patients", { data: { code } })).json()).id;
+    await register("0110");
+    const newPatient = await register("0111");
+    const booked = await client.post("/api/appointments", { data: { patientId: newPatient, service: "general", localTime: "2030-02-10T09:00" } });
+    assert.equal(booked.status(), 201);
+    const { id } = await booked.json();
+    const oldQueue = await (await client.get("/api/appointments?date=2030-02-10")).json();
+    const replacement = oldQueue.find((item) => item.id === id);
+    assert.match(replacement.instance, /^[0-9a-f-]{36}$/);
+    const original = { ...replacement, instance: "11111111-1111-4111-8111-111111111111", alias: "Demo Patient 0110" };
+    assert.notEqual(original.instance, replacement.instance);
+    const page = await browser.newPage();
+    // Supply one cached row from an older database; later refreshes use current records.
+    await page.route("**/api/appointments?date=2030-02-10", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([original]) }), { times: 1 });
+    page.setDefaultTimeout(8_000);
+    await page.goto(baseURL);
+    await page.getByLabel("Booking and queue date").fill("2030-02-10");
+    const oldRow = page.getByRole("row").filter({ hasText: "Demo Patient 0110" });
+    await oldRow.getByRole("button", { name: "Check in", exact: true }).waitFor();
+    const headers = { "Demo-Instance": original.instance };
+    for (const status of ["checked_in", "cancelled", "handed_off"]) {
+      const response = await client.patch(`/api/appointments/${id}`, { headers, data: { status } });
+      assert.equal(response.status(), 409);
+      assert.match((await response.json()).error, /different demo database/);
+    }
+    const history = await client.get(`/api/appointments/${id}/events?instance=${original.instance}`);
+    assert.equal(history.status(), 409);
+    await oldRow.getByText("History", { exact: false }).click();
+    await oldRow.getByRole("alert").filter({ hasText: "different demo database" }).waitFor();
+    const sent = page.waitForRequest((req) => req.method() === "PATCH");
+    await oldRow.getByRole("button", { name: "Check in", exact: true }).click();
+    assert.equal((await sent).headers()["demo-instance"], original.instance);
+    await page.getByRole("alert").filter({ hasText: /different demo database|demo database changed/ }).waitFor();
+    const current = (await (await client.get("/api/appointments?date=2030-02-10")).json()).find((item) => item.id === id);
+    assert.equal(current.status, "scheduled");
+    const events = await (await client.get(`/api/appointments/${id}/events?instance=${replacement.instance}`)).json();
+    assert.deepEqual(events.map((event) => event.status), ["scheduled"]);
+    const newRow = page.getByRole("row").filter({ hasText: "Demo Patient 0111" });
+    await newRow.getByRole("button", { name: "Check in", exact: true }).click();
+    await newRow.getByRole("cell", { name: "Checked in", exact: true }).waitFor();
+    await newRow.getByRole("button", { name: "Hand off", exact: true }).click();
+    await newRow.getByRole("cell", { name: "Handed off", exact: true }).waitFor();
+    await newRow.getByText("History", { exact: false }).click();
+    await newRow.getByRole("list").waitFor();
+    assert.deepEqual(await newRow.getByRole("listitem").locator("strong").allTextContents(), ["Scheduled", "Checked in", "Handed off"]);
+  } finally { await client.dispose(); await browser.close(); }
+});
