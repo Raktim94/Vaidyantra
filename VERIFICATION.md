@@ -49,3 +49,8 @@
 - New Go integration coverage captures lookup and registration markers, rotates the singleton and reuses the patient ID with a different alias, then verifies both stale references reject without consuming a booking or retry key. Fresh lookup supports booking and same-key replay. Browser coverage deterministically releases an old lookup after the new marker is visible, excludes its reused ID, rejects a delayed incompatible registration selection, and completes fresh lookup, persisted booking recovery after reload and fresh registration/booking.
 - Independent read-only source review found no further concrete correctness issue in this scope. Its test-description observation was corrected: the registration case tests a delayed stale response against an already-known newer marker; the lookup case explicitly gates marker-change response ordering. Only that comment and documentation changed after the passing run.
 - Fixes #80; broader identity/facility issues #3/#2 remain open. Unbound legacy API callers cannot detect stale references. This scoped integrity review is not a full security audit or hospital validation. Hosted exact-head checks are recorded in the pull request after push.
+
+## 8 December 2026 — staff write attribution
+
+- Isolated LOQ verification passed Go vet and race tests, the production web build and 15 Chromium checks. The staff integration test covers server-derived attribution across two accounts, booking replay and unchanged public history. The application files in this change matched the tested LOQ source by SHA-256.
+- Independent source review found the audit insert and reception mutation share a transaction and use the validated staff session. The synthetic demo remains the verification scope.
