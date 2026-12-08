@@ -9,17 +9,21 @@ All routes are served from the loopback demo origin. JSON responses are not cach
 - `GET /api/appointments?date=2030-02-01`: chronological appointments within that date in Asia/Kolkata. Entries contain `id`, synthetic `alias`, `service`, RFC3339 `startsAt`, and `status`.
 - `PATCH /api/appointments/1` with `{ "status": "checked_in" }`: scheduled → checked_in or cancelled; checked_in → handed_off. Invalid action is 400; an unavailable prior state returns 409. Refresh after an uncertain status change rather than assuming it failed. The event and update are atomic.
 
-## Availability
+## Scheduling policy and availability
+
+`GET /api/scheduling-policy?date=2030-02-01` returns the policy `version`, `opensMinute`, `closesMinute`, `slotMinutes`, `timeZone`, and the facility's `today` date. Omit `date` for today's policy. Opening and closing are minutes after local midnight. The most recent effective date on or before the requested date determines its policy. The synthetic installation uses Asia/Kolkata and seeds version 1 with a daily 08:00–18:00 schedule and 30-minute slots.
 
 `GET /api/availability?date=2030-02-01&service=general&patientId=1`
 
-Returns 20 entries from 08:00 through 17:30 IST, each with `localTime` and `available`. Blocked entries also include `reason`: `Service fully booked` or `Patient already booked`. `patientId` is optional; when provided it must identify an existing patient. Dates and service values are validated. Services are `general` and `follow-up`.
+Returns entries from the policy in effect on the selected date. Each includes `localTime`, `policyVersion`, and `available`. A blocked entry also includes a reason of `Service fully booked` or `Patient already booked`. `patientId` is optional; when provided it must identify an existing patient. Dates and service values are validated. Services are `general` and `follow-up`.
 
 Availability is a snapshot, not a hold or reservation. Another caller can book before submission. PostgreSQL prevents conflicting active service/time and patient/time reservations, and a race returns 409. Cancelled appointments release capacity; handed-off appointments retain their historical slot.
 
 ## Retry-safe booking
 
-`POST /api/appointments` with `{ "patientId": 1, "service": "general", "localTime": "2030-02-01T09:00" }` and `Idempotency-Key: <unique intent key>`.
+`POST /api/appointments` with `{ "patientId": 1, "service": "general", "localTime": "2030-02-01T09:00", "policyVersion": 1 }` and `Idempotency-Key: <unique intent key>`.
+
+Clients can send the slot's `policyVersion` to avoid booking under a changed schedule. If the version supplied for a new booking differs from the applicable policy, the API returns 409. Older clients can omit it and use the applicable policy. Each appointment retains its original policy version. A committed retry resolves before validating the current policy, including retries saved before versioning was introduced.
 
 The key contains 1–128 ASCII letters, digits, underscores or hyphens. A new successful booking returns 201 and `{ "id": 1 }`. An identical keyed retry returns 200 with the original ID. Reusing a key with different patient/service/time details returns 409. Simultaneous retries commit one appointment, one initial event and one saved request. The transaction retains its key after cancellation: replay returns the original appointment ID and does not reserve capacity again. A successful replay confirms the original request; read the queue for current appointment status.
 
