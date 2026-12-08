@@ -65,8 +65,8 @@ func (a app) createStaffSession(ctx context.Context, issuer, subject string) (st
 	}
 	token := base64.RawURLEncoding.EncodeToString(random[:])
 	digest := sessionDigest(token)
-	command, err := a.db.Exec(ctx, `INSERT INTO staff_sessions (token_hash, staff_id, facility_id, instance_id, expires_at)
- SELECT $1, s.id, g.facility_id, i.id, clock_timestamp() + $4::bigint * interval '1 second'
+	command, err := a.db.Exec(ctx, `INSERT INTO staff_sessions (token_hash, staff_id, facility_id, instance_id, account_generation, expires_at)
+ SELECT $1, s.id, g.facility_id, i.id, s.session_generation, clock_timestamp() + $4::bigint * interval '1 second'
  FROM staff_accounts s JOIN staff_grants g ON g.staff_id = s.id
  JOIN staff_facility f ON f.id = g.facility_id CROSS JOIN demo_instance i
  WHERE s.issuer = $2 AND s.subject = $3 AND s.enabled AND i.singleton AND f.singleton`, digest[:], issuer, subject, int64(sessionLifetime.Seconds()))
@@ -109,7 +109,7 @@ func (a app) staffSession(r *http.Request) (staffPrincipal, string, error) {
  JOIN staff_grants g ON g.staff_id = s.staff_id AND g.facility_id = s.facility_id
  JOIN staff_facility f ON f.id = s.facility_id CROSS JOIN demo_instance i
  WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
- AND a.enabled AND f.singleton AND i.singleton AND s.instance_id = i.id`, digest[:]).Scan(
+ AND a.enabled AND s.account_generation = a.session_generation AND f.singleton AND i.singleton AND s.instance_id = i.id`, digest[:]).Scan(
 		&principal.StaffID, &principal.FacilityID, &principal.Role, &principal.ExpiresAt, &principal.instanceID)
 	return principal, token, err
 }
