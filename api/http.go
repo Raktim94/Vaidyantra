@@ -48,7 +48,9 @@ func databaseError(w http.ResponseWriter, err error) {
 			problem(w, 404, "Patient not found.")
 			return
 		}
+		log.Printf("Database operation failed (SQLSTATE %s)", pg.Code)
+	} else {
+		log.Printf("Database operation failed: %T", err)
 	}
-	log.Printf("Database operation failed: %T", err)
 	problem(w, 500, "Could not save or load records.")
 }
