@@ -167,6 +167,7 @@ func checkSchedulingPublication(t *testing.T, ctx context.Context, db *pgxpool.P
 	if (bookedStatus != 201 || publishStatus != 409) && (bookedStatus != 409 || publishStatus != 201) {
 		t.Fatalf("concurrent booking = %d, publication = %d; expected one winner", bookedStatus, publishStatus)
 	}
+	checkCapacity(t, ctx, db, zone, date.AddDate(0, 0, 2), publish)
 	requireStatus(request("DELETE", "/api/staff/session", "", admin, true, false), 204)
 	requireStatus(publish(draft(date.AddDate(0, 0, 2).Format(time.DateOnly), 600)), 401)
 }

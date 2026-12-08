@@ -10,10 +10,12 @@ import (
 )
 
 type slot struct {
-	LocalTime     string `json:"localTime"`
-	PolicyVersion int    `json:"policyVersion"`
-	Available     bool   `json:"available"`
-	Reason        string `json:"reason,omitempty"`
+	Remaining       int    `json:"remaining"`
+	DurationMinutes int    `json:"durationMinutes"`
+	LocalTime       string `json:"localTime"`
+	PolicyVersion   int    `json:"policyVersion"`
+	Available       bool   `json:"available"`
+	Reason          string `json:"reason,omitempty"`
 }
 
 func (a app) demoInstance(w http.ResponseWriter, r *http.Request) {
@@ -78,43 +80,32 @@ func (a app) availability(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT starts_at, service = $3, false FROM appointments
-  WHERE starts_at >= $1 AND starts_at < $2 AND status <> 'cancelled'
-  AND (service = $3 OR patient_id = $4)
-  UNION ALL SELECT starts_at, service = $3, true FROM booking_holds
-  WHERE starts_at >= $1 AND starts_at < $2 AND appointment_id IS NULL
-  AND expires_at > clock_timestamp() AND (service = $3 OR patient_id = $4)`, day, day.AddDate(0, 0, 1), service, patientID)
+	duration := policy.Capacity.forService(service).Slots * policy.SlotMinutes
+	rows, err := a.db.Query(r.Context(), `
+ SELECT m, c.remaining, c.reason
+ FROM generate_series($1::int,$2::int,$3::int) AS minutes(m)
+ CROSS JOIN LATERAL booking_capacity($4, $5, $6::timestamptz + make_interval(mins => m), $7, statement_timestamp()) c
+ ORDER BY m`, policy.OpensMinute, policy.ClosesMinute-duration, policy.SlotMinutes, policy.Version, service, day, patientID)
 	if err != nil {
 		databaseError(w, err)
 		return
 	}
 	defer rows.Close()
-	blocked := map[string]string{}
+	data := make([]slot, 0, (policy.ClosesMinute-policy.OpensMinute)/policy.SlotMinutes)
 	for rows.Next() {
-		var start time.Time
-		var sameService, held bool
-		if err = rows.Scan(&start, &sameService, &held); err != nil {
+		var minute int
+		item := slot{PolicyVersion: policy.Version, DurationMinutes: duration}
+		if err := rows.Scan(&minute, &item.Remaining, &item.Reason); err != nil {
 			databaseError(w, err)
 			return
 		}
-		reason := "Patient already booked"
-		if sameService {
-			reason = "Service fully booked"
-		}
-		if held {
-			reason = "Temporarily held"
-		}
-		blocked[start.In(a.zone).Format("15:04")] = reason
+		item.LocalTime = clockTime(minute)
+		item.Available = item.Remaining > 0
+		data = append(data, item)
 	}
-	if err = rows.Err(); err != nil {
+	if err := rows.Err(); err != nil {
 		databaseError(w, err)
 		return
-	}
-	data := make([]slot, 0, (policy.ClosesMinute-policy.OpensMinute)/policy.SlotMinutes)
-	for minute := policy.OpensMinute; minute < policy.ClosesMinute; minute += policy.SlotMinutes {
-		local := clockTime(minute)
-		reason := blocked[local]
-		data = append(data, slot{LocalTime: local, PolicyVersion: policy.Version, Available: reason == "", Reason: reason})
 	}
 	respond(w, 200, data)
 }

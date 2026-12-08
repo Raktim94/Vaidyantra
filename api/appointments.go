@@ -91,7 +91,7 @@ func (a app) reserve(w http.ResponseWriter, r *http.Request, hold bool) {
 		problem(w, 409, "The appointment schedule changed. Refresh and select an available time.")
 		return
 	}
-	if !policy.allows(start) {
+	if !policy.allows(start, input.Service) {
 		problem(w, 400, "Select a time on the appointment schedule.")
 		return
 	}

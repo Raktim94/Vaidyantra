@@ -72,20 +72,75 @@ ALTER TABLE staff_reception_audit DROP CONSTRAINT IF EXISTS staff_reception_audi
         'appointment.handed_off', 'appointment.cancelled'
     ));
 
--- All claims for a start time serialize before reading competing claims.
--- Under READ COMMITTED each subsequent query sees the previous winner.
+-- Versioned assignments preserve the original one-place schedule on upgrade.
+ALTER TABLE facility_scheduling_policies ADD COLUMN IF NOT EXISTS capacity jsonb NOT NULL DEFAULT
+'{"general":{"places":1,"slots":1,"provider":"general","providerLimit":1,"location":"general","locationLimit":1,"resource":"general","resourceLimit":1},
+  "follow-up":{"places":1,"slots":1,"provider":"follow-up","providerLimit":1,"location":"follow-up","locationLimit":1,"resource":"follow-up","resourceLimit":1}}';
+
+-- Count simultaneous use at each grid interval, not the sum of all visits
+-- touching the requested range. Adjacent visits may reuse the same place.
+CREATE OR REPLACE FUNCTION booking_capacity(v integer, svc text, at_time timestamptz, patient integer, as_of timestamptz, except_id integer DEFAULT NULL)
+RETURNS TABLE(remaining integer, reason text) LANGUAGE sql STABLE AS $$
+WITH policy AS (
+    SELECT capacity, capacity->svc AS target, make_interval(mins => slot_minutes) AS step
+    FROM facility_scheduling_policies WHERE version = v
+), claims AS (
+    SELECT patient_id, service, starts_at, false AS held FROM appointments
+    WHERE status <> 'cancelled' AND id IS DISTINCT FROM except_id AND starts_at > at_time - interval '1 day'
+        AND starts_at < at_time + interval '1 day'
+    UNION ALL
+    SELECT patient_id, service, starts_at, true FROM booking_holds
+    WHERE appointment_id IS NULL AND expires_at > as_of
+        AND starts_at > at_time - interval '1 day' AND starts_at < at_time + interval '1 day'
+), usage_by_slot AS (
+    SELECT n, p.target,
+        count(*) FILTER (WHERE c.service = svc) AS booked,
+        count(*) FILTER (WHERE c.patient_id = patient) AS busy,
+        count(*) FILTER (WHERE p.capacity->c.service->>'provider' = p.target->>'provider') AS providers,
+        count(*) FILTER (WHERE p.capacity->c.service->>'location' = p.target->>'location') AS locations,
+        count(*) FILTER (WHERE p.capacity->c.service->>'resource' = p.target->>'resource') AS resources,
+        bool_or(c.held AND (c.service = svc OR c.patient_id = patient)) AS held
+    FROM policy p CROSS JOIN LATERAL generate_series(0, (p.target->>'slots')::int - 1) n
+    LEFT JOIN claims c ON c.starts_at <= at_time + n * p.step
+        AND c.starts_at + (p.capacity->c.service->>'slots')::int * p.step > at_time + n * p.step
+    GROUP BY n, p.target
+), limits AS (
+    SELECT least((target->>'places')::int - booked, (target->>'providerLimit')::int - providers,
+        (target->>'locationLimit')::int - locations, (target->>'resourceLimit')::int - resources) AS free,
+        busy, held, booked >= (target->>'places')::int AS service_full
+    FROM usage_by_slot
+)
+SELECT greatest(0, CASE WHEN max(busy)>0 THEN 0 ELSE min(free) END)::int,
+    CASE WHEN min(free)>0 AND max(busy)=0 THEN ''
+         WHEN bool_or(held) THEN 'Temporarily held'
+         WHEN bool_or(service_full) THEN 'Service fully booked'
+         WHEN max(busy)>0 THEN 'Patient already booked'
+         ELSE 'Shared capacity unavailable' END
+FROM limits
+$$;
+
+-- A service may use multiple slots. Serialize by facility-local day so
+-- overlapping visits with different starts cannot both take the last place.
 CREATE OR REPLACE FUNCTION claim_booking_slot() RETURNS trigger
 LANGUAGE plpgsql AS $$
+DECLARE
+    local_start timestamp := NEW.starts_at AT TIME ZONE 'Asia/Kolkata';
+    minute_of_day integer := extract(hour FROM local_start)::int * 60 + extract(minute FROM local_start)::int;
 BEGIN
-    PERFORM pg_advisory_xact_lock(7, hashint8(extract(epoch FROM NEW.starts_at)::bigint));
+    PERFORM pg_advisory_xact_lock(7, local_start::date - DATE '2000-01-01');
+    IF NOT EXISTS (SELECT FROM facility_scheduling_policies p
+        WHERE p.version = NEW.scheduling_policy_version
+        AND p.version = (SELECT version FROM facility_scheduling_policies
+            WHERE effective_from <= local_start::date ORDER BY effective_from DESC LIMIT 1)
+        AND date_trunc('minute',local_start) = local_start
+        AND minute_of_day >= p.opens_minute
+        AND (minute_of_day - p.opens_minute) % p.slot_minutes = 0
+        AND minute_of_day + (p.capacity->NEW.service->>'slots')::int * p.slot_minutes <= p.closes_minute) THEN
+        RAISE unique_violation USING MESSAGE = 'Visit outside schedule';
+    END IF;
     IF TG_TABLE_NAME = 'booking_holds' THEN
         NEW.expires_at := clock_timestamp() + interval '2 minutes';
-        IF EXISTS (SELECT FROM appointments WHERE starts_at = NEW.starts_at
-            AND status <> 'cancelled' AND (service = NEW.service OR patient_id = NEW.patient_id)) THEN
-            RAISE unique_violation USING MESSAGE = 'Slot already booked';
-        END IF;
-    ELSIF NEW.hold_id IS NOT NULL THEN
-        -- Check expiry after lock waits. A failed insert rolls back consumption.
+    ELSIF TG_OP = 'INSERT' AND NEW.hold_id IS NOT NULL THEN
         UPDATE booking_holds SET appointment_id = NEW.id
         WHERE id = NEW.hold_id AND appointment_id IS NULL AND expires_at > clock_timestamp()
             AND patient_id = NEW.patient_id AND service = NEW.service
@@ -94,10 +149,9 @@ BEGIN
             RAISE EXCEPTION USING ERRCODE = 'VH001', MESSAGE = 'Hold unavailable';
         END IF;
     END IF;
-    IF EXISTS (SELECT FROM booking_holds WHERE starts_at = NEW.starts_at
-        AND appointment_id IS NULL AND expires_at > clock_timestamp()
-        AND (service = NEW.service OR patient_id = NEW.patient_id)) THEN
-        RAISE unique_violation USING MESSAGE = 'Slot held';
+    IF NOT EXISTS (SELECT FROM booking_capacity(NEW.scheduling_policy_version, NEW.service,
+        NEW.starts_at, NEW.patient_id, clock_timestamp(), CASE WHEN TG_OP = 'UPDATE' THEN OLD.id END) WHERE remaining > 0) THEN
+        RAISE unique_violation USING MESSAGE = 'Capacity unavailable';
     END IF;
     RETURN NEW;
 END;
@@ -106,3 +160,12 @@ CREATE OR REPLACE TRIGGER claim_hold BEFORE INSERT ON booking_holds
     FOR EACH ROW EXECUTE FUNCTION claim_booking_slot();
 CREATE OR REPLACE TRIGGER claim_appointment BEFORE INSERT ON appointments
     FOR EACH ROW EXECUTE FUNCTION claim_booking_slot();
+
+CREATE OR REPLACE TRIGGER recheck_appointment BEFORE UPDATE ON appointments
+    FOR EACH ROW WHEN (NEW.status <> 'cancelled' AND (OLD.status = 'cancelled'
+        OR (OLD.patient_id, OLD.service, OLD.starts_at, OLD.scheduling_policy_version)
+        IS DISTINCT FROM (NEW.patient_id, NEW.service, NEW.starts_at, NEW.scheduling_policy_version)))
+    EXECUTE FUNCTION claim_booking_slot();
+
+CREATE INDEX IF NOT EXISTS active_appointment_start ON appointments (starts_at) WHERE status <> 'cancelled';
+DROP INDEX IF EXISTS booked_service_slot;
