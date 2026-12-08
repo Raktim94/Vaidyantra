@@ -103,19 +103,10 @@ func (a app) publishSchedulingPolicy(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	principal, _, err := readStaffSession(r, tx, true)
-	if errors.Is(err, pgx.ErrNoRows) {
-		problem(w, 401, "A current staff session is required.")
+	if !a.authorizeStaffWrite(w, r, tx, schedulePublish) {
 		return
 	}
-	if err != nil {
-		databaseError(w, err)
-		return
-	}
-	if principal.FacilityID != facilityID || !principal.allows(schedulePublish) {
-		problem(w, 403, "This staff role cannot publish scheduling policies.")
-		return
-	}
+	principal := requestStaffPrincipal(r)
 
 	reply := struct {
 		Version   int    `json:"version"`

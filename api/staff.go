@@ -127,6 +127,29 @@ func readStaffSession(r *http.Request, db rowQuerier, lock bool) (staffPrincipal
 	return principal, token, err
 }
 
+// Keep the session and grant stable until the governed write commits.
+func (a app) authorizeStaffWrite(w http.ResponseWriter, r *http.Request, tx pgx.Tx, required permission) bool {
+	if !a.staffAccess {
+		return true
+	}
+	expected := requestStaffPrincipal(r)
+	current, _, err := readStaffSession(r, tx, true)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 401, "A current staff session is required.")
+		return false
+	}
+	if err != nil {
+		databaseError(w, err)
+		return false
+	}
+	if current.StaffID != expected.StaffID || current.FacilityID != expected.FacilityID ||
+		current.instanceID != expected.instanceID || !current.allows(required) {
+		problem(w, 403, "This staff role cannot perform this action.")
+		return false
+	}
+	return true
+}
+
 func (a app) requireStaff(required permission, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !a.staffAccess {
