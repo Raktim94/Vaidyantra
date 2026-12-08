@@ -10,9 +10,10 @@ import (
 )
 
 type slot struct {
-	LocalTime string `json:"localTime"`
-	Available bool   `json:"available"`
-	Reason    string `json:"reason,omitempty"`
+	LocalTime     string `json:"localTime"`
+	PolicyVersion int    `json:"policyVersion"`
+	Available     bool   `json:"available"`
+	Reason        string `json:"reason,omitempty"`
 }
 
 func (a app) demoInstance(w http.ResponseWriter, r *http.Request) {
@@ -48,7 +49,8 @@ func checkDemoInstance(w http.ResponseWriter, r *http.Request, tx pgx.Tx, instan
 
 // Availability is advisory; the database remains the final capacity authority.
 func (a app) availability(w http.ResponseWriter, r *http.Request) {
-	day, err := time.ParseInLocation(time.DateOnly, r.URL.Query().Get("date"), a.zone)
+	date := r.URL.Query().Get("date")
+	day, err := parseFacilityDate(date, a.zone)
 	service := r.URL.Query().Get("service")
 	if err != nil || !validService(service) {
 		problem(w, 400, "Select a valid date and service.")
@@ -70,6 +72,11 @@ func (a app) availability(w http.ResponseWriter, r *http.Request) {
 			problem(w, 404, "Patient not found.")
 			return
 		}
+	}
+	policy, err := loadSchedulingPolicy(r.Context(), a.db, date, a.zone)
+	if err != nil {
+		databaseError(w, err)
+		return
 	}
 	rows, err := a.db.Query(r.Context(), `SELECT starts_at, service = $3 FROM appointments
   WHERE starts_at >= $1 AND starts_at < $2 AND status <> 'cancelled'
@@ -97,11 +104,11 @@ func (a app) availability(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	data := make([]slot, 0, (clinicCloseHour-clinicOpenHour)*60/slotMinutes)
-	for i := 0; i < (clinicCloseHour-clinicOpenHour)*60/slotMinutes; i++ {
-		local := day.Add(clinicOpenHour*time.Hour + time.Duration(i)*slotMinutes*time.Minute).Format("15:04")
+	data := make([]slot, 0, (policy.ClosesMinute-policy.OpensMinute)/policy.SlotMinutes)
+	for minute := policy.OpensMinute; minute < policy.ClosesMinute; minute += policy.SlotMinutes {
+		local := clockTime(minute)
 		reason := blocked[local]
-		data = append(data, slot{LocalTime: local, Available: reason == "", Reason: reason})
+		data = append(data, slot{LocalTime: local, PolicyVersion: policy.Version, Available: reason == "", Reason: reason})
 	}
 	respond(w, 200, data)
 }
