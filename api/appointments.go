@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -22,40 +21,27 @@ type appointment struct {
 
 var requestKey = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 
-const (
-	clinicOpenHour  = 8
-	clinicCloseHour = 18
-	slotMinutes     = 30
-)
-
 func validService(service string) bool {
 	return service == "general" || service == "follow-up"
 }
 
-func bookingTime(value string, zone *time.Location) (time.Time, error) {
-	start, err := time.ParseInLocation("2006-01-02T15:04", value, zone)
-	if err != nil || start.Hour() < clinicOpenHour || start.Hour() >= clinicCloseHour || start.Minute()%slotMinutes != 0 {
-		return time.Time{}, fmt.Errorf("select a 30-minute slot between 08:00 and 18:00")
-	}
-	return start, nil
-}
-
 func (a app) book(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		PatientID int
-		Service   string
-		LocalTime string
+		PatientID     int
+		Service       string
+		LocalTime     string
+		PolicyVersion int
 	}
 	if !decode(w, r, &input) {
 		return
 	}
-	if input.PatientID < 1 || !validService(input.Service) {
+	if input.PatientID < 1 || !validService(input.Service) || input.PolicyVersion < 0 {
 		problem(w, 400, "Select a patient and a service.")
 		return
 	}
-	start, err := bookingTime(input.LocalTime, a.zone)
-	if err != nil {
-		problem(w, 400, err.Error())
+	start, err := time.ParseInLocation(localTimeLayout, input.LocalTime, a.zone)
+	if err != nil || start.Year() < 1 || start.Format(localTimeLayout) != input.LocalTime {
+		problem(w, 400, "Select a valid appointment time.")
 		return
 	}
 	key := r.Header.Get("Idempotency-Key")
@@ -78,12 +64,16 @@ func (a app) book(w http.ResponseWriter, r *http.Request) {
 			databaseError(w, err)
 			return
 		}
-		var savedID, savedPatient int
+		var savedID, savedPatient, savedVersion int
 		var savedService string
 		var savedStart time.Time
-		err = tx.QueryRow(r.Context(), `SELECT appointment_id, patient_id, service, starts_at FROM booking_requests WHERE request_key = $1`, key).Scan(&savedID, &savedPatient, &savedService, &savedStart)
+		err = tx.QueryRow(r.Context(), `
+			SELECT b.appointment_id, b.patient_id, b.service, b.starts_at, a.scheduling_policy_version
+			FROM booking_requests b JOIN appointments a ON a.id = b.appointment_id
+			WHERE b.request_key = $1`, key).Scan(&savedID, &savedPatient, &savedService, &savedStart, &savedVersion)
 		if err == nil {
-			if savedPatient != input.PatientID || savedService != input.Service || !savedStart.Equal(start) {
+			if savedPatient != input.PatientID || savedService != input.Service || !savedStart.Equal(start) ||
+				(input.PolicyVersion != 0 && input.PolicyVersion != savedVersion) {
 				problem(w, 409, "This booking key was already used for different details.")
 				return
 			}
@@ -95,14 +85,27 @@ func (a app) book(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	policy, err := loadSchedulingPolicy(r.Context(), tx, start.Format(time.DateOnly), a.zone)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	if input.PolicyVersion != 0 && input.PolicyVersion != policy.Version {
+		problem(w, 409, "The appointment schedule changed. Refresh and select an available time.")
+		return
+	}
+	if !policy.allows(start) {
+		problem(w, 400, "Select a time on the appointment schedule.")
+		return
+	}
 	var id int
 	err = tx.QueryRow(r.Context(), `
   WITH booking AS (
-   INSERT INTO appointments (patient_id, service, starts_at) VALUES ($1, $2, $3)
+   INSERT INTO appointments (patient_id, service, starts_at, scheduling_policy_version) VALUES ($1, $2, $3, $4)
    RETURNING id, status
   )
   INSERT INTO appointment_events (appointment_id, status)
-  SELECT id, status FROM booking RETURNING appointment_id`, input.PatientID, input.Service, start).Scan(&id)
+  SELECT id, status FROM booking RETURNING appointment_id`, input.PatientID, input.Service, start, policy.Version).Scan(&id)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -191,7 +194,7 @@ func (a app) transition(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a app) queue(w http.ResponseWriter, r *http.Request) {
-	day, err := time.ParseInLocation(time.DateOnly, r.URL.Query().Get("date"), a.zone)
+	day, err := parseFacilityDate(r.URL.Query().Get("date"), a.zone)
 	if err != nil {
 		problem(w, 400, "Select a valid appointment date.")
 		return

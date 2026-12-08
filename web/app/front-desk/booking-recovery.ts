@@ -17,10 +17,11 @@ function readIntents(): BookingIntent[] {
       typeof intent.instance !== "string" || !/^[0-9a-f-]{36}$/.test(intent.instance) ||
       !intent.data || !Number.isSafeInteger(intent.data.patientId) || intent.data.patientId < 1 ||
       !["general", "follow-up"].includes(intent.data.service) ||
+      (intent.data.policyVersion !== undefined && (!Number.isSafeInteger(intent.data.policyVersion) || intent.data.policyVersion < 1)) ||
       typeof intent.data.localTime !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(intent.data.localTime)) {
       throw new Error(storageFailure);
     }
-    intents.push({ key: intent.key, instance: intent.instance, data: { patientId: intent.data.patientId, service: intent.data.service, localTime: intent.data.localTime } });
+    intents.push({ key: intent.key, instance: intent.instance, data: { patientId: intent.data.patientId, service: intent.data.service, localTime: intent.data.localTime, policyVersion: intent.data.policyVersion } });
   }
   return intents.sort((a, b) => a.key.localeCompare(b.key));
 }

@@ -65,7 +65,7 @@ func TestQueueRejectsReplacedDatabaseReferences(t *testing.T) {
 			newPatient = patient
 		}
 	}
-	if err = db.QueryRow(ctx, "INSERT INTO appointments (patient_id, service, starts_at) VALUES ($1, 'general', '2030-03-01T08:00:00+05:30') RETURNING id", oldPatient).Scan(&id); err != nil {
+	if err = db.QueryRow(ctx, "INSERT INTO appointments (patient_id, service, starts_at, scheduling_policy_version) VALUES ($1, 'general', '2030-03-01T08:00:00+05:30', 1) RETURNING id", oldPatient).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec(ctx, "INSERT INTO appointment_events (appointment_id, status) VALUES ($1, 'scheduled')", id); err != nil {

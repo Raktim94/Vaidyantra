@@ -97,7 +97,7 @@ func TestReceptionStaffSessions(t *testing.T) {
 	}
 	for _, endpoint := range []struct{ method, path string }{
 		{"GET", "/api/demo-instance"}, {"GET", "/api/patients"}, {"POST", "/api/patients"},
-		{"GET", "/api/appointments"}, {"GET", "/api/availability"}, {"GET", "/api/appointments/1/events"},
+		{"GET", "/api/appointments"}, {"GET", "/api/availability"}, {"GET", "/api/scheduling-policy"}, {"GET", "/api/appointments/1/events"},
 		{"POST", "/api/appointments"}, {"PATCH", "/api/appointments/1"}, {"GET", "/api/staff/session"},
 		{"DELETE", "/api/staff/session"},
 	} {
