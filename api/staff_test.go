@@ -193,6 +193,58 @@ func TestReceptionStaffSessions(t *testing.T) {
 		strings.Contains(history.Body.String(), changed.Header().Get("X-Request-ID")) {
 		t.Fatal("public event shape must not reveal staff audit data")
 	}
+	for _, scenario := range []struct {
+		name, method, path, body string
+		handler                  http.HandlerFunc
+		revoke                   bool
+	}{
+		{"registration after logout", "POST", "/api/patients", `{"code":"9985"}`, a.register, true},
+		{"booking replay after logout", "POST", "/api/appointments", bookingBody, a.book, true},
+		{"transition after downgrade", "PATCH", appointmentPath, `{"status":"handed_off"}`, a.transition, false},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			token := issue("demo-viewer")
+			csrf := csrfToken(token)
+			r := httptest.NewRequest(scenario.method, scenario.path, strings.NewReader(scenario.body)).WithContext(ctx)
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("X-CSRF-Token", csrf)
+			r.Header.Set("Idempotency-Key", "staff-fixture-9985")
+			r.SetPathValue("id", fmt.Sprint(appointment.ID))
+			r.AddCookie(staffSessionCookie(token))
+
+			// Change authorization after the route guard, before the write transaction.
+			want := http.StatusUnauthorized
+			guardPassed := false
+			checked := a.requireStaff(receptionWrite, func(w http.ResponseWriter, r *http.Request) {
+				guardPassed = true
+				if scenario.revoke {
+					out := httptest.NewRecorder()
+					a.logoutStaff(out, r)
+					if out.Code != http.StatusNoContent {
+						t.Fatalf("could not revoke test session: %d", out.Code)
+					}
+				} else {
+					want = http.StatusForbidden
+					setGrant := func(role string) {
+						t.Helper()
+						if _, err := db.Exec(ctx, `UPDATE staff_grants SET role = $2 WHERE staff_id =
+							(SELECT id FROM staff_accounts WHERE issuer = $1 AND subject = 'demo-viewer')`, issuer, role); err != nil {
+							t.Fatal(err)
+						}
+					}
+					setGrant("reception_viewer")
+					defer setGrant("receptionist")
+				}
+				scenario.handler(w, r)
+			})
+			w := httptest.NewRecorder()
+			checked.ServeHTTP(w, r)
+			if !guardPassed || w.Code != want {
+				t.Fatalf("route guard passed = %t, got %d, want %d: %s", guardPassed, w.Code, want, w.Body.String())
+			}
+		})
+	}
+
 	expired := issue("demo-viewer")
 	hash := sessionDigest(expired)
 	exec("UPDATE staff_sessions SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour' WHERE token_hash = $1", hash[:])
