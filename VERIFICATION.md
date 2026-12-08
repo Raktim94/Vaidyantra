@@ -28,3 +28,10 @@
 - Independent focused source review found the database-replacement and stale-selection risks; both were fixed. Its final pass found no further concrete issue worth fixing in this slice. This was guidance-mode security review and scoped Untangle review, not a full security audit.
 - Inspected an actual 375px recovery screenshot. The original patient reference/service/time, browser-data warning and explicit retry consequence are readable with no horizontal overflow. Existing checks also cover 375/768/1440 layouts and dark/reduced-motion rendering. Formal screen-reader, keyboard-only completion and load studies remain unverified.
 - Fixes #75 and #76 in a follow-up to PR #74; #7/#38 and identity/facility foundation tickets remain open. Hosted CI is recorded separately after the exact source commit is pushed.
+
+## 8 December 2026 — repository presentation
+
+- Added a README banner, actual synthetic LOQ screenshots, documentation index, roadmap, contribution/security guidance and GitHub issue/PR templates. OrderRestro supplied presentation patterns only; no restaurant assets, license or product claims were copied.
+- Reused the existing isolated LOQ runner and dependencies against a fresh synthetic PostgreSQL database. Go vet, race tests, production build/TypeScript and all 13 Chromium E2E tests passed (zero failures). No application build, test or dependency installation ran on Mac.
+- On LOQ, checked 68 local document/image targets with zero missing files, parsed the SVG XML and both YAML issue forms. Independent read-only source review found no concrete issue worth fixing in the documentation slice. Actual desktop/mobile screenshots were inspected before inclusion; hosted README rendering and formal accessibility studies were not performed.
+- Prior main merge CI [47909501183](https://github.com/Raktim94/Vaidyantra/actions/runs/47909501183) completed successfully. Hosted verification for this documentation commit is recorded in its pull request after push.
