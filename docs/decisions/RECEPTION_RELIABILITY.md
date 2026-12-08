@@ -57,3 +57,9 @@ The two optional comment/test cleanups remain approved. New tests exercise obser
 A queue row's integer ID can be reused after replacement just like a booking's patient ID. Bind the database marker to each queue row in the same SQL query. Status actions carry the row's original marker; fetching a newer global marker must never rebind an old row. Enforce that marker in the same transaction as the status/event and hold a shared singleton lock until completion. History uses the row marker and remounts its local state when that marker changes.
 
 This removes a hidden link between the independently loaded database marker and cached queue IDs. The booking identity check now shares the same transaction helper. Unbound API clients retain compatibility, with their limitation documented; browser requests always bind cached queue references. Regression coverage rotates the synthetic database marker, reuses a queue ID for a different synthetic patient, and checks rejection without replacement writes/events before a fresh queue completes its normal workflow. No staff authentication or facility isolation is claimed.
+
+## Patient snapshot provenance — issue #80
+
+Lookup and registration formerly returned bare patient IDs, while booking paired selection with the independently refreshed global marker. Delayed patient responses could therefore restore an old ID after the marker-change effect and bind it to a replacement database. Return each patient's marker from the same SQL statement as its record. Filter incompatible choices and selected records, and construct the saved booking intent from the selected patient's marker. This removes the hidden response-order dependency without changing the existing recovery format or server transaction guard.
+
+The scoped independent source review covers delayed lookup and registration responses, reused IDs, fresh booking and recovery. Staff/facility identity remains separate unfinished work.
