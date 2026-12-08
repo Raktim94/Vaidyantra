@@ -197,12 +197,16 @@ func TestReceptionStaffSessions(t *testing.T) {
 	hash := sessionDigest(expired)
 	exec("UPDATE staff_sessions SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour' WHERE token_hash = $1", hash[:])
 	call("GET", "/api/patients", expired, "", 401)
+	secondViewerSession := issue("demo-viewer")
 	exec("UPDATE staff_accounts SET enabled = false WHERE issuer = $1 AND subject = 'demo-viewer'", issuer)
 	call("GET", "/api/patients", viewer, "", 401)
 	if _, err := a.createStaffSession(ctx, issuer, "demo-viewer"); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("disabled account: %v", err)
 	}
 	exec("UPDATE staff_accounts SET enabled = true WHERE issuer = $1 AND subject = 'demo-viewer'", issuer)
+	call("GET", "/api/patients", viewer, "", 401)
+	call("GET", "/api/patients", secondViewerSession, "", 401)
+	viewer = issue("demo-viewer")
 	session(viewer, "receptionist")
 
 	var instanceID string
