@@ -85,6 +85,12 @@ func (a app) book(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Keep the selected policy stable until the booking commits.
+	var found bool
+	if err = tx.QueryRow(r.Context(), "SELECT singleton FROM staff_facility WHERE singleton FOR SHARE").Scan(&found); err != nil {
+		databaseError(w, err)
+		return
+	}
 	policy, err := loadSchedulingPolicy(r.Context(), tx, start.Format(time.DateOnly), a.zone)
 	if err != nil {
 		databaseError(w, err)

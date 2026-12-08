@@ -31,3 +31,21 @@ ALTER TABLE appointments
     ADD COLUMN IF NOT EXISTS scheduling_policy_version integer NOT NULL DEFAULT 1
     REFERENCES facility_scheduling_policies(version);
 ALTER TABLE appointments ALTER COLUMN scheduling_policy_version DROP DEFAULT;
+
+ALTER TABLE staff_grants
+    DROP CONSTRAINT IF EXISTS staff_grants_role_check,
+    ADD CONSTRAINT staff_grants_role_check
+        CHECK (role IN ('receptionist', 'reception_viewer', 'scheduling_admin'));
+
+CREATE TABLE IF NOT EXISTS scheduling_publications (
+    version integer PRIMARY KEY REFERENCES facility_scheduling_policies(version),
+    request_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+    staff_id uuid NOT NULL,
+    instance_id uuid NOT NULL,
+    reason text NOT NULL CHECK (length(reason) BETWEEN 1 AND 500),
+    published_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
+CREATE OR REPLACE TRIGGER scheduling_publications_are_immutable
+    BEFORE UPDATE OR DELETE ON scheduling_publications
+    FOR EACH ROW EXECUTE FUNCTION reject_scheduling_policy_change();
