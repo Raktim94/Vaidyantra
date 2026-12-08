@@ -58,6 +58,15 @@ func (a app) book(w http.ResponseWriter, r *http.Request) {
 	if !checkDemoInstance(w, r, tx, r.Header.Get("Demo-Instance")) {
 		return
 	}
+	// Keep the selected policy stable until the booking commits.
+	var found bool
+	if err = tx.QueryRow(r.Context(), "SELECT singleton FROM staff_facility WHERE singleton FOR SHARE").Scan(&found); err != nil {
+		databaseError(w, err)
+		return
+	}
+	if !a.authorizeStaffWrite(w, r, tx, receptionWrite) {
+		return
+	}
 	if key != "" {
 		// Serialize retries of one intent, including requests arriving before commit.
 		if _, err = tx.Exec(r.Context(), "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", key); err != nil {
@@ -84,12 +93,6 @@ func (a app) book(w http.ResponseWriter, r *http.Request) {
 			databaseError(w, err)
 			return
 		}
-	}
-	// Keep the selected policy stable until the booking commits.
-	var found bool
-	if err = tx.QueryRow(r.Context(), "SELECT singleton FROM staff_facility WHERE singleton FOR SHARE").Scan(&found); err != nil {
-		databaseError(w, err)
-		return
 	}
 	policy, err := loadSchedulingPolicy(r.Context(), tx, start.Format(time.DateOnly), a.zone)
 	if err != nil {
@@ -169,6 +172,9 @@ func (a app) transition(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 	if !checkDemoInstance(w, r, tx, r.Header.Get("Demo-Instance")) {
+		return
+	}
+	if !a.authorizeStaffWrite(w, r, tx, receptionWrite) {
 		return
 	}
 	tag, err := tx.Exec(r.Context(), `
