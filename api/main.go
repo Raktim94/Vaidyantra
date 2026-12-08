@@ -72,6 +72,7 @@ func (a app) routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/appointments", a.requireStaff(receptionWrite, a.book))
 	mux.HandleFunc("PATCH /api/appointments/{id}", a.requireStaff(receptionWrite, a.transition))
 	if a.staffAccess {
+		mux.HandleFunc("POST /api/appointments/{id}/reschedule", a.requireStaff(receptionWrite, a.reschedule))
 		mux.HandleFunc("GET /api/staff/session", a.currentStaff)
 		mux.HandleFunc("DELETE /api/staff/session", a.requireStaff(staffSelf, a.logoutStaff))
 		mux.HandleFunc("GET /api/scheduling-policy/versions", a.requireStaff(schedulePublish, a.schedulingVersions))
