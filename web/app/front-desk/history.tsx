@@ -4,10 +4,10 @@ import { useState } from "react";
 import { useResource } from "./api";
 import { eventFormat, statuses, type AppointmentEvent } from "./model";
 
-export function History({ id, revision }: { id: number; revision: number }) {
+export function History({ id, instance, revision }: { id: number; instance: string; revision: number }) {
   const [open, setOpen] = useState(false);
   const [retry, setRetry] = useState(0);
-  const history = useResource<AppointmentEvent[]>(open ? `appointments/${id}/events` : null, revision + retry);
+  const history = useResource<AppointmentEvent[]>(open ? `appointments/${id}/events?instance=${encodeURIComponent(instance)}` : null, revision + retry);
   return <details onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary>History <span className="sr-only">for appointment {id}</span></summary>
     {history.loading && <p role="status">Loading history…</p>}
