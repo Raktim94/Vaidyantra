@@ -71,6 +71,25 @@ CREATE TABLE IF NOT EXISTS staff_sessions (
     CHECK (expires_at > created_at)
 );
 
+-- Existing sessions have no matching generation and require fresh issuance.
+ALTER TABLE staff_accounts
+    ADD COLUMN IF NOT EXISTS session_generation uuid NOT NULL DEFAULT gen_random_uuid();
+ALTER TABLE staff_sessions
+    ADD COLUMN IF NOT EXISTS account_generation uuid;
+
+CREATE OR REPLACE FUNCTION rotate_disabled_staff_session_generation() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.session_generation := gen_random_uuid();
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER staff_account_disable_rotates_sessions
+    BEFORE UPDATE ON staff_accounts
+    FOR EACH ROW WHEN (OLD.enabled AND NOT NEW.enabled)
+    EXECUTE FUNCTION rotate_disabled_staff_session_generation();
+
 -- Keep the recorded identity and scope after a grant or account is removed.
 CREATE TABLE IF NOT EXISTS staff_reception_audit (
     request_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

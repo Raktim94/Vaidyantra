@@ -54,3 +54,7 @@
 
 - Isolated LOQ verification passed Go vet and race tests, the production web build and 15 Chromium checks. The staff integration test covers server-derived attribution across two accounts, booking replay and unchanged public history. The application files in this change matched the tested LOQ source by SHA-256.
 - Independent source review found the audit insert and reception mutation share a transaction and use the validated staff session. The synthetic demo remains the verification scope.
+
+## 8 December 2026 — account disabling invalidates sessions
+
+- On isolated LOQ, Go vet and race tests, the production web build, and all 15 Chromium checks passed. The PostgreSQL regression confirms that two old sessions stay invalid after account re-enable and a freshly issued session works.

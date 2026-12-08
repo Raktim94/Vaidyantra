@@ -16,8 +16,9 @@ and a separate CSRF token with `GET /api/staff/session`. Writes and
 
 Reception viewers can read. Receptionists can read, register and book patients,
 and change appointment status. Each request checks the current grant, account
-status, session expiry and database instance. Disabling an account suspends its
-unexpired sessions. Re-enabling it restores sessions that otherwise remain valid.
+status, session expiry and database instance. Disabling an account invalidates all of its sessions. Re-enabling it requires
+fresh issuance. Sessions created before the account generation was introduced
+also require fresh issuance.
 Grant removal deletes the associated sessions. Logout revokes the token. A
 request whose authorization check has already passed can finish after a
 concurrent revocation.
