@@ -54,6 +54,9 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 	if !checkDemoInstance(w, r, tx, "") {
 		return
 	}
+	if !a.authorizeStaffWrite(w, r, tx, receptionWrite) {
+		return
+	}
 	err = tx.QueryRow(r.Context(), `WITH registered AS (
 		INSERT INTO patients (alias) VALUES ($1) RETURNING id, alias
 	) SELECT p.id, p.alias, d.id::text FROM registered p CROSS JOIN demo_instance d`, p.Alias).Scan(&p.ID, &p.Alias, &p.Instance)

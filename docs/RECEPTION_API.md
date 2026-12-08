@@ -54,6 +54,8 @@ Status changes and history reject a supplied mismatched identity with 409 before
 
 Patient snapshots with a different marker from the identified database are excluded from selection and booking, including delayed lookup/registration responses. Refresh the register to load compatible records. The saved intent retains this patient marker for every retry; the separate demo-instance response never rebinds a cached patient ID.
 
+In staff mode, registration, booking, booking replay, and appointment status changes recheck the current staff session and grant in the transaction. Session revocation or a role change that takes effect before this check prevents the operation.
+
 ## Staff schedule publication
 
 Staff mode exposes `GET /api/scheduling-policy/versions` and `POST /api/scheduling-policy/versions` to a facility's `scheduling_admin` role. This role can read scheduling policy and manage its own session. Reception and patient permissions remain assigned to the existing staff roles. Publication requires the staff session's CSRF token in `X-CSRF-Token`.
