@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 type Appointment = { id: number; instance: string; alias: string; service: string; startsAt: string; status: string };
+type Affected = Appointment & { latestDelayId: number; latestNoticeId: number };
 type Delay = { appointment: Appointment; estimate: { id: number; minutes: number; uncertain: boolean } };
 type Notice = { id: number; appointment: Appointment; outcome: string };
 
@@ -14,7 +15,7 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
   const [minutes, setMinutes] = useState("");
   const [delays, setDelays] = useState<Delay[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
-  const [affected, setAffected] = useState<Appointment[]>([]);
+  const [affected, setAffected] = useState<Affected[]>([]);
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -79,7 +80,7 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
       {delays.length ? <ul>{delays.map(({ appointment, estimate }) => <li key={appointment.id}>{appointment.alias} · {appointment.service} · {estimate.uncertain ? "Duration unknown" : `Approximately ${estimate.minutes} minutes`} · {appointment.status}{role === "receptionist" && <button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => start(appointment, "delays", { minutes: 0, uncertain: false, expectedId: estimate.id })} >Clear delay</button>}{role === "receptionist" && <><button disabled={busy || Boolean(pending) || !recoveryReady || !Number.isInteger(Number(minutes)) || Number(minutes) < 1 || Number(minutes) > 480} onClick={() => start(appointment, "delays", { minutes: Number(minutes), uncertain: false, expectedId: estimate.id })}>Update estimate</button><button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => start(appointment, "delays", { minutes: 0, uncertain: true, expectedId: estimate.id })}>Mark duration unknown</button></>}</li>)}</ul> : <p>No unresolved delays.</p>}
       <h3>Contact follow-up</h3>
       {notices.length ? <ul>{notices.map(({ id, appointment, outcome }) => <li key={appointment.id}>{appointment.alias} · {appointment.service} · {outcome.replaceAll("_", " ")} · {appointment.status}{role === "receptionist" && <button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => { if (window.confirm(`Confirm contact was completed for ${appointment.alias}?`)) start(appointment, "notice-attempts", { outcome: "contacted", expectedId: id }); }}>Record contact</button>}</li>)}</ul> : <p>No contact retries.</p>}
-      {provider.trim() && <><h3>Affected visits</h3>{affected.length ? <ul>{affected.map((item) => <li key={item.id}>{item.alias} · {item.service} · {item.status}{role === "receptionist" && <><button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => start(item, "delays", { minutes: 0, uncertain: true, expectedId: 0 })}>Record unknown delay</button><button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => { if (window.confirm(`Record that contact needs retry for ${item.alias}?`)) start(item, "notice-attempts", { outcome: "retry", expectedId: 0 }); }}>Record contact retry</button></>}</li>)}</ul> : <p>No affected visits.</p>}</>}
+      {provider.trim() && <><h3>Affected visits</h3>{affected.length ? <ul>{affected.map((item) => <li key={item.id}>{item.alias} · {item.service} · {item.status}{role === "receptionist" && <><button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => start(item, "delays", { minutes: 0, uncertain: true, expectedId: item.latestDelayId })}>Record unknown delay</button><button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => { if (window.confirm(`Record that contact needs retry for ${item.alias}?`)) start(item, "notice-attempts", { outcome: "retry", expectedId: item.latestNoticeId }); }}>Record contact retry</button></>}</li>)}</ul> : <p>No affected visits.</p>}</>}
     </>}
   </section>;
 }
