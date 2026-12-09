@@ -581,6 +581,7 @@ test("staff review retries the same action after a lost response", { timeout: 30
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
+    page.setDefaultTimeout(8_000);
     const session = { staffId: "staff-1", role: "receptionist", csrfToken: "csrf-fixture" };
     const review = { id: 42, instance: "instance-fixture", alias: "Demo Patient 0042", reason: "Review", ownerId: "staff-2", receiverId: "staff-1", status: "open" };
     await page.route("**/api/staff/session", route => route.fulfill({ json: session }));
