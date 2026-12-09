@@ -94,4 +94,34 @@ func checkReschedule(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff 
 	if err != nil || !valid {
 		t.Fatalf("move history and audit %v: %v", valid, err)
 	}
+	const affected = "/api/appointments/affected?date=2031-02-01&provider="
+	list := func(provider, token string, want int) []appointment {
+		t.Helper()
+		r := httptest.NewRequest("GET", affected+provider, nil).WithContext(ctx)
+		if token != "" {
+			r.AddCookie(staffSessionCookie(token))
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		expect(w, want)
+		if want != 200 {
+			return nil
+		}
+		var rows []appointment
+		if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	list("general", "", 401)
+	list("general", admin, 403)
+	list("", reception, 400)
+	if rows := list("follow-up", reception, 200); len(rows) != 0 {
+		t.Fatalf("unrelated provider received %v", rows)
+	}
+	rows := list("general", reception, 200)
+	if len(rows) != 3 || rows[2].ID != replacement {
+		t.Fatalf("worklist missing active bookings or includes cancelled bookings: %v", rows)
+	}
+
 }
