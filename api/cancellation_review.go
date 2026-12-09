@@ -1,0 +1,318 @@
+package main
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type cancellationReceipt struct {
+	ID             int64     `json:"id"`
+	AppointmentID  int64     `json:"appointmentId"`
+	OriginalStatus string    `json:"originalStatus"`
+	Reason         string    `json:"reason"`
+	RequesterID    string    `json:"requesterId"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
+// Opening a review preserves the appointment and gives its requester ownership.
+func (a app) openCancellationReview(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
+	key, instance := r.Header.Get("Idempotency-Key"), r.Header.Get("Demo-Instance")
+	if err != nil || id < 1 || instance == "" || !requestKey.MatchString(key) {
+		problem(w, 400, "Select a current appointment and provide a request key.")
+		return
+	}
+	var input struct{ Reason string }
+	if !decode(w, r, &input) {
+		return
+	}
+	input.Reason = strings.TrimSpace(input.Reason)
+	if len(input.Reason) < 1 || len(input.Reason) > 500 {
+		problem(w, 400, "Provide a review reason of 1–500 bytes.")
+		return
+	}
+	ctx := r.Context()
+	tx, err := a.db.Begin(ctx)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	defer tx.Rollback(ctx)
+	if !checkDemoInstance(w, r, tx, instance) || !a.authorizeStaffWrite(w, r, tx, receptionWrite) {
+		return
+	}
+	var status string
+	err = tx.QueryRow(ctx, "SELECT status FROM appointments WHERE id=$1 FOR UPDATE", id).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 404, "Appointment not found.")
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	actor := requestStaffPrincipal(r).StaffID
+	var saved cancellationReceipt
+	err = tx.QueryRow(ctx, `SELECT id,appointment_id,original_status,reason,requester_id::text,created_at
+ FROM cancellation_reviews WHERE instance_id=$1::text::uuid AND requester_id=$2::text::uuid AND request_key=$3`, instance, actor, key).
+		Scan(&saved.ID, &saved.AppointmentID, &saved.OriginalStatus, &saved.Reason, &saved.RequesterID, &saved.CreatedAt)
+	if err == nil {
+		if saved.AppointmentID != id || saved.Reason != input.Reason {
+			problem(w, 409, "This review key was already used for different details.")
+			return
+		}
+		respond(w, 200, saved)
+		return
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		databaseError(w, err)
+		return
+	}
+	if status != "checked_in" && status != "late" && status != "handed_off" {
+		problem(w, 409, "Review requires a checked-in or handed-off appointment.")
+		return
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO cancellation_reviews(appointment_id,original_status,reason,requester_id,owner_id,instance_id,request_key)
+ VALUES($1,$2,$3,$4::text::uuid,$4::text::uuid,$5::text::uuid,$6)
+ ON CONFLICT DO NOTHING RETURNING id,appointment_id,original_status,reason,requester_id::text,created_at`, id, status, input.Reason, actor, instance, key).
+		Scan(&saved.ID, &saved.AppointmentID, &saved.OriginalStatus, &saved.Reason, &saved.RequesterID, &saved.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 409, "An unresolved review or request key already exists. Refresh the worklist.")
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO cancellation_review_events(review_id,action,actor_id,detail,request_key,instance_id)
+ VALUES($1,'opened',$2::text::uuid,$3,$4,$5::text::uuid) ON CONFLICT(instance_id,actor_id,request_key) DO NOTHING`, saved.ID, actor, input.Reason, key, instance)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		problem(w, 409, "This review key was already used. Retry the original request.")
+		return
+	}
+	if err = tx.Commit(ctx); err != nil {
+		databaseError(w, err)
+		return
+	}
+	respond(w, 201, saved)
+}
+
+type cancellationAction struct {
+	ID         int64     `json:"id"`
+	ReviewID   int64     `json:"reviewId"`
+	Action     string    `json:"action"`
+	ReceiverID *string   `json:"receiverId"`
+	Detail     string    `json:"detail"`
+	RecordedAt time.Time `json:"recordedAt"`
+}
+
+func (a app) changeCancellationReview(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	key, instance := r.Header.Get("Idempotency-Key"), r.Header.Get("Demo-Instance")
+	if err != nil || id < 1 || instance == "" || !requestKey.MatchString(key) {
+		problem(w, 400, "Select a current review and provide a request key.")
+		return
+	}
+	var input struct {
+		Action     string
+		ReceiverID *string
+		Detail     string
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	input.Detail = strings.TrimSpace(input.Detail)
+	if len(input.Detail) < 1 || len(input.Detail) > 500 {
+		problem(w, 400, "Provide a reason or evidence of 1–500 bytes.")
+		return
+	}
+	switch input.Action {
+	case "offered", "declined", "unavailable", "accepted", "resolved":
+	default:
+		problem(w, 400, "Select a review action.")
+		return
+	}
+	if (input.Action == "offered") != (input.ReceiverID != nil) {
+		problem(w, 400, "Provide a receiver only when offering the review.")
+		return
+	}
+	ctx := r.Context()
+	tx, err := a.db.Begin(ctx)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	defer tx.Rollback(ctx)
+	if !checkDemoInstance(w, r, tx, instance) || !a.authorizeStaffWrite(w, r, tx, receptionWrite) {
+		return
+	}
+	var owner, status string
+	var receiver *string
+	err = tx.QueryRow(ctx, `SELECT owner_id::text,receiver_id::text,status FROM cancellation_reviews WHERE id=$1 AND instance_id=$2::text::uuid FOR UPDATE`, id, instance).Scan(&owner, &receiver, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 404, "Review not found.")
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	actor := requestStaffPrincipal(r).StaffID
+	var saved cancellationAction
+	err = tx.QueryRow(ctx, `SELECT id,review_id,action,receiver_id::text,detail,recorded_at FROM cancellation_review_events WHERE instance_id=$1::text::uuid AND actor_id=$2::text::uuid AND request_key=$3`, instance, actor, key).Scan(&saved.ID, &saved.ReviewID, &saved.Action, &saved.ReceiverID, &saved.Detail, &saved.RecordedAt)
+	if err == nil {
+		sameReceiver := (saved.ReceiverID == nil && input.ReceiverID == nil) || (saved.ReceiverID != nil && input.ReceiverID != nil && *saved.ReceiverID == *input.ReceiverID)
+		if saved.ReviewID != id || saved.Action != input.Action || saved.Detail != input.Detail || !sameReceiver {
+			problem(w, 409, "This review key was already used for different details.")
+			return
+		}
+		respond(w, 200, saved)
+		return
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		databaseError(w, err)
+		return
+	}
+	if status == "resolved" {
+		problem(w, 409, "This review is already resolved.")
+		return
+	}
+	switch input.Action {
+	case "offered":
+		if owner != actor || *input.ReceiverID == actor {
+			problem(w, 403, "Only the current owner can offer this review to another staff member.")
+			return
+		}
+		var eligible bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM staff_accounts a JOIN staff_grants g ON g.staff_id=a.id JOIN staff_facility f ON f.id=g.facility_id WHERE a.id::text=$1 AND a.enabled AND g.role='receptionist' AND f.singleton)`, *input.ReceiverID).Scan(&eligible)
+		if err != nil {
+			databaseError(w, err)
+			return
+		}
+		if !eligible {
+			problem(w, 400, "Choose an enabled reception staff member.")
+			return
+		}
+		_, err = tx.Exec(ctx, `UPDATE cancellation_reviews SET receiver_id=$2::text::uuid WHERE id=$1`, id, *input.ReceiverID)
+	case "accepted", "declined":
+		if receiver == nil || *receiver != actor {
+			problem(w, 403, "Only the offered receiver can respond.")
+			return
+		}
+		if input.Action == "accepted" {
+			_, err = tx.Exec(ctx, `UPDATE cancellation_reviews SET owner_id=$2::text::uuid,receiver_id=NULL,status='accepted' WHERE id=$1`, id, actor)
+		} else {
+			_, err = tx.Exec(ctx, `UPDATE cancellation_reviews SET receiver_id=NULL WHERE id=$1`, id)
+		}
+	case "unavailable":
+		if owner != actor || receiver == nil {
+			problem(w, 403, "Only the owner can record an unavailable receiver.")
+			return
+		}
+		_, err = tx.Exec(ctx, `UPDATE cancellation_reviews SET receiver_id=NULL WHERE id=$1`, id)
+	case "resolved":
+		if owner != actor || receiver != nil {
+			problem(w, 403, "Only the owner can resolve a review without a pending offer.")
+			return
+		}
+		_, err = tx.Exec(ctx, `UPDATE cancellation_reviews SET status='resolved' WHERE id=$1`, id)
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO cancellation_review_events(review_id,action,actor_id,receiver_id,detail,request_key,instance_id)
+ VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5,$6,$7::text::uuid) ON CONFLICT(instance_id,actor_id,request_key) DO NOTHING
+ RETURNING id,review_id,action,receiver_id::text,detail,recorded_at`, id, input.Action, actor, input.ReceiverID, input.Detail, key, instance).Scan(&saved.ID, &saved.ReviewID, &saved.Action, &saved.ReceiverID, &saved.Detail, &saved.RecordedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 409, "This review key was already used. Retry the original request.")
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	if err = tx.Commit(ctx); err != nil {
+		databaseError(w, err)
+		return
+	}
+	respond(w, 201, saved)
+}
+
+type cancellationWorkItem struct {
+	ID             int64     `json:"id"`
+	AppointmentID  int       `json:"appointmentId"`
+	Instance       string    `json:"instance"`
+	Alias          string    `json:"alias"`
+	OriginalStatus string    `json:"originalStatus"`
+	Reason         string    `json:"reason"`
+	RequesterID    string    `json:"requesterId"`
+	OwnerID        string    `json:"ownerId"`
+	ReceiverID     *string   `json:"receiverId"`
+	Status         string    `json:"status"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
+func (a app) cancellationWorklist(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.db.Query(r.Context(), `SELECT c.id,c.appointment_id,c.instance_id::text,p.alias,c.original_status,c.reason,
+ c.requester_id::text,c.owner_id::text,c.receiver_id::text,c.status,c.created_at
+ FROM cancellation_reviews c JOIN appointments a ON a.id=c.appointment_id JOIN patients p ON p.id=a.patient_id
+ JOIN demo_instance d ON d.id=c.instance_id WHERE c.status<>'resolved' ORDER BY c.created_at,c.id`)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	result, err := pgx.CollectRows(rows, pgx.RowToStructByPos[cancellationWorkItem])
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	respond(w, 200, append([]cancellationWorkItem{}, result...))
+}
+
+func (a app) cancellationHistory(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id < 1 {
+		problem(w, 400, "Select a review.")
+		return
+	}
+	rows, err := a.db.Query(r.Context(), `SELECT e.id,e.review_id,e.action,e.receiver_id::text,e.detail,e.recorded_at,e.actor_id::text
+ FROM cancellation_review_events e JOIN cancellation_reviews c ON c.id=e.review_id JOIN demo_instance d ON d.id=c.instance_id
+ WHERE e.review_id=$1 ORDER BY e.id`, id)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	defer rows.Close()
+	type event struct {
+		cancellationAction
+		ActorID string `json:"actorId"`
+	}
+	data := []event{}
+	for rows.Next() {
+		var x event
+		if err := rows.Scan(&x.ID, &x.ReviewID, &x.Action, &x.ReceiverID, &x.Detail, &x.RecordedAt, &x.ActorID); err != nil {
+			databaseError(w, err)
+			return
+		}
+		data = append(data, x)
+	}
+	if err = rows.Err(); err != nil {
+		databaseError(w, err)
+		return
+	}
+	if len(data) == 0 {
+		problem(w, 404, "Review not found.")
+		return
+	}
+	respond(w, 200, data)
+}
