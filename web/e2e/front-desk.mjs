@@ -635,7 +635,7 @@ test("staff follow-up clears a delay with instance-bound retry", { timeout: 30_0
     await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
     await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
     const visit = { id: 44, instance: "instance", alias: "Demo Patient 0044", service: "general", status: "scheduled" };
-    await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [{ appointment: visit, estimate: { minutes: 15, uncertain: false } }] }));
+    await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [{ appointment: visit, estimate: { id: 11, minutes: 15, uncertain: false } }] }));
     await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
     const calls = [];
     await page.route("**/api/appointments/44/delays", async route => { calls.push(route.request().headers()); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { id: 1 } }); });
