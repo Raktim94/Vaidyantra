@@ -115,3 +115,7 @@ A receptionist in staff mode can send `POST /api/appointments/{id}/reschedule` w
 A successful move returns 201 with the replacement `id` and its audit request ID in `X-Request-ID`. The original cancellation, replacement, history, staff attribution and link commit together. An unavailable destination returns 409 and leaves the original intact. After a lost response the same staff member can repeat the exact move against the original ID for 200 and the same replacement ID. Refresh the queue for current status. A different destination on the old ID conflicts. Subsequent moves use the replacement ID.
 
 This endpoint does not notify patients. Reception must still arrange contact separately.
+
+## Affected appointments for staff
+
+In staff mode, reception roles with read access can request `GET /api/appointments/affected?date=2031-02-01&provider=general` to find scheduled and checked-in visits for a provider on a facility-local date. The provider is the identifier assigned in each visit's booked schedule version. Results use queue row fields and can be used to select appointments for staff rescheduling.
