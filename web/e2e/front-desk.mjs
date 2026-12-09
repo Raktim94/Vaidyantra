@@ -697,3 +697,26 @@ test("staff can update an existing delay using its displayed version", { timeout
     assert.deepEqual(submitted, { minutes: 35, uncertain: false, expectedId: 12 });
   } finally { await browser.close(); }
 });
+
+test("staff can begin follow-up for an affected visit without overwriting existing records", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(8_000);
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    const visit = { id: 47, instance: "instance", alias: "Demo Patient 0047", service: "general", status: "scheduled" };
+    await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [] }));
+    await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
+    await page.route("**/api/appointments/affected?*", route => route.fulfill({ json: [visit] }));
+    let submitted;
+    await page.route("**/api/appointments/47/delays", async route => { submitted = route.request().postDataJSON(); await route.fulfill({ json: { id: 1 } }); });
+    await page.goto(baseURL + "/staff/");
+    await page.getByLabel("Facility date").fill("2031-02-01");
+    await page.getByLabel("Provider ID for affected visits").fill("general");
+    await page.getByRole("button", { name: "Load follow-up" }).click();
+    const response = page.waitForResponse((result) => result.url().endsWith("/api/appointments/47/delays") && result.request().method() === "POST");
+    await page.getByRole("button", { name: "Record unknown delay" }).click();
+    await response;
+    assert.deepEqual(submitted, { minutes: 0, uncertain: true, expectedId: 0 });
+  } finally { await browser.close(); }
+});
