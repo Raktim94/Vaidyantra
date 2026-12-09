@@ -124,6 +124,34 @@ func checkReschedule(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff 
 		t.Fatalf("worklist missing active bookings or includes cancelled bookings: %v", rows)
 	}
 
+	var delayID, noticeID int64
+	err = db.QueryRow(ctx, `INSERT INTO appointment_delays(appointment_id,request_key,instance_id,staff_id,minutes,uncertain)
+ SELECT $1,'affected-delay', $2::text::uuid, id,10,false FROM staff_accounts WHERE issuer='https://schedule-fixture.invalid' AND subject='reception' RETURNING id`, replacement, instance).Scan(&delayID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.QueryRow(ctx, `INSERT INTO appointment_notice_attempts(appointment_id,request_key,instance_id,staff_id,outcome)
+ SELECT $1,'affected-notice', $2::text::uuid, id,'contacted' FROM staff_accounts WHERE issuer='https://schedule-fixture.invalid' AND subject='reception' RETURNING id`, replacement, instance).Scan(&noticeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("GET", affected+"general", nil).WithContext(ctx)
+	r.AddCookie(staffSessionCookie(reception))
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	expect(w, 200)
+	var snapshots []struct {
+		ID             int
+		LatestDelayID  int64
+		LatestNoticeID int64
+	}
+	if err = json.Unmarshal(w.Body.Bytes(), &snapshots); err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshots) != 3 || snapshots[2].ID != replacement || snapshots[2].LatestDelayID != delayID || snapshots[2].LatestNoticeID != noticeID {
+		t.Fatalf("affected history missing: %s", w.Body)
+	}
+
 	checkNoticeAttempts(t, ctx, staff, reception, admin, instance, id)
 	checkReceptionExceptions(t, ctx, db, staff, reception, admin, instance)
 	checkOutpatientQueue(t, ctx, db, staff, reception, admin, instance)
