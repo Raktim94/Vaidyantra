@@ -607,3 +607,23 @@ test("staff review retries the same action after a lost response", { timeout: 30
     assert.equal(calls[0].body, calls[1].body);
   } finally { await browser.close(); }
 });
+
+test("staff can offer a review and recover from a rejected receiver", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(8_000);
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [{ id: 9, instance: "instance", alias: "Demo Patient 0009", reason: "Review", ownerId: "owner", receiverId: null, status: "open" }] }));
+    let submitted;
+    await page.route("**/api/cancellation-reviews/9/actions", async route => { submitted = route.request().postDataJSON(); await route.fulfill({ status: 400, json: { error: "Choose an enabled reception staff member." } }); });
+    await page.goto(baseURL + "/staff/");
+    await page.getByLabel("Receiver staff ID").fill("invalid");
+    await page.getByLabel("Action reason or evidence").fill("Please review");
+    await page.getByRole("button", { name: "Offer to receiver" }).click();
+    await page.getByText("Choose an enabled reception staff member.").waitFor();
+    assert.equal(submitted.receiverId, "invalid");
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Clear checked request" }).click();
+    await page.getByRole("region", { name: "Unconfirmed review action" }).waitFor({ state: "hidden" });
+  } finally { await browser.close(); }
+});
