@@ -675,3 +675,25 @@ test("staff can refresh and clear a rejected stale follow-up", { timeout: 30_000
     assert.equal(await page.evaluate(() => sessionStorage.getItem("vaidyantra.staff.followup.pending.v1")), null);
   } finally { await browser.close(); }
 });
+
+test("staff can update an existing delay using its displayed version", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(8_000);
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    const visit = { id: 46, instance: "instance", alias: "Demo Patient 0046", service: "general", status: "scheduled" };
+    await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [{ appointment: visit, estimate: { id: 12, minutes: 15, uncertain: false } }] }));
+    await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
+    let submitted;
+    await page.route("**/api/appointments/46/delays", async route => { submitted = route.request().postDataJSON(); await route.fulfill({ json: { id: 13 } }); });
+    await page.goto(baseURL + "/staff/");
+    await page.getByLabel("Facility date").fill("2031-02-01");
+    await page.getByRole("button", { name: "Load follow-up" }).click();
+    await page.getByLabel("Updated delay in minutes").fill("35");
+    const response = page.waitForResponse((result) => result.url().endsWith("/api/appointments/46/delays") && result.request().method() === "POST");
+    await page.getByRole("button", { name: "Update estimate" }).click();
+    await response;
+    assert.deepEqual(submitted, { minutes: 35, uncertain: false, expectedId: 12 });
+  } finally { await browser.close(); }
+});
