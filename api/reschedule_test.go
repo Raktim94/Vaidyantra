@@ -1,0 +1,97 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func checkReschedule(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff app, reception, admin string) {
+	t.Helper()
+	handler := staff.routes()
+	var instance string
+	if err := db.QueryRow(ctx, "SELECT id::text FROM demo_instance").Scan(&instance); err != nil {
+		t.Fatal(err)
+	}
+	call := func(path, body, token, marker string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", path, strings.NewReader(body)).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Demo-Instance", marker)
+		r.Header.Set("X-CSRF-Token", csrfToken(token))
+		r.AddCookie(staffSessionCookie(token))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	expect := func(w *httptest.ResponseRecorder, status int) {
+		t.Helper()
+		if w.Code != status {
+			t.Fatalf("want %d, got %d %s", status, w.Code, w.Body)
+		}
+	}
+	readID := func(w *httptest.ResponseRecorder) int {
+		t.Helper()
+		var result struct{ ID int }
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || result.ID < 1 {
+			t.Fatalf("invalid receipt %s", w.Body)
+		}
+		return result.ID
+	}
+	book := func(patient int, clock string) *httptest.ResponseRecorder {
+		return call("/api/appointments", fmt.Sprintf(`{"patientId":%d,"service":"general","localTime":"2031-02-01T%s","policyVersion":1}`, patient, clock), reception, instance)
+	}
+	original := book(1, "08:00")
+	expect(original, 201)
+	id := readID(original)
+	expect(book(2, "09:00"), 201)
+	path := fmt.Sprintf("/api/appointments/%d/reschedule", id)
+	target := func(clock string) string {
+		return fmt.Sprintf(`{"localTime":"2031-02-01T%s","policyVersion":1}`, clock)
+	}
+	move := func(clock string) *httptest.ResponseRecorder { return call(path, target(clock), reception, instance) }
+	expect(call(path, target("10:00"), admin, instance), 403)
+	expect(call(path, target("10:00"), reception, ""), 400)
+	expect(call(path, target("10:00"), reception, "stale"), 409)
+	expect(move("08:00"), 409)
+	expect(move("09:00"), 409)
+	expect(book(3, "08:00"), 409)
+	results := make(chan *httptest.ResponseRecorder, 2)
+	for range 2 {
+		go func() { results <- move("10:00") }()
+	}
+	a, b := <-results, <-results
+	if a.Code == 200 {
+		a, b = b, a
+	}
+	expect(a, 201)
+	expect(b, 200)
+	replacement := readID(a)
+	if replacement == id || readID(b) != replacement || b.Header().Get("X-Request-ID") != "" {
+		t.Fatal("duplicate move")
+	}
+	expect(move("11:00"), 409)
+	expect(book(3, "08:00"), 201)
+	expect(book(3, "10:00"), 409)
+	var valid bool
+	err := db.QueryRow(ctx, `
+ SELECT old.status='cancelled' AND new.status='scheduled'
+ AND old.patient_id=new.patient_id AND old.service=new.service
+ AND log.record_id=new.id AND log.action='appointment.book'
+ AND log.request_id::text=$3
+ AND (SELECT count(*) FROM appointment_events WHERE appointment_id=old.id)=2
+ AND (SELECT count(*) FROM appointment_events WHERE appointment_id=new.id)=1
+ AND (SELECT count(*) FROM staff_reception_audit
+      WHERE action='appointment.cancelled' AND record_id=old.id AND staff_id=log.staff_id)=1
+ FROM appointment_moves m JOIN appointments old ON old.id=m.original_id
+ JOIN appointments new ON new.id=m.replacement_id
+ JOIN staff_reception_audit log ON log.request_id=m.request_id
+ WHERE old.id=$1 AND new.id=$2`, id, replacement, a.Header().Get("X-Request-ID")).Scan(&valid)
+	if err != nil || !valid {
+		t.Fatalf("move history and audit %v: %v", valid, err)
+	}
+}

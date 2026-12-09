@@ -107,3 +107,11 @@ A scheduling administrator can include a `capacity` object when publishing a fut
 In this example a general appointment occupies two consecutive 30-minute intervals. A concurrent follow-up uses one of the same room's two places. Visits can start on any grid boundary where they finish by closing. An appointment ending at 09:00 releases its resources for a 09:00 start.
 
 Use positive integer limits and durations. Assignment IDs accept the same characters and length as request keys. Matching IDs within one category share capacity across services and require equal limits. Provider, location and resource IDs are independent categories. A patient can occupy only one place at any instant. The synthetic installation has no provider directory or individual provider picker.
+
+## Staff rescheduling
+
+A receptionist in staff mode can send `POST /api/appointments/{id}/reschedule` with the original queue row's `Demo-Instance`, the session CSRF token and JSON such as `{"localTime":"2031-02-01T10:00","policyVersion":1}`. Use the destination date's facility schedule. The server retains the original patient and service. Only a scheduled appointment can move.
+
+A successful move returns 201 with the replacement `id` and its audit request ID in `X-Request-ID`. The original cancellation, replacement, history, staff attribution and link commit together. An unavailable destination returns 409 and leaves the original intact. After a lost response the same staff member can repeat the exact move against the original ID for 200 and the same replacement ID. Refresh the queue for current status. A different destination on the old ID conflicts. Subsequent moves use the replacement ID.
+
+This endpoint does not notify patients. Reception must still arrange contact separately.
