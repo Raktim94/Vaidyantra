@@ -704,7 +704,7 @@ test("staff can begin follow-up for an affected visit without overwriting existi
     const page = await browser.newPage(); page.setDefaultTimeout(8_000);
     await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
     await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
-    const visit = { id: 47, instance: "instance", alias: "Demo Patient 0047", service: "general", status: "scheduled" };
+    const visit = { id: 47, instance: "instance", alias: "Demo Patient 0047", service: "general", status: "scheduled", latestDelayId: 8, latestNoticeId: 9 };
     await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [] }));
     await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
     await page.route("**/api/appointments/affected?*", route => route.fulfill({ json: [visit] }));
@@ -717,6 +717,6 @@ test("staff can begin follow-up for an affected visit without overwriting existi
     const response = page.waitForResponse((result) => result.url().endsWith("/api/appointments/47/delays") && result.request().method() === "POST");
     await page.getByRole("button", { name: "Record unknown delay" }).click();
     await response;
-    assert.deepEqual(submitted, { minutes: 0, uncertain: true, expectedId: 0 });
+    assert.deepEqual(submitted, { minutes: 0, uncertain: true, expectedId: 8 });
   } finally { await browser.close(); }
 });
