@@ -19,6 +19,7 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Intent | null>(null);
   const [recoveryReady, setRecoveryReady] = useState(false);
+  const [rejected, setRejected] = useState(false);
   useEffect(() => {
     try {
       const raw = sessionStorage.getItem(pendingKey);
@@ -32,11 +33,11 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
   }, []);
   async function send(item: Intent) {
     if (item.actor !== actor) { setError("Sign in as the staff member who started this action."); return; }
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setRejected(false);
     try {
       const response = await fetch(`/api/appointments/${item.id}/${item.kind}`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": item.instance, "Idempotency-Key": item.key }, body: JSON.stringify(item.body) });
       if (response.status === 401) { onExpired(); return; }
-      if (!response.ok) { const issue = await response.json().catch(() => null); throw new Error(issue?.error ?? "Could not confirm this action. Retry the original request."); }
+      if (!response.ok) { if (response.status >= 400 && response.status < 500) setRejected(true); const issue = await response.json().catch(() => null); throw new Error(issue?.error ?? "Could not confirm this action. Retry the original request."); }
       sessionStorage.removeItem(pendingKey); setPending(null); setLoaded(false);
     } catch (failure) { setError(failure instanceof Error ? failure.message : "The result is unknown. Retry the original request."); }
     finally { setBusy(false); }
@@ -70,7 +71,7 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
       <button disabled={busy || !recoveryReady}>Load follow-up</button>
     </form>
     {error && <p role="alert">{error}</p>}
-    {pending && <div role="region" aria-label="Unconfirmed follow-up"><p>Retry the original action to confirm its result. Keep this tab open.</p><button disabled={busy} onClick={() => void send(pending)}>Retry follow-up</button></div>}
+    {pending && <div role="region" aria-label="Unconfirmed follow-up"><p>Retry the original action to confirm its result. Keep this tab open.</p><button disabled={busy} onClick={() => void send(pending)}>Retry follow-up</button>{rejected && <><p>Refresh the list and check the current record before clearing this request; an earlier attempt may have succeeded.</p><button disabled={busy} onClick={() => { if (!window.confirm("Have you checked the current follow-up and want to clear this request?")) return; try { sessionStorage.removeItem(pendingKey); setPending(null); setRejected(false); setLoaded(false); } catch { setError("Could not clear saved recovery information."); } }}>Clear checked follow-up</button></>}</div>}
     {loaded && <>
       <h3>Unresolved delays</h3>
       {delays.length ? <ul>{delays.map(({ appointment, estimate }) => <li key={appointment.id}>{appointment.alias} · {appointment.service} · {estimate.uncertain ? "Duration unknown" : `Approximately ${estimate.minutes} minutes`} · {appointment.status}{role === "receptionist" && <button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => start(appointment, "delays", { minutes: 0, uncertain: false, expectedId: estimate.id })}>Clear delay</button>}</li>)}</ul> : <p>No unresolved delays.</p>}
