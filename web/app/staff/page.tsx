@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { FollowUp } from "./follow-up";
 
 type Session = { staffId: string; role: string; csrfToken: string };
 type Review = { id: number; instance: string; alias: string; reason: string; ownerId: string; receiverId: string | null; status: string };
@@ -80,6 +81,7 @@ export default function StaffWorkspace() {
     {error && <p role="alert">{error}</p>}
     {storageError && <p role="alert">{storageError}</p>}
     {pending && <section aria-label="Unconfirmed review action"><h2>Confirm review action</h2><p>Retry the original action to confirm its result. Keep this tab open until it is resolved.</p><button disabled={loading || !session} onClick={() => void send(pending)}>Retry original action</button>{rejected && <><p>Check the <a href={`/api/cancellation-reviews/${pending.id}/events`} target="_blank" rel="noreferrer">review history</a> before clearing this request: an earlier attempt may have succeeded.</p><button disabled={loading} onClick={() => { if (!window.confirm("Have you checked the review history and want to clear this saved request?")) return; try { sessionStorage.removeItem(storageKey); setPending(null); setRejected(false); } catch { setError("Could not clear saved recovery information."); } }}>Clear checked request</button></>}</section>}
+    {session && <FollowUp actor={session.staffId} role={session.role} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} />}
     {session && <section aria-labelledby="review-heading">
       <p>Signed in as {session.role.replaceAll("_", " ")}.</p>
       <h2 id="review-heading">Cancellation reviews</h2>
