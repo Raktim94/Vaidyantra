@@ -576,3 +576,34 @@ test("delayed patient snapshots never rebind reused IDs to a newer database", { 
     await page.getByRole("row").filter({ hasText: "Demo Patient 0113" }).waitFor();
   } finally { release?.(); await browser.close(); }
 });
+
+test("staff review retries the same action after a lost response", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8_000);
+    const session = { staffId: "staff-1", role: "receptionist", csrfToken: "csrf-fixture" };
+    const review = { id: 42, instance: "instance-fixture", alias: "Demo Patient 0042", reason: "Review", ownerId: "staff-2", receiverId: "staff-1", status: "open" };
+    await page.route("**/api/staff/session", route => route.fulfill({ json: session }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [review] }));
+    const calls = [];
+    await page.route("**/api/cancellation-reviews/42/actions", async route => {
+      calls.push({ headers: route.request().headers(), body: route.request().postData() });
+      if (calls.length === 1) await route.abort("connectionfailed");
+      else await route.fulfill({ json: { id: 1 } });
+    });
+    await page.goto(baseURL + "/staff/");
+    await page.getByText("Demo Patient 0042").waitFor();
+    await page.getByLabel("Action reason or evidence").fill("Accepted for review");
+    await page.getByRole("button", { name: "Accept", exact: true }).click();
+    await page.getByRole("region", { name: "Unconfirmed review action" }).waitFor();
+    await page.reload();
+    await page.getByRole("button", { name: "Retry original action" }).click();
+    await page.getByRole("region", { name: "Unconfirmed review action" }).waitFor({ state: "hidden" });
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].headers["idempotency-key"], calls[1].headers["idempotency-key"]);
+    assert.equal(calls[0].headers["demo-instance"], "instance-fixture");
+    assert.equal(calls[0].headers["x-csrf-token"], "csrf-fixture");
+    assert.equal(calls[0].body, calls[1].body);
+  } finally { await browser.close(); }
+});
