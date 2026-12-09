@@ -1,0 +1,239 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type messageTemplate struct {
+	ID          int64     `json:"id"`
+	Purpose     string    `json:"purpose"`
+	Body        string    `json:"body"`
+	PublishedAt time.Time `json:"publishedAt"`
+}
+
+// Only the fixed delay placeholder is substituted; unsupported braces are
+// rejected rather than leaving misleading or unexpanded variables in drafts.
+func validMessageTemplate(purpose, body string) bool {
+	if len(body) < 1 || len(body) > 1000 {
+		return false
+	}
+	if purpose != "preparation" && purpose != "delay" {
+		return false
+	}
+	if purpose == "delay" && strings.Count(body, "{{delay}}") != 1 {
+		return false
+	}
+	if purpose == "preparation" && strings.Contains(body, "{{delay}}") {
+		return false
+	}
+	rest := strings.ReplaceAll(body, "{{delay}}", "")
+	return !strings.ContainsAny(rest, "{}")
+}
+func (a app) publishMessageTemplate(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Purpose string
+		Body    string
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	input.Body = strings.TrimSpace(input.Body)
+	key, instance := r.Header.Get("Idempotency-Key"), r.Header.Get("Demo-Instance")
+	if instance == "" || !requestKey.MatchString(key) || !validMessageTemplate(input.Purpose, input.Body) {
+		problem(w, 400, "Provide a valid template, current database and request key.")
+		return
+	}
+	ctx := r.Context()
+	tx, err := a.db.Begin(ctx)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	defer tx.Rollback(ctx)
+	if !checkDemoInstance(w, r, tx, instance) || !a.authorizeStaffWrite(w, r, tx, schedulePublish) {
+		return
+	}
+	actor := requestStaffPrincipal(r).StaffID
+	var receipt messageTemplate
+	err = tx.QueryRow(ctx, `INSERT INTO reception_message_templates(purpose,body,staff_id,instance_id,request_key)
+ VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5) ON CONFLICT(instance_id,staff_id,request_key) DO NOTHING
+ RETURNING id,purpose,body,published_at`, input.Purpose, input.Body, actor, instance, key).Scan(&receipt.ID, &receipt.Purpose, &receipt.Body, &receipt.PublishedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = tx.QueryRow(ctx, `SELECT id,purpose,body,published_at FROM reception_message_templates WHERE instance_id=$1::text::uuid AND staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).Scan(&receipt.ID, &receipt.Purpose, &receipt.Body, &receipt.PublishedAt)
+		if err != nil {
+			databaseError(w, err)
+			return
+		}
+		if receipt.Purpose != input.Purpose || receipt.Body != input.Body {
+			problem(w, 409, "This template key was used for different details.")
+			return
+		}
+		respond(w, 200, receipt)
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	if err = tx.Commit(ctx); err != nil {
+		databaseError(w, err)
+		return
+	}
+	respond(w, 201, receipt)
+}
+func (a app) messageTemplates(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.db.Query(r.Context(), `SELECT t.id,t.purpose,t.body,t.published_at FROM reception_message_templates t JOIN demo_instance d ON d.id=t.instance_id ORDER BY t.id DESC LIMIT 100`)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	data, err := pgx.CollectRows(rows, pgx.RowToStructByPos[messageTemplate])
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	respond(w, 200, append([]messageTemplate{}, data...))
+}
+
+type messageDraft struct {
+	ID            int64     `json:"id"`
+	AppointmentID int64     `json:"appointmentId"`
+	TemplateID    int64     `json:"templateId"`
+	DelayID       *int64    `json:"delayId"`
+	Content       string    `json:"content"`
+	CreatedAt     time.Time `json:"createdAt"`
+}
+
+func (a app) createMessageDraft(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
+	key, instance := r.Header.Get("Idempotency-Key"), r.Header.Get("Demo-Instance")
+	var input struct {
+		TemplateID int64
+		DelayID    *int64
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	if err != nil || id < 1 || instance == "" || !requestKey.MatchString(key) || input.TemplateID < 1 || (input.DelayID != nil && *input.DelayID < 1) {
+		problem(w, 400, "Select the current appointment, template and request key.")
+		return
+	}
+	ctx := r.Context()
+	tx, err := a.db.Begin(ctx)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	defer tx.Rollback(ctx)
+	if !checkDemoInstance(w, r, tx, instance) || !a.authorizeStaffWrite(w, r, tx, receptionWrite) {
+		return
+	}
+	var status string
+	err = tx.QueryRow(ctx, "SELECT status FROM appointments WHERE id=$1 FOR UPDATE", id).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 404, "Appointment not found.")
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	actor := requestStaffPrincipal(r).StaffID
+	var saved messageDraft
+	err = tx.QueryRow(ctx, `SELECT id,appointment_id,template_id,delay_id,content,created_at FROM reception_message_drafts WHERE instance_id=$1::text::uuid AND staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).Scan(&saved.ID, &saved.AppointmentID, &saved.TemplateID, &saved.DelayID, &saved.Content, &saved.CreatedAt)
+	if err == nil {
+		sameDelay := (saved.DelayID == nil && input.DelayID == nil) || (saved.DelayID != nil && input.DelayID != nil && *saved.DelayID == *input.DelayID)
+		if saved.AppointmentID != id || saved.TemplateID != input.TemplateID || !sameDelay {
+			problem(w, 409, "This draft key was already used for different details.")
+			return
+		}
+		respond(w, 200, saved)
+		return
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		databaseError(w, err)
+		return
+	}
+	var purpose, content string
+	err = tx.QueryRow(ctx, `SELECT purpose,body FROM reception_message_templates WHERE id=$1 AND instance_id=$2::text::uuid`, input.TemplateID, instance).Scan(&purpose, &content)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 404, "Template not found.")
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	if purpose == "preparation" && input.DelayID != nil {
+		problem(w, 400, "Preparation messages do not use a delay.")
+		return
+	}
+	if purpose == "delay" {
+		if input.DelayID == nil {
+			problem(w, 400, "Select the current delay estimate.")
+			return
+		}
+		var latest int64
+		var minutes int
+		var uncertain bool
+		err = tx.QueryRow(ctx, `SELECT id,minutes,uncertain FROM appointment_delays WHERE appointment_id=$1 AND instance_id=$2::text::uuid ORDER BY id DESC LIMIT 1`, id, instance).Scan(&latest, &minutes, &uncertain)
+		if errors.Is(err, pgx.ErrNoRows) {
+			problem(w, 409, "Refresh the delay estimate.")
+			return
+		}
+		if err != nil {
+			databaseError(w, err)
+			return
+		}
+		if latest != *input.DelayID || (!uncertain && minutes == 0) {
+			problem(w, 409, "The delay changed or was cleared. Refresh the estimate.")
+			return
+		}
+		estimate := "duration currently unknown"
+		if !uncertain {
+			estimate = fmt.Sprintf("approximately %d minutes", minutes)
+		}
+		content = strings.ReplaceAll(content, "{{delay}}", estimate)
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO reception_message_drafts(appointment_id,template_id,delay_id,content,staff_id,instance_id,request_key)
+ VALUES($1,$2,$3,$4,$5::text::uuid,$6::text::uuid,$7) ON CONFLICT(instance_id,staff_id,request_key) DO NOTHING
+ RETURNING id,appointment_id,template_id,delay_id,content,created_at`, id, input.TemplateID, input.DelayID, content, actor, instance, key).Scan(&saved.ID, &saved.AppointmentID, &saved.TemplateID, &saved.DelayID, &saved.Content, &saved.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 409, "This draft key was already used. Retry the original request.")
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	if err = tx.Commit(ctx); err != nil {
+		databaseError(w, err)
+		return
+	}
+	respond(w, 201, saved)
+}
+func (a app) messageDrafts(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
+	if err != nil || id < 1 {
+		problem(w, 400, "Select an appointment.")
+		return
+	}
+	rows, err := a.db.Query(r.Context(), `SELECT m.id,m.appointment_id,m.template_id,m.delay_id,m.content,m.created_at FROM reception_message_drafts m JOIN demo_instance d ON d.id=m.instance_id WHERE m.appointment_id=$1 ORDER BY m.id DESC LIMIT 100`, id)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	data, err := pgx.CollectRows(rows, pgx.RowToStructByPos[messageDraft])
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	respond(w, 200, append([]messageDraft{}, data...))
+}
