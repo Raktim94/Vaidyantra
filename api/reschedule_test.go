@@ -128,5 +128,6 @@ func checkReschedule(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff 
 	checkReceptionExceptions(t, ctx, db, staff, reception, admin, instance)
 	checkOutpatientQueue(t, ctx, db, staff, reception, admin, instance)
 	checkCancellationReview(t, ctx, db, staff, reception, admin, instance)
+	checkMessageDrafts(t, ctx, db, staff, reception, admin, instance)
 
 }
