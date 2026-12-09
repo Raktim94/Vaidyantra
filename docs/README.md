@@ -19,3 +19,5 @@ Start with the [current release brief](../requirements/PROJECT_REQUIREMENTS.md) 
 - [Research library](research/README.md): published sources, candidate problems and facility validation plan.
 
 Published-source findings and design proposals do not establish facility validation, compliance or production readiness. Follow the [roadmap](../ROADMAP.md), [contribution guide](../CONTRIBUTING.md) and [security policy](../SECURITY.md) when developing the next slice.
+
+- [Outpatient queue decision](decisions/OUTPATIENT_QUEUE.md): explicit staff policy, capacity-backed walk-ins and private/public queue boundaries.
