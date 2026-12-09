@@ -183,7 +183,7 @@ func saveBooking(w http.ResponseWriter, r *http.Request, tx pgx.Tx, key string, 
 
 func previousStatus(target string) string {
 	switch target {
-	case "checked_in", "cancelled":
+	case "checked_in", "cancelled", "late", "no_show":
 		return "scheduled"
 	case "handed_off":
 		return "checked_in"
@@ -200,6 +200,14 @@ func (a app) transition(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct{ Status string }
 	if !decode(w, r, &input) {
+		return
+	}
+	if (input.Status == "late" || input.Status == "no_show") && !a.staffAccess {
+		problem(w, 403, "Attendance exceptions require authenticated staff.")
+		return
+	}
+	if (input.Status == "late" || input.Status == "no_show") && r.Header.Get("Demo-Instance") == "" {
+		problem(w, 400, "Select an appointment from the current queue.")
 		return
 	}
 	previous := previousStatus(input.Status)
@@ -221,7 +229,8 @@ func (a app) transition(w http.ResponseWriter, r *http.Request) {
 	}
 	tag, err := tx.Exec(r.Context(), `
 		WITH transition AS (
-			UPDATE appointments SET status = $2 WHERE id = $1 AND status = $3
+			UPDATE appointments SET status = $2 WHERE id = $1 AND (status = $3 OR ($2 = 'handed_off' AND status = 'late'))
+                AND ($2 NOT IN ('late', 'no_show') OR starts_at < statement_timestamp())
 			RETURNING id, status
 		)
 		INSERT INTO appointment_events (appointment_id, status)
