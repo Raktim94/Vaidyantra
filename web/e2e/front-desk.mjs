@@ -793,3 +793,23 @@ test("staff queue admission retries with the same policy and instance", { timeou
     assert.deepEqual(JSON.parse(calls[0].body), { policyVersion: 3, entryKind: "walk_in", priority: "routine", reason: "Arrived", expectedId: 0 });
   } finally { await browser.close(); }
 });
+
+test("scheduling admin publishes a policy with recoverable session-bound retry", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(8_000);
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "admin", role: "scheduling_admin", csrfToken: "csrf", instance: "instance" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ status: 403, json: { error: "Forbidden" } }));
+    const calls = [];
+    await page.route("**/api/queue-policy", async route => { calls.push({ headers: route.request().headers(), body: route.request().postData() }); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { version: 1 } }); });
+    await page.goto(baseURL + "/staff/");
+    await page.getByRole("heading", { name: "Reception policy administration" }).waitFor();
+    await page.getByLabel("Policy reason").fill("Approved outpatient queue");
+    await page.getByRole("button", { name: "Publish queue policy" }).click();
+    await page.getByRole("button", { name: "Retry policy action" }).click();
+    await page.getByText("Published. Refresh the relevant workspace to use the new version.").waitFor();
+    assert.equal(calls.length, 2); assert.equal(calls[0].body, calls[1].body);
+    assert.equal(calls[0].headers["idempotency-key"], calls[1].headers["idempotency-key"]);
+    assert.equal(calls[0].headers["demo-instance"], "instance"); assert.equal(calls[0].headers["x-csrf-token"], "csrf");
+  } finally { await browser.close(); }
+});
