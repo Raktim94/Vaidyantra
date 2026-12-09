@@ -25,13 +25,23 @@ func validService(service string) bool {
 	return service == "general" || service == "follow-up"
 }
 
+type bookingInput struct {
+	PatientID     int
+	Service       string
+	LocalTime     string
+	PolicyVersion int
+}
+
 func (a app) book(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		PatientID     int
-		Service       string
-		LocalTime     string
-		PolicyVersion int
-	}
+	a.reserve(w, r, false)
+}
+
+func (a app) hold(w http.ResponseWriter, r *http.Request) {
+	a.reserve(w, r, true)
+}
+
+func (a app) reserve(w http.ResponseWriter, r *http.Request, hold bool) {
+	var input bookingInput
 	if !decode(w, r, &input) {
 		return
 	}
@@ -45,7 +55,7 @@ func (a app) book(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := r.Header.Get("Idempotency-Key")
-	if key != "" && !requestKey.MatchString(key) {
+	if (hold || key != "") && !requestKey.MatchString(key) {
 		problem(w, 400, "Use an idempotency key with 1–128 letters, digits, underscores or hyphens.")
 		return
 	}
@@ -55,16 +65,7 @@ func (a app) book(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
-	if !checkDemoInstance(w, r, tx, r.Header.Get("Demo-Instance")) {
-		return
-	}
-	// Keep the selected policy stable until the booking commits.
-	var found bool
-	if err = tx.QueryRow(r.Context(), "SELECT singleton FROM staff_facility WHERE singleton FOR SHARE").Scan(&found); err != nil {
-		databaseError(w, err)
-		return
-	}
-	if !a.authorizeStaffWrite(w, r, tx, receptionWrite) {
+	if !a.lockBooking(w, r, tx) {
 		return
 	}
 	if key != "" {
@@ -73,24 +74,11 @@ func (a app) book(w http.ResponseWriter, r *http.Request) {
 			databaseError(w, err)
 			return
 		}
-		var savedID, savedPatient, savedVersion int
-		var savedService string
-		var savedStart time.Time
-		err = tx.QueryRow(r.Context(), `
-			SELECT b.appointment_id, b.patient_id, b.service, b.starts_at, a.scheduling_policy_version
-			FROM booking_requests b JOIN appointments a ON a.id = b.appointment_id
-			WHERE b.request_key = $1`, key).Scan(&savedID, &savedPatient, &savedService, &savedStart, &savedVersion)
-		if err == nil {
-			if savedPatient != input.PatientID || savedService != input.Service || !savedStart.Equal(start) ||
-				(input.PolicyVersion != 0 && input.PolicyVersion != savedVersion) {
-				problem(w, 409, "This booking key was already used for different details.")
-				return
-			}
-			respond(w, 200, map[string]int{"id": savedID})
-			return
+		replay := replayBooking
+		if hold {
+			replay = replayHold
 		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			databaseError(w, err)
+		if replay(w, r, tx, key, input, start) {
 			return
 		}
 	}
@@ -103,18 +91,67 @@ func (a app) book(w http.ResponseWriter, r *http.Request) {
 		problem(w, 409, "The appointment schedule changed. Refresh and select an available time.")
 		return
 	}
-	if !policy.allows(start) {
+	if !policy.allows(start, input.Service) {
 		problem(w, 400, "Select a time on the appointment schedule.")
 		return
 	}
+	input.PolicyVersion = policy.Version
+	if hold {
+		createHold(w, r, tx, key, input, start)
+		return
+	}
+	saveBooking(w, r, tx, key, input, start, nil)
+}
+
+func replayBooking(w http.ResponseWriter, r *http.Request, tx pgx.Tx, key string, input bookingInput, start time.Time) bool {
+	var savedID, savedPatient, savedVersion int
+	var savedService string
+	var savedStart time.Time
+	err := tx.QueryRow(r.Context(), `
+			SELECT b.appointment_id, b.patient_id, b.service, b.starts_at, a.scheduling_policy_version
+			FROM booking_requests b JOIN appointments a ON a.id = b.appointment_id
+			WHERE b.request_key = $1`, key).Scan(&savedID, &savedPatient, &savedService, &savedStart, &savedVersion)
+	if err == nil {
+		if savedPatient != input.PatientID || savedService != input.Service || !savedStart.Equal(start) ||
+			(input.PolicyVersion != 0 && input.PolicyVersion != savedVersion) {
+			problem(w, 409, "This booking key was already used for different details.")
+			return true
+		}
+		respond(w, 200, map[string]int{"id": savedID})
+		return true
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		databaseError(w, err)
+		return true
+	}
+	return false
+}
+
+func (a app) lockBooking(w http.ResponseWriter, r *http.Request, tx pgx.Tx) bool {
+	if !checkDemoInstance(w, r, tx, r.Header.Get("Demo-Instance")) {
+		return false
+	}
+	// Keep the selected policy stable until the booking commits.
+	var found bool
+	if err := tx.QueryRow(r.Context(), "SELECT singleton FROM staff_facility WHERE singleton FOR SHARE").Scan(&found); err != nil {
+		databaseError(w, err)
+		return false
+	}
+	if !a.authorizeStaffWrite(w, r, tx, receptionWrite) {
+		return false
+	}
+	return true
+}
+
+func saveBooking(w http.ResponseWriter, r *http.Request, tx pgx.Tx, key string, input bookingInput, start time.Time, holdID *int) {
 	var id int
-	err = tx.QueryRow(r.Context(), `
+	err := tx.QueryRow(r.Context(), `
   WITH booking AS (
-   INSERT INTO appointments (patient_id, service, starts_at, scheduling_policy_version) VALUES ($1, $2, $3, $4)
+   INSERT INTO appointments (patient_id, service, starts_at, scheduling_policy_version, hold_id) VALUES ($1, $2, $3, $4, $5)
    RETURNING id, status
   )
   INSERT INTO appointment_events (appointment_id, status)
-  SELECT id, status FROM booking RETURNING appointment_id`, input.PatientID, input.Service, start, policy.Version).Scan(&id)
+  SELECT id, status FROM booking RETURNING appointment_id`, input.PatientID, input.Service, start, input.PolicyVersion, holdID).Scan(&id)
 	if err != nil {
 		databaseError(w, err)
 		return

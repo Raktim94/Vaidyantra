@@ -15,11 +15,12 @@ const (
 )
 
 type schedulingPolicy struct {
-	Version      int    `json:"version"`
-	OpensMinute  int    `json:"opensMinute"`
-	ClosesMinute int    `json:"closesMinute"`
-	SlotMinutes  int    `json:"slotMinutes"`
-	TimeZone     string `json:"timeZone"`
+	Capacity     serviceCapacity `json:"capacity"`
+	Version      int             `json:"version"`
+	OpensMinute  int             `json:"opensMinute"`
+	ClosesMinute int             `json:"closesMinute"`
+	SlotMinutes  int             `json:"slotMinutes"`
+	TimeZone     string          `json:"timeZone"`
 }
 
 type rowQuerier interface {
@@ -29,11 +30,11 @@ type rowQuerier interface {
 func loadSchedulingPolicy(ctx context.Context, db rowQuerier, date string, zone *time.Location) (schedulingPolicy, error) {
 	policy := schedulingPolicy{TimeZone: zone.String()}
 	err := db.QueryRow(ctx, `
-		SELECT p.version, p.opens_minute, p.closes_minute, p.slot_minutes
+		SELECT p.version, p.opens_minute, p.closes_minute, p.slot_minutes, p.capacity
 		FROM facility_scheduling_policies p JOIN staff_facility f ON f.id = p.facility_id
 		WHERE f.singleton AND p.effective_from <= $1::text::date
 		ORDER BY p.effective_from DESC LIMIT 1`, date).
-		Scan(&policy.Version, &policy.OpensMinute, &policy.ClosesMinute, &policy.SlotMinutes)
+		Scan(&policy.Version, &policy.OpensMinute, &policy.ClosesMinute, &policy.SlotMinutes, &policy.Capacity)
 	return policy, err
 }
 
@@ -45,9 +46,9 @@ func parseFacilityDate(value string, zone *time.Location) (time.Time, error) {
 	return day, nil
 }
 
-func (p schedulingPolicy) allows(start time.Time) bool {
+func (p schedulingPolicy) allows(start time.Time, service string) bool {
 	minute := start.Hour()*60 + start.Minute()
-	return minute >= p.OpensMinute && minute < p.ClosesMinute &&
+	return minute >= p.OpensMinute && minute+p.Capacity.forService(service).Slots*p.SlotMinutes <= p.ClosesMinute &&
 		(minute-p.OpensMinute)%p.SlotMinutes == 0
 }
 
