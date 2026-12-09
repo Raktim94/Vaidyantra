@@ -771,3 +771,25 @@ test("staff rescheduling retries the original destination after a lost response"
     assert.deepEqual(JSON.parse(calls[0].body), { localTime: "2031-02-02T10:00", policyVersion: 2 });
   } finally { await browser.close(); }
 });
+
+test("staff queue admission retries with the same policy and instance", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(8_000);
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/queue-policy", route => route.fulfill({ json: { version: 3, allowExpedited: true } }));
+    await page.route("**/api/outpatient-queue", route => route.fulfill({ json: [] }));
+    await page.route("**/api/scheduling-policy", route => route.fulfill({ json: { today: "2031-02-01" } }));
+    await page.route("**/api/appointments?date=*", route => route.fulfill({ json: [{ id: 51, instance: "instance", alias: "Demo Patient 0051", service: "general", status: "scheduled" }] }));
+    const calls = [];
+    await page.route("**/api/appointments/51/queue", async route => { calls.push({ headers: route.request().headers(), body: route.request().postData() }); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { id: 1 } }); });
+    await page.goto(baseURL + "/staff/"); await page.getByRole("button", { name: "Load outpatient queue" }).click();
+    await page.getByLabel("Queue action reason").fill("Arrived"); await page.getByLabel("Visit kind").selectOption("walk_in");
+    await page.getByRole("button", { name: "Admit to queue" }).click(); await page.getByRole("button", { name: "Retry queue action" }).click();
+    await page.getByRole("region", { name: "Unconfirmed queue action" }).waitFor({ state: "hidden" });
+    assert.equal(calls.length, 2); assert.equal(calls[0].body, calls[1].body); assert.equal(calls[0].headers["idempotency-key"], calls[1].headers["idempotency-key"]);
+    assert.equal(calls[0].headers["demo-instance"], "instance"); assert.equal(calls[0].headers["x-csrf-token"], "csrf");
+    assert.deepEqual(JSON.parse(calls[0].body), { policyVersion: 3, entryKind: "walk_in", priority: "routine", reason: "Arrived", expectedId: 0 });
+  } finally { await browser.close(); }
+});
