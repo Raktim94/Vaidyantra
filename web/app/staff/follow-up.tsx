@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { Reschedule } from "./reschedule";
 
 type Appointment = { id: number; instance: string; alias: string; service: string; startsAt: string; status: string };
 type Affected = Appointment & { latestDelayId: number; latestNoticeId: number };
@@ -8,7 +9,7 @@ type Template = { id: number; purpose: string; body: string };
 type Delay = { appointment: Appointment; estimate: { id: number; minutes: number; uncertain: boolean } };
 type Notice = { id: number; appointment: Appointment; outcome: string };
 
-type Intent = { id: number; instance: string; actor: string; key: string; kind: "delays" | "notice-attempts" | "message-drafts"; body: { minutes: number; uncertain: boolean; expectedId: number } | { outcome: string; expectedId: number } | { templateId: number; delayId: number } };
+type Intent = { id: number; instance: string; actor: string; key: string; kind: "delays" | "notice-attempts" | "message-drafts" | "reschedule"; body: { minutes: number; uncertain: boolean; expectedId: number } | { outcome: string; expectedId: number } | { templateId: number; delayId: number } | { localTime: string; policyVersion: number } };
 const pendingKey = "vaidyantra.staff.followup.pending.v1";
 export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role: string; csrf: string; onExpired: () => void }) {
   const [date, setDate] = useState("");
@@ -31,7 +32,7 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
       const raw = sessionStorage.getItem(pendingKey);
       if (raw) {
         const item = JSON.parse(raw) as Intent;
-        if (!Number.isInteger(item.id) || !item.instance || !item.actor || !item.key || !["delays", "notice-attempts", "message-drafts"].includes(item.kind) || !item.body) throw new Error();
+        if (!Number.isInteger(item.id) || !item.instance || !item.actor || !item.key || !["delays", "notice-attempts", "message-drafts", "reschedule"].includes(item.kind) || !item.body) throw new Error();
         setPending(item);
       }
       setRecoveryReady(true);
@@ -91,7 +92,7 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
       {delays.length ? <ul>{delays.map(({ appointment, estimate }) => <li key={appointment.id}>{appointment.alias} · {appointment.service} · {estimate.uncertain ? "Duration unknown" : `Approximately ${estimate.minutes} minutes`} · {appointment.status}{role === "receptionist" && <button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => start(appointment, "delays", { minutes: 0, uncertain: false, expectedId: estimate.id })} >Clear delay</button>}{role === "receptionist" && <><button disabled={busy || Boolean(pending) || !recoveryReady || !Number.isInteger(Number(minutes)) || Number(minutes) < 1 || Number(minutes) > 480} onClick={() => start(appointment, "delays", { minutes: Number(minutes), uncertain: false, expectedId: estimate.id })}>Update estimate</button><button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => start(appointment, "delays", { minutes: 0, uncertain: true, expectedId: estimate.id })}>Mark duration unknown</button><button disabled={busy || Boolean(pending) || !recoveryReady || !templateId} onClick={() => start(appointment, "message-drafts", { templateId: Number(templateId), delayId: estimate.id })}>Prepare delay message</button></>}</li>)}</ul> : <p>No unresolved delays.</p>}
       <h3>Contact follow-up</h3>
       {notices.length ? <ul>{notices.map(({ id, appointment, outcome }) => <li key={appointment.id}>{appointment.alias} · {appointment.service} · {outcome.replaceAll("_", " ")} · {appointment.status}{role === "receptionist" && <button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => { if (window.confirm(`Confirm contact was completed for ${appointment.alias}?`)) start(appointment, "notice-attempts", { outcome: "contacted", expectedId: id }); }}>Record contact</button>}</li>)}</ul> : <p>No contact retries.</p>}
-      {provider.trim() && <><h3>Affected visits</h3>{affected.length ? <ul>{affected.map((item) => <li key={item.id}>{item.alias} · {item.service} · {item.status}{role === "receptionist" && <><button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => start(item, "delays", { minutes: 0, uncertain: true, expectedId: item.latestDelayId })}>Record unknown delay</button><button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => { if (window.confirm(`Record that contact needs retry for ${item.alias}?`)) start(item, "notice-attempts", { outcome: "retry", expectedId: item.latestNoticeId }); }}>Record contact retry</button></>}</li>)}</ul> : <p>No affected visits.</p>}</>}
+      {provider.trim() && <><h3>Affected visits</h3>{affected.length ? <ul>{affected.map((item) => <li key={item.id}>{item.alias} · {item.service} · {item.status}{role === "receptionist" && item.status === "scheduled" && <Reschedule appointment={item} disabled={busy || Boolean(pending) || !recoveryReady} onExpired={onExpired} onMove={(target) => start(item, "reschedule", target)} />}{role === "receptionist" && <><button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => start(item, "delays", { minutes: 0, uncertain: true, expectedId: item.latestDelayId })}>Record unknown delay</button><button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => { if (window.confirm(`Record that contact needs retry for ${item.alias}?`)) start(item, "notice-attempts", { outcome: "retry", expectedId: item.latestNoticeId }); }}>Record contact retry</button></>}</li>)}</ul> : <p>No affected visits.</p>}</>}
     </>}
   </section>;
 }
