@@ -22,7 +22,7 @@ func (a app) affectedAppointments(w http.ResponseWriter, r *http.Request) {
 		JOIN patients p ON p.id = a.patient_id
 		CROSS JOIN demo_instance d
 		WHERE a.starts_at >= $1 AND a.starts_at < $2
-			AND a.status IN ('scheduled', 'checked_in')
+			AND a.status IN ('scheduled', 'checked_in', 'late')
 			AND s.capacity->a.service->>'provider' = $3
 		ORDER BY a.starts_at, a.id`, day, day.AddDate(0, 0, 1), provider)
 	if err != nil {

@@ -163,7 +163,7 @@ func (a app) publishSchedulingPolicy(w http.ResponseWriter, r *http.Request) {
 		SELECT EXISTS (SELECT 1 FROM facility_scheduling_policies
 			WHERE facility_id = $1::text::uuid AND effective_from >= $2::text::date),
 			EXISTS (SELECT 1 FROM appointments
-				WHERE starts_at >= $3 AND status <> 'cancelled')
+				WHERE starts_at >= $3 AND status NOT IN ('cancelled', 'no_show'))
             OR EXISTS (SELECT 1 FROM booking_holds WHERE starts_at >= $3
                 AND appointment_id IS NULL AND expires_at > clock_timestamp())`,
 		facilityID, draft.EffectiveFrom, start).Scan(&laterPolicy, &reserved)

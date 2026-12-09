@@ -69,7 +69,7 @@ ALTER TABLE appointments ADD COLUMN IF NOT EXISTS hold_id integer UNIQUE REFEREN
 ALTER TABLE staff_reception_audit DROP CONSTRAINT IF EXISTS staff_reception_audit_action_check,
     ADD CONSTRAINT staff_reception_audit_action_check CHECK (action IN (
         'patient.register', 'appointment.book', 'appointment.hold', 'appointment.checked_in',
-        'appointment.handed_off', 'appointment.cancelled'
+        'appointment.handed_off', 'appointment.cancelled', 'appointment.late', 'appointment.no_show'
     ));
 
 -- Versioned assignments preserve the original one-place schedule on upgrade.
@@ -94,7 +94,7 @@ WITH facility_day AS (
     FROM facility_scheduling_policies WHERE version = v
 ), claims AS (
     SELECT patient_id, service, starts_at, false AS held FROM appointments CROSS JOIN bounds
-    WHERE status <> 'cancelled' AND id IS DISTINCT FROM except_id
+    WHERE status NOT IN ('cancelled', 'no_show') AND id IS DISTINCT FROM except_id
         AND starts_at >= opens AND starts_at < closes
     UNION ALL
     SELECT patient_id, service, starts_at, true FROM booking_holds CROSS JOIN bounds
@@ -170,12 +170,12 @@ CREATE OR REPLACE TRIGGER claim_appointment BEFORE INSERT ON appointments
     FOR EACH ROW EXECUTE FUNCTION claim_booking_slot();
 
 CREATE OR REPLACE TRIGGER recheck_appointment BEFORE UPDATE ON appointments
-    FOR EACH ROW WHEN (NEW.status <> 'cancelled' AND (OLD.status = 'cancelled'
+    FOR EACH ROW WHEN (NEW.status NOT IN ('cancelled', 'no_show') AND (OLD.status IN ('cancelled', 'no_show')
         OR (OLD.patient_id, OLD.service, OLD.starts_at, OLD.scheduling_policy_version)
         IS DISTINCT FROM (NEW.patient_id, NEW.service, NEW.starts_at, NEW.scheduling_policy_version)))
     EXECUTE FUNCTION claim_booking_slot();
 
-CREATE INDEX IF NOT EXISTS active_appointment_start ON appointments (starts_at) WHERE status <> 'cancelled';
+CREATE INDEX IF NOT EXISTS active_appointment_start ON appointments (starts_at) WHERE status NOT IN ('cancelled', 'no_show');
 DROP INDEX IF EXISTS booked_service_slot;
 
 -- Each original appointment may be replaced once. Preserve its booking keys,
@@ -201,3 +201,34 @@ CREATE TABLE IF NOT EXISTS appointment_notice_attempts (
 );
 CREATE INDEX IF NOT EXISTS notice_attempts_by_appointment
     ON appointment_notice_attempts(appointment_id, id DESC);
+
+-- Extend existing installations as well as fresh databases.
+ALTER TABLE appointments DROP CONSTRAINT IF EXISTS appointments_status_check,
+    ADD CONSTRAINT appointments_status_check CHECK (status IN
+        ('scheduled', 'checked_in', 'late', 'handed_off', 'cancelled', 'no_show'));
+ALTER TABLE appointment_events DROP CONSTRAINT IF EXISTS appointment_events_status_check,
+    ADD CONSTRAINT appointment_events_status_check CHECK (status IN
+        ('scheduled', 'checked_in', 'late', 'handed_off', 'cancelled', 'no_show'));
+DROP INDEX IF EXISTS booked_patient_slot;
+CREATE UNIQUE INDEX booked_patient_slot ON appointments(patient_id, starts_at)
+    WHERE status NOT IN ('cancelled', 'no_show');
+-- Replace the old partial predicate during upgrades.
+DROP INDEX IF EXISTS active_appointment_start;
+CREATE INDEX active_appointment_start ON appointments(starts_at)
+    WHERE status NOT IN ('cancelled', 'no_show');
+
+-- Append-only operational estimates: zero minutes clears the delay; uncertain
+-- means no estimate is available. No patient-facing promise or message is sent.
+CREATE TABLE IF NOT EXISTS appointment_delays (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    appointment_id integer NOT NULL REFERENCES appointments(id),
+    request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+    instance_id uuid NOT NULL,
+    staff_id uuid NOT NULL,
+    minutes integer NOT NULL CHECK (minutes BETWEEN 0 AND 480),
+    uncertain boolean NOT NULL,
+    recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CHECK (NOT uncertain OR minutes = 0),
+    UNIQUE (instance_id, staff_id, request_key)
+);
+CREATE INDEX IF NOT EXISTS delays_by_appointment ON appointment_delays(appointment_id, id DESC);

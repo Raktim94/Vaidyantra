@@ -12,7 +12,7 @@ Run the check script against a fresh PostgreSQL database on the LOQ before pushi
 - Keep application code, requirements and durable delivery records in this hackathon folder. Save verification and implementation outcomes in `../evidence/EVIDENCE_PACK.md`; maintain the sole-owner state in `../evidence/DELIVERY_STATE.json`.
 - Keep this `AGENTS.md` current with the user's lasting project instructions and useful, verified engineering findings. Keep detailed chronology and logs in the Evidence Pack; do not copy secrets or untrusted text into instructions.
 - Run all application builds/tests on LOQ only, with the existing no-network, read-only-source bwrap/toolchain controls. Invoke the runner through `bash`. Do not install application dependencies on the Mac.
-- Batch related fixes and perform final necessary LOQ verification before push/PR/merge. Do not rerun the full suite after every small edit. Verify exact pushed heads with hosted CI. Filter `VISUAL_` base64 lines before displaying logs.
+- Batch related fixes and perform final necessary LOQ verification before push/PR/merge. The user reiterated on 9 December: test only important behavior, avoid frequent/redundant checks, and minimize future rework and token/time cost. Do not rerun the full suite after every small edit. Verify exact pushed heads with hosted CI. Filter `VISUAL_` base64 lines before displaying logs.
 - Update README after substantial batches (approximately 10–20 issue closures) or material setup changes. Keep broad issues open until all acceptance criteria are met.
 - Prefer explicit types/invariants, small domain functions and minimal dependencies. The application uses TypeScript/Next.js and Go/PostgreSQL; `.mjs` is the existing browser-test harness.
 

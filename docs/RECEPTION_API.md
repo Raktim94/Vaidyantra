@@ -118,10 +118,19 @@ This endpoint does not notify patients. Reception must still arrange contact sep
 
 ## Affected appointments for staff
 
-In staff mode, reception roles with read access can request `GET /api/appointments/affected?date=2031-02-01&provider=general` to find scheduled and checked-in visits for a provider on a facility-local date. The provider is the identifier assigned in each visit's booked schedule version. Results use queue row fields and can be used to select appointments for staff rescheduling.
+In staff mode, reception roles with read access can request `GET /api/appointments/affected?date=2031-02-01&provider=general` to find scheduled, checked-in and late-arrival visits for a provider on a facility-local date. The provider is the identifier assigned in each visit's booked schedule version. Results use queue row fields and can be used to select appointments for staff rescheduling.
 
 ### Recording contact attempts
 
 Staff can record an attempt with `POST /api/appointments/{id}/notice-attempts`, supplying the queue row's `Demo-Instance`, the staff session CSRF token and a fresh `Idempotency-Key`. Send `{"outcome":"contacted"}` for completed contact, `{"outcome":"retry"}` after a failed attempt or `{"outcome":"assisted_contact"}` when another route is needed. Exact keyed retries return the first receipt. These endpoints record reception's attempts and send no messages.
 
 `GET /api/appointments/notice-retries?date=2031-02-01` lists appointments with an unresolved latest attempt, including cancelled appointments. A later successful contact removes the item from the list while retaining the prior attempts in PostgreSQL.
+
+
+## Staff delays and attendance exceptions
+
+Staff receptionists can record an operational estimate with `POST /api/appointments/{id}/delays`, using the queue row's `Demo-Instance`, session CSRF token and a fresh `Idempotency-Key`. Send `{"minutes":30,"uncertain":false}` for an estimate, `{"minutes":0,"uncertain":true}` when the delay is unknown, or `{"minutes":0,"uncertain":false}` to clear it. Estimates accept 0–480 minutes. These records do not change reserved times or capacity and do not send messages. Each record stores its authenticated staff actor, database instance and timestamp. Exact keyed retries return the original receipt even after later estimates; conflicting reuse returns 409.
+
+`GET /api/appointments/delays?date=2031-02-01` returns staff-only queue rows with their latest unresolved estimate and timestamp. Cancelled, handed-off or no-show visits remain actionable until staff explicitly clear their delay. A terminal visit accepts a clear action but no new delay. Use the notice-attempt workflow to track contact separately, including assisted contact.
+
+In staff mode `PATCH /api/appointments/{id}` additionally accepts `{"status":"late"}` and `{"status":"no_show"}`. Both require the original queue row's `Demo-Instance` and a scheduled visit whose start is strictly before server time. Late means the patient has arrived and keeps all capacity; it can proceed to administrative handoff. No-show releases patient and shared capacity, is terminal, and cannot replace a checked-in, late or handed-off visit. Reception makes this explicit decision; there is no automatic classification or invented grace period. History and staff audit record attendance changes atomically. These exceptions require staff mode. The demo browser displays their labels and can hand off late visits, but new staff operations currently use the authenticated API.
