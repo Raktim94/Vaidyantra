@@ -1,0 +1,30 @@
+CREATE TABLE IF NOT EXISTS cancellation_reviews (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ appointment_id integer NOT NULL REFERENCES appointments(id),
+ original_status text NOT NULL CHECK (original_status IN ('checked_in','late','handed_off')),
+ reason text NOT NULL CHECK (length(reason) BETWEEN 1 AND 500),
+ requester_id uuid NOT NULL,
+ owner_id uuid NOT NULL,
+ receiver_id uuid,
+ instance_id uuid NOT NULL,
+ request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+ status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','accepted','resolved')),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(instance_id,requester_id,request_key)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_unresolved_cancellation_review
+ ON cancellation_reviews(appointment_id) WHERE status <> 'resolved';
+CREATE TABLE IF NOT EXISTS cancellation_review_events (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ review_id bigint NOT NULL REFERENCES cancellation_reviews(id),
+ action text NOT NULL CHECK (action IN ('opened','offered','declined','unavailable','accepted','resolved')),
+ actor_id uuid NOT NULL,
+ receiver_id uuid,
+ detail text NOT NULL CHECK (length(detail) BETWEEN 1 AND 500),
+ request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+ instance_id uuid NOT NULL,
+ recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(instance_id,actor_id,request_key)
+);
+CREATE OR REPLACE TRIGGER immutable_cancellation_review_events BEFORE UPDATE OR DELETE ON cancellation_review_events
+ FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();

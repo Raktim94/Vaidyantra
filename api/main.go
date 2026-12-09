@@ -21,7 +21,10 @@ var schedulingSchema string
 //go:embed queue_schema.sql
 var queueSchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema
+//go:embed cancellation_schema.sql
+var cancellationSchema string
+
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -75,6 +78,10 @@ func (a app) routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/appointments", a.requireStaff(receptionWrite, a.book))
 	mux.HandleFunc("PATCH /api/appointments/{id}", a.requireStaff(receptionWrite, a.transition))
 	if a.staffAccess {
+		mux.HandleFunc("POST /api/appointments/{id}/cancellation-reviews", a.requireStaff(receptionWrite, a.openCancellationReview))
+		mux.HandleFunc("POST /api/cancellation-reviews/{id}/actions", a.requireStaff(receptionWrite, a.changeCancellationReview))
+		mux.HandleFunc("GET /api/cancellation-reviews", a.requireStaff(receptionRead, a.cancellationWorklist))
+		mux.HandleFunc("GET /api/cancellation-reviews/{id}/events", a.requireStaff(receptionRead, a.cancellationHistory))
 		mux.HandleFunc("GET /api/queue-policy", a.requireStaff(scheduleRead, a.queuePolicy))
 		mux.HandleFunc("POST /api/queue-policy", a.requireStaff(schedulePublish, a.publishQueuePolicy))
 		mux.HandleFunc("POST /api/appointments/{id}/queue", a.requireStaff(receptionWrite, a.admitOutpatient))
