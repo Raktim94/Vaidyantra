@@ -23,7 +23,10 @@ func (a app) recordNoticeAttempt(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Select an appointment from the current queue and provide a request key.")
 		return
 	}
-	var input struct{ Outcome string }
+	var input struct {
+		Outcome    string
+		ExpectedID *int64 `json:"expectedId"`
+	}
 	if !decode(w, r, &input) {
 		return
 	}
@@ -58,31 +61,45 @@ func (a app) recordNoticeAttempt(w http.ResponseWriter, r *http.Request) {
 	}
 	staff := requestStaffPrincipal(r)
 	var receipt noticeAttempt
-	err = tx.QueryRow(ctx, `
-		INSERT INTO appointment_notice_attempts
-		  (appointment_id, request_key, instance_id, staff_id, outcome)
-		VALUES ($1, $2, $3::text::uuid, $4::text::uuid, $5)
-		ON CONFLICT (instance_id, staff_id, request_key) DO NOTHING
-		RETURNING id, outcome, recorded_at`, id, key, instance, staff.StaffID, input.Outcome).
-		Scan(&receipt.ID, &receipt.Outcome, &receipt.RecordedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		var savedID int64
-		err = tx.QueryRow(ctx, `
-			SELECT id, outcome, recorded_at, appointment_id
-			FROM appointment_notice_attempts
-			WHERE instance_id=$1::text::uuid AND staff_id=$2::text::uuid AND request_key=$3`,
-			instance, staff.StaffID, key).Scan(&receipt.ID, &receipt.Outcome, &receipt.RecordedAt, &savedID)
-		if err != nil {
-			databaseError(w, err)
-			return
-		}
-		if savedID != id || receipt.Outcome != input.Outcome {
+	var savedID int64
+	var savedExpected *int64
+	err = tx.QueryRow(ctx, `SELECT id,outcome,recorded_at,appointment_id,expected_id FROM appointment_notice_attempts WHERE instance_id=$1::text::uuid AND staff_id=$2::text::uuid AND request_key=$3`, instance, staff.StaffID, key).Scan(&receipt.ID, &receipt.Outcome, &receipt.RecordedAt, &savedID, &savedExpected)
+	if err == nil {
+		if savedID != id || receipt.Outcome != input.Outcome || !sameExpected(savedExpected, input.ExpectedID) {
 			problem(w, 409, "This notice key was already used for different details.")
 			return
 		}
 		respond(w, 200, receipt)
 		return
 	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		databaseError(w, err)
+		return
+	}
+	if input.ExpectedID != nil {
+		var latest int64
+		err = tx.QueryRow(ctx, `SELECT COALESCE(MAX(id),0) FROM appointment_notice_attempts WHERE appointment_id=$1 AND instance_id=$2::text::uuid`, id, instance).Scan(&latest)
+		if err != nil {
+			databaseError(w, err)
+			return
+		}
+		if latest != *input.ExpectedID {
+			problem(w, 409, "The contact follow-up changed. Refresh the list.")
+			return
+		}
+	}
+	err = tx.QueryRow(ctx, `
+		INSERT INTO appointment_notice_attempts
+		  (appointment_id, request_key, instance_id, staff_id, outcome, expected_id)
+		VALUES ($1, $2, $3::text::uuid, $4::text::uuid, $5, $6)
+		ON CONFLICT (instance_id, staff_id, request_key) DO NOTHING
+		RETURNING id, outcome, recorded_at`, id, key, instance, staff.StaffID, input.Outcome, input.ExpectedID).
+		Scan(&receipt.ID, &receipt.Outcome, &receipt.RecordedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 409, "This notice key was already used. Retry the original request.")
+		return
+	}
+
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -102,12 +119,12 @@ func (a app) pendingNotices(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := a.db.Query(r.Context(), `
 		SELECT a.id, d.id::text, p.alias, a.service, a.starts_at, a.status,
-			last_attempt.outcome, last_attempt.recorded_at
+			last_attempt.outcome, last_attempt.recorded_at, last_attempt.id
 		FROM appointments a
 		JOIN patients p ON p.id = a.patient_id
 		CROSS JOIN demo_instance d
 		JOIN LATERAL (
-			SELECT outcome, recorded_at
+			SELECT outcome, recorded_at, id
 			FROM appointment_notice_attempts
 			WHERE appointment_id = a.id AND instance_id = d.id
 			ORDER BY id DESC LIMIT 1
@@ -122,6 +139,7 @@ func (a app) pendingNotices(w http.ResponseWriter, r *http.Request) {
 		Appointment appointment `json:"appointment"`
 		Outcome     string      `json:"outcome"`
 		RecordedAt  time.Time   `json:"recordedAt"`
+		ID          int64       `json:"id"`
 	}
 	defer rows.Close()
 	pending := []followUp{}
@@ -129,7 +147,7 @@ func (a app) pendingNotices(w http.ResponseWriter, r *http.Request) {
 		var f followUp
 		a := &f.Appointment
 		if err := rows.Scan(&a.ID, &a.Instance, &a.Alias, &a.Service, &a.StartsAt, &a.Status,
-			&f.Outcome, &f.RecordedAt); err != nil {
+			&f.Outcome, &f.RecordedAt, &f.ID); err != nil {
 			databaseError(w, err)
 			return
 		}

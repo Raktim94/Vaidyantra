@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"strings"
@@ -39,7 +40,23 @@ func checkNoticeAttempts(t *testing.T, ctx context.Context, staff app, reception
 	if !strings.Contains(pending, `"assisted_contact"`) || !strings.Contains(pending, `"cancelled"`) {
 		t.Fatalf("cancelled appointment still needs contact: %s", pending)
 	}
-	request("POST", path, `{"outcome":"retry"}`, reception, "second", 201)
+	var prior noticeAttempt
+	if err := json.Unmarshal([]byte(saved), &prior); err != nil {
+		t.Fatal(err)
+	}
+	newer := request("POST", path, `{"outcome":"retry"}`, reception, "second", 201)
+	var current noticeAttempt
+	if err := json.Unmarshal([]byte(newer), &current); err != nil {
+		t.Fatal(err)
+	}
+	request("POST", path, fmt.Sprintf(`{"outcome":"contacted","expectedId":%d}`, prior.ID), reception, "stale-notice", 409)
+	guarded := fmt.Sprintf(`{"outcome":"retry","expectedId":%d}`, current.ID)
+	receipt := request("POST", path, guarded, reception, "guarded-notice", 201)
+	request("POST", path, `{"outcome":"retry"}`, reception, "later-notice", 201)
+	if replay := request("POST", path, guarded, reception, "guarded-notice", 200); replay != receipt {
+		t.Fatal("guarded notice replay changed")
+	}
+	request("POST", path, fmt.Sprintf(`{"outcome":"retry","expectedId":%d}`, prior.ID), reception, "guarded-notice", 409)
 	if pending = request("GET", queue, "", reception, "", 200); !strings.Contains(pending, `"retry"`) {
 		t.Fatalf("failed attempt missing: %s", pending)
 	}
