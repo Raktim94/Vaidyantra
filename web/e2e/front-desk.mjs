@@ -720,3 +720,26 @@ test("staff can begin follow-up for an affected visit without overwriting existi
     assert.deepEqual(submitted, { minutes: 0, uncertain: true, expectedId: 8 });
   } finally { await browser.close(); }
 });
+
+test("staff can prepare a delay message without sending it", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(8_000);
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    const visit = { id: 48, instance: "instance", alias: "Demo Patient 0048", service: "general", status: "scheduled" };
+    await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [{ appointment: visit, estimate: { id: 22, minutes: 15, uncertain: false } }] }));
+    await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
+    await page.route("**/api/message-templates", route => route.fulfill({ json: [{ id: 7, purpose: "delay", body: "Delayed: {{delay}}" }] }));
+    let submitted;
+    await page.route("**/api/appointments/48/message-drafts", async route => { submitted = route.request().postDataJSON(); await route.fulfill({ json: { content: "Delayed: approximately 15 minutes" } }); });
+    await page.goto(baseURL + "/staff/");
+    await page.getByLabel("Facility date").fill("2031-02-01");
+    await page.getByRole("button", { name: "Load follow-up" }).click();
+    await page.getByLabel("Delay message template").selectOption("7");
+    await page.getByRole("button", { name: "Prepare delay message" }).click();
+    await page.getByText("Delayed: approximately 15 minutes").waitFor();
+    await page.getByText("This draft has not been sent.").waitFor();
+    assert.deepEqual(submitted, { templateId: 7, delayId: 22 });
+  } finally { await browser.close(); }
+});
