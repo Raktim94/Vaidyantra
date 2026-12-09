@@ -18,7 +18,10 @@ var baseSchema string
 //go:embed scheduling_schema.sql
 var schedulingSchema string
 
-var schema = baseSchema + "\n" + schedulingSchema
+//go:embed queue_schema.sql
+var queueSchema string
+
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -72,6 +75,11 @@ func (a app) routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/appointments", a.requireStaff(receptionWrite, a.book))
 	mux.HandleFunc("PATCH /api/appointments/{id}", a.requireStaff(receptionWrite, a.transition))
 	if a.staffAccess {
+		mux.HandleFunc("GET /api/queue-policy", a.requireStaff(scheduleRead, a.queuePolicy))
+		mux.HandleFunc("POST /api/queue-policy", a.requireStaff(schedulePublish, a.publishQueuePolicy))
+		mux.HandleFunc("POST /api/appointments/{id}/queue", a.requireStaff(receptionWrite, a.admitOutpatient))
+		mux.HandleFunc("GET /api/public-queue", a.publicOutpatientQueue)
+		mux.HandleFunc("GET /api/outpatient-queue", a.requireStaff(receptionRead, a.outpatientQueue))
 		mux.HandleFunc("GET /api/appointments/delays", a.requireStaff(receptionRead, a.pendingDelays))
 		mux.HandleFunc("POST /api/appointments/{id}/delays", a.requireStaff(receptionWrite, a.recordDelay))
 		mux.HandleFunc("GET /api/appointments/notice-retries", a.requireStaff(receptionRead, a.pendingNotices))

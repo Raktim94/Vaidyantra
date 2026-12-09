@@ -1,0 +1,158 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func checkOutpatientQueue(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff app, reception, admin, instance string) {
+	t.Helper()
+	handler := staff.routes()
+	call := func(method, path, body, token, key string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body)).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Demo-Instance", instance)
+		r.Header.Set("Idempotency-Key", key)
+		if token != "" {
+			r.AddCookie(staffSessionCookie(token))
+			r.Header.Set("X-CSRF-Token", csrfToken(token))
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s: got %d want %d: %s", method, path, w.Code, want, w.Body)
+		}
+		return w.Body.String()
+	}
+	const policyPath = "/api/queue-policy"
+	const policy = `{"allowExpedited":false,"reason":"Synthetic outpatient FIFO"}`
+	call("POST", policyPath, policy, reception, "q-policy-1", 403)
+	receipt := call("POST", policyPath, policy, admin, "q-policy-1", 201)
+	if replay := call("POST", policyPath, policy, admin, "q-policy-1", 200); replay != receipt {
+		t.Fatal("policy replay changed")
+	}
+	call("POST", policyPath, `{"allowExpedited":true,"reason":"Changed"}`, admin, "q-policy-1", 409)
+	var p queuePolicy
+	if err := json.Unmarshal([]byte(receipt), &p); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Now().In(staff.zone).Format(time.DateOnly)
+	scheduling, err := loadSchedulingPolicy(ctx, db, day, staff.zone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids [2]int
+	for index := range ids {
+		clock := clockTime(scheduling.OpensMinute + index*scheduling.Capacity.forService("general").Slots*scheduling.SlotMinutes)
+		body := fmt.Sprintf(`{"patientId":%d,"service":"general","localTime":%q,"policyVersion":%d}`, index+1, day+"T"+clock, scheduling.Version)
+		saved := call("POST", "/api/appointments", body, reception, "", 201)
+		var result struct{ ID int }
+		if err := json.Unmarshal([]byte(saved), &result); err != nil {
+			t.Fatal(err)
+		}
+		ids[index] = result.ID
+	}
+	path := func(id int) string { return fmt.Sprintf("/api/appointments/%d/queue", id) }
+	intent := func(kind, priority string, version int) string {
+		return fmt.Sprintf(`{"policyVersion":%d,"entryKind":%q,"priority":%q,"reason":"Synthetic reception decision"}`, version, kind, priority)
+	}
+	call("POST", path(ids[0]), intent("scheduled", "routine", p.Version), admin, "q-a", 403)
+	call("POST", path(ids[0]), intent("scheduled", "expedited", p.Version), reception, "q-a", 409)
+	first := call("POST", path(ids[0]), intent("scheduled", "routine", p.Version), reception, "q-a", 201)
+	call("POST", path(ids[1]), intent("walk_in", "routine", p.Version), reception, "q-a", 409)
+	var savedStatus string
+	if err := db.QueryRow(ctx, "SELECT status FROM appointments WHERE id=$1", ids[1]).Scan(&savedStatus); err != nil || savedStatus != "scheduled" {
+		t.Fatalf("conflicting key checked in visit: %s %v", savedStatus, err)
+	}
+	call("POST", path(ids[1]), intent("walk_in", "routine", p.Version), reception, "q-b", 201)
+	call("POST", path(ids[1]), intent("walk_in", "expedited", p.Version), reception, "q-c", 409)
+	call("POST", policyPath, `{"allowExpedited":true,"reason":"Synthetic expedited queue"}`, admin, "q-policy-2", 409)
+	if replay := call("POST", path(ids[0]), intent("scheduled", "routine", p.Version), reception, "q-a", 200); replay != first {
+		t.Fatal("admission replay changed")
+	}
+	call("POST", path(ids[0]), intent("walk_in", "routine", p.Version), reception, "q-change-kind", 409)
+	var tickets []map[string]any
+	display := func() []map[string]any {
+		t.Helper()
+		raw := call("GET", "/api/public-queue", "", "", "", 200)
+		if err := json.Unmarshal([]byte(raw), &tickets); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range tickets {
+			if len(row) != 3 || row["ticket"] == nil || row["service"] == nil || row["status"] == nil {
+				t.Fatalf("public identity leak: %s", raw)
+			}
+		}
+		return tickets
+	}
+	var admitted queueAction
+	if err := json.Unmarshal([]byte(first), &admitted); err != nil {
+		t.Fatal(err)
+	}
+	rows := display()
+	if len(rows) != 2 || rows[0]["ticket"] != admitted.Ticket {
+		t.Fatalf("FIFO order incorrect: %v", rows)
+	}
+	call("GET", "/api/outpatient-queue", "", "", "", 401)
+	if raw := call("GET", "/api/outpatient-queue", "", reception, "", 200); !strings.Contains(raw, `"entryKind":"walk_in"`) || !strings.Contains(raw, `"alias":"Demo Patient`) {
+		t.Fatalf("staff queue missing context: %s", raw)
+	}
+	// Handoff retires entries from the public queue and permits a new policy.
+	for _, id := range ids {
+		call("PATCH", fmt.Sprintf("/api/appointments/%d", id), `{"status":"handed_off"}`, reception, "", 200)
+	}
+	if rows := display(); len(rows) != 0 {
+		t.Fatalf("handed-off visits displayed: %v", rows)
+	}
+	if replay := call("POST", path(ids[0]), intent("scheduled", "routine", p.Version), reception, "q-a", 200); replay != first {
+		t.Fatal("terminal replay changed")
+	}
+	call("POST", path(ids[0]), intent("scheduled", "routine", p.Version), reception, "q-terminal", 409)
+	updated := call("POST", policyPath, `{"allowExpedited":true,"reason":"Synthetic expedited queue"}`, admin, "q-policy-2", 201)
+	if err := json.Unmarshal([]byte(updated), &p); err != nil {
+		t.Fatal(err)
+	}
+	// Create another pair under normal booking capacity. Their earlier queue history
+	// is immutable; use distinct available times rather than rewriting the visits.
+	for index := range ids {
+		clock := clockTime(scheduling.OpensMinute + (index+2)*scheduling.SlotMinutes)
+		saved := call("POST", "/api/appointments", fmt.Sprintf(`{"patientId":%d,"service":"general","localTime":%q,"policyVersion":%d}`, index+1, day+"T"+clock, scheduling.Version), reception, "", 201)
+		var result struct{ ID int }
+		if err := json.Unmarshal([]byte(saved), &result); err != nil {
+			t.Fatal(err)
+		}
+		ids[index] = result.ID
+	}
+	call("POST", path(ids[0]), intent("scheduled", "routine", p.Version-1), reception, "q-stale", 409)
+	call("POST", path(ids[0]), intent("scheduled", "routine", p.Version), reception, "q-d", 201)
+	b := call("POST", path(ids[1]), intent("walk_in", "expedited", p.Version), reception, "q-e", 201)
+	var expedited queueAction
+	if err := json.Unmarshal([]byte(b), &expedited); err != nil {
+		t.Fatal(err)
+	}
+	if rows := display(); len(rows) != 2 || rows[0]["ticket"] != expedited.Ticket {
+		t.Fatalf("approved priority ignored: %v", rows)
+	}
+	call("POST", path(ids[0]), intent("scheduled", "expedited", p.Version), reception, "q-e", 409)
+	call("POST", path(ids[1]), intent("walk_in", "routine", p.Version), reception, "q-f", 201)
+	if rows := display(); len(rows) != 2 || rows[1]["ticket"] != expedited.Ticket {
+		t.Fatalf("FIFO admission time changed on reprioritization: %v", rows)
+	}
+	// Strict request parsing rejects attempts to add a payment-based priority.
+	call("POST", path(ids[0]), `{"payment":999}`, reception, "q-payment", 400)
+	var count int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM outpatient_queue_actions WHERE appointment_id=$1`, ids[1]).Scan(&count); err != nil || count != 2 {
+		t.Fatalf("history changed: %d %v", count, err)
+	}
+	for _, id := range ids {
+		call("PATCH", fmt.Sprintf("/api/appointments/%d", id), `{"status":"handed_off"}`, reception, "", 200)
+	}
+}
