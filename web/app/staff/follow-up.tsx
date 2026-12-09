@@ -1,0 +1,82 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+
+type Appointment = { id: number; instance: string; alias: string; service: string; startsAt: string; status: string };
+type Delay = { appointment: Appointment; estimate: { minutes: number; uncertain: boolean } };
+type Notice = { appointment: Appointment; outcome: string };
+
+type Intent = { id: number; instance: string; actor: string; key: string; kind: "delays" | "notice-attempts"; body: { minutes: number; uncertain: boolean } | { outcome: string } };
+const pendingKey = "vaidyantra.staff.followup.pending.v1";
+export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role: string; csrf: string; onExpired: () => void }) {
+  const [date, setDate] = useState("");
+  const [provider, setProvider] = useState("");
+  const [delays, setDelays] = useState<Delay[]>([]);
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const [affected, setAffected] = useState<Appointment[]>([]);
+  const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Intent | null>(null);
+  const [recoveryReady, setRecoveryReady] = useState(false);
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(pendingKey);
+      if (raw) {
+        const item = JSON.parse(raw) as Intent;
+        if (!Number.isInteger(item.id) || !item.instance || !item.actor || !item.key || !["delays", "notice-attempts"].includes(item.kind) || !item.body) throw new Error();
+        setPending(item);
+      }
+      setRecoveryReady(true);
+    } catch { setError("Saved follow-up recovery is unreadable. Keep this tab and contact support."); }
+  }, []);
+  async function send(item: Intent) {
+    if (item.actor !== actor) { setError("Sign in as the staff member who started this action."); return; }
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`/api/appointments/${item.id}/${item.kind}`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": item.instance, "Idempotency-Key": item.key }, body: JSON.stringify(item.body) });
+      if (response.status === 401) { onExpired(); return; }
+      if (!response.ok) { const issue = await response.json().catch(() => null); throw new Error(issue?.error ?? "Could not confirm this action. Retry the original request."); }
+      sessionStorage.removeItem(pendingKey); setPending(null); setLoaded(false);
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "The result is unknown. Retry the original request."); }
+    finally { setBusy(false); }
+  }
+  function start(appointment: Appointment, kind: Intent["kind"], body: Intent["body"]) {
+    if (busy || pending || !recoveryReady || role !== "receptionist") return;
+    const item: Intent = { id: appointment.id, instance: appointment.instance, actor, key: crypto.randomUUID(), kind, body };
+    try { sessionStorage.setItem(pendingKey, JSON.stringify(item)); setPending(item); void send(item); }
+    catch { setError("Could not save recovery information. No action was sent."); }
+  }
+  async function load(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError(""); setLoaded(false);
+    setDelays([]); setNotices([]); setAffected([]);
+    try {
+      const query = encodeURIComponent(date);
+      const paths = [`/api/appointments/delays?date=${query}`, `/api/appointments/notice-retries?date=${query}`];
+      if (provider.trim()) paths.push(`/api/appointments/affected?date=${query}&provider=${encodeURIComponent(provider.trim())}`);
+      const responses = await Promise.all(paths.map((path) => fetch(path, { cache: "no-store" })));
+      if (responses.some((response) => response.status === 401)) { onExpired(); return; }
+      if (responses.some((response) => !response.ok)) throw new Error("Follow-up could not load. Check your session and selections, then retry.");
+      const [delayRows, noticeRows, affectedRows] = await Promise.all(responses.map((response) => response.json()));
+      setDelays(delayRows); setNotices(noticeRows); setAffected(affectedRows ?? []); setLoaded(true);
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "Follow-up could not load."); }
+    finally { setBusy(false); }
+  }
+  return <section aria-labelledby="follow-up-heading">
+    <h2 id="follow-up-heading">Reception follow-up</h2>
+    <form onSubmit={(event) => void load(event)}>
+      <label>Facility date <input type="date" value={date} onChange={(event) => { setDate(event.target.value); setLoaded(false); }} required /></label>
+      <label>Provider ID for affected visits <input value={provider} onChange={(event) => { setProvider(event.target.value); setLoaded(false); }} maxLength={128} /></label>
+      <button disabled={busy || !recoveryReady}>Load follow-up</button>
+    </form>
+    {error && <p role="alert">{error}</p>}
+    {pending && <div role="region" aria-label="Unconfirmed follow-up"><p>Retry the original action to confirm its result. Keep this tab open.</p><button disabled={busy} onClick={() => void send(pending)}>Retry follow-up</button></div>}
+    {loaded && <>
+      <h3>Unresolved delays</h3>
+      {delays.length ? <ul>{delays.map(({ appointment, estimate }) => <li key={appointment.id}>{appointment.alias} · {appointment.service} · {estimate.uncertain ? "Duration unknown" : `Approximately ${estimate.minutes} minutes`} · {appointment.status}{role === "receptionist" && <button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => start(appointment, "delays", { minutes: 0, uncertain: false })}>Clear delay</button>}</li>)}</ul> : <p>No unresolved delays.</p>}
+      <h3>Contact follow-up</h3>
+      {notices.length ? <ul>{notices.map(({ appointment, outcome }) => <li key={appointment.id}>{appointment.alias} · {appointment.service} · {outcome.replaceAll("_", " ")} · {appointment.status}{role === "receptionist" && <button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => { if (window.confirm(`Confirm contact was completed for ${appointment.alias}?`)) start(appointment, "notice-attempts", { outcome: "contacted" }); }}>Record contact</button>}</li>)}</ul> : <p>No contact retries.</p>}
+      {provider.trim() && <><h3>Affected visits</h3>{affected.length ? <ul>{affected.map((item) => <li key={item.id}>{item.alias} · {item.service} · {item.status}</li>)}</ul> : <p>No affected visits.</p>}</>}
+    </>}
+  </section>;
+}
