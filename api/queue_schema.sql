@@ -39,3 +39,5 @@ CREATE OR REPLACE TRIGGER immutable_outpatient_policy BEFORE UPDATE OR DELETE ON
     FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
 CREATE OR REPLACE TRIGGER immutable_outpatient_actions BEFORE UPDATE OR DELETE ON outpatient_queue_actions
     FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
+
+ALTER TABLE outpatient_queue_actions ADD COLUMN IF NOT EXISTS expected_id bigint;
