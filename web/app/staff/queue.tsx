@@ -1,0 +1,68 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+type QueueItem = { appointment: { id: number; instance: string; alias: string; service: string; status: string }; action: { id: number; ticket: string; entryKind: string; priority: string; reason: string } };
+type Policy = { version: number; allowExpedited: boolean; reason?: string };
+
+type Visit = { id: number; instance: string; alias: string; service: string; status: string };
+type Intent = { id: number; instance: string; actor: string; key: string; body: { policyVersion: number; entryKind: string; priority: string; reason: string; expectedId: number } };
+const recoveryKey = "vaidyantra.staff.queue.pending.v1";
+export function QueueWorkspace({ actor, role, csrf, onExpired }: { actor: string; role: string; csrf: string; onExpired: () => void }) {
+  const [visits, setVisits] = useState<Visit[]>([]);
+  const [reason, setReason] = useState("");
+  const [kind, setKind] = useState("scheduled");
+  const [priority, setPriority] = useState("routine");
+  const [pending, setPending] = useState<Intent | null>(null);
+  const [ready, setReady] = useState(false);
+  const [recoveryError, setRecoveryError] = useState("");
+  const [rejected, setRejected] = useState(false);
+  useEffect(() => { try { const raw = sessionStorage.getItem(recoveryKey); if (raw) { const item = JSON.parse(raw) as Intent; if (!item.id || !item.instance || !item.actor || !item.key || !item.body) throw new Error(); setPending(item); } setReady(true); } catch { setRecoveryError("Saved queue recovery is unreadable. Keep this tab and contact support."); } }, []);
+  const [items, setItems] = useState<QueueItem[]>([]);
+  const [policy, setPolicy] = useState<Policy | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function refresh() {
+    setBusy(true); setError(""); setItems([]); setVisits([]); setPolicy(null);
+    try {
+      const responses = await Promise.all([fetch("/api/queue-policy", { cache: "no-store" }), fetch("/api/outpatient-queue", { cache: "no-store" })]);
+      if (responses.some((response) => response.status === 401)) { onExpired(); return; }
+      if (responses.some((response) => !response.ok)) throw new Error("Queue information is unavailable for this session.");
+      const [current, queue] = await Promise.all(responses.map((response) => response.json()));
+      const schedule = await fetch("/api/scheduling-policy", { cache: "no-store" });
+      if (schedule.status === 401) { onExpired(); return; }
+      if (!schedule.ok) throw new Error("Facility date is unavailable.");
+      const { today } = await schedule.json();
+      const list = await fetch(`/api/appointments?date=${encodeURIComponent(today)}`, { cache: "no-store" });
+      if (list.status === 401) { onExpired(); return; }
+      if (!list.ok) throw new Error("Today's appointments are unavailable.");
+      setPolicy(current); if (!current.allowExpedited) setPriority("routine"); setItems(queue); setVisits(await list.json());
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "Queue information is unavailable."); }
+    finally { setBusy(false); }
+  }
+  async function send(item: Intent) {
+    if (item.actor !== actor) { setError("Sign in as the staff member who started this action."); return; }
+    setBusy(true); setError(""); setRejected(false);
+    try {
+      const response = await fetch(`/api/appointments/${item.id}/queue`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": item.instance, "Idempotency-Key": item.key }, body: JSON.stringify(item.body) });
+      if (response.status === 401) { onExpired(); return; }
+      if (!response.ok) { if (response.status >= 400 && response.status < 500) setRejected(true); const issue = await response.json().catch(() => null); throw new Error(issue?.error ?? "Queue action could not be confirmed. Retry the original request."); }
+      sessionStorage.removeItem(recoveryKey); setPending(null); setReason(""); await refresh();
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "The result is unknown. Retry the original request."); }
+    finally { setBusy(false); }
+  }
+  function start(visit: Visit, entryKind: string, nextPriority: string, expectedId: number) {
+    if (!policy?.version || !ready || pending || busy || role !== "receptionist" || !reason.trim()) return;
+    const item: Intent = { id: visit.id, instance: visit.instance, actor, key: crypto.randomUUID(), body: { policyVersion: policy.version, entryKind, priority: nextPriority, reason: reason.trim(), expectedId } };
+    try { sessionStorage.setItem(recoveryKey, JSON.stringify(item)); setPending(item); void send(item); } catch { setError("Could not save recovery information. No action was sent."); }
+  }
+  return <section aria-labelledby="outpatient-heading"><h2 id="outpatient-heading">Outpatient queue</h2>
+    <button disabled={busy} onClick={() => void refresh()}>Load outpatient queue</button>
+    {error && <p role="alert">{error}</p>}
+    {recoveryError && <p role="alert">{recoveryError}</p>}
+    {pending && <div role="region" aria-label="Unconfirmed queue action"><p>Retry the original action to confirm its result. Keep this tab open.</p><button disabled={busy} onClick={() => void send(pending)}>Retry queue action</button>{rejected && <><p>Refresh the queue and check the current entry before clearing this request; an earlier attempt may have succeeded.</p><button disabled={busy} onClick={() => { if (!window.confirm("Have you checked the queue and want to clear this request?")) return; try { sessionStorage.removeItem(recoveryKey); setPending(null); setRejected(false); } catch { setError("Could not clear saved recovery information."); } }}>Clear checked queue request</button></>}</div>}
+    {policy && <><p>{policy.version ? `Policy ${policy.version} · ${policy.allowExpedited ? "Expedited and routine" : "Routine only"}` : "No outpatient queue policy has been published."}</p>
+      {role === "receptionist" && policy.version > 0 && <><label>Queue action reason <input value={reason} maxLength={200} onChange={(event) => setReason(event.target.value)} /></label><label>Visit kind <select value={kind} onChange={(event) => setKind(event.target.value)}><option value="scheduled">Scheduled</option><option value="walk_in">Walk-in</option></select></label><label>Queue priority <select value={priority} onChange={(event) => setPriority(event.target.value)}><option value="routine">Routine</option>{policy.allowExpedited && <option value="expedited">Expedited</option>}</select></label><h3>Today's appointments</h3><ul>{visits.filter((visit) => ["scheduled", "checked_in", "late"].includes(visit.status) && !items.some((item) => item.appointment.id === visit.id)).map((visit) => <li key={visit.id}>{visit.alias} · {visit.service} · {visit.status}<button disabled={busy || !ready || Boolean(pending) || !reason.trim()} onClick={() => start(visit, kind, priority, 0)}>Admit to queue</button></li>)}</ul></>}
+      {items.length ? <ol>{items.map((item) => <li key={item.appointment.id}><strong>{item.appointment.alias}</strong> · {item.appointment.service} · {item.action.entryKind.replaceAll("_", " ")} · {item.action.priority} · ticket {item.action.ticket}{role === "receptionist" && <><button disabled={busy || !ready || Boolean(pending) || !reason.trim()} onClick={() => start(item.appointment, item.action.entryKind, "routine", item.action.id)}>Set routine</button>{policy.allowExpedited && <button disabled={busy || !ready || Boolean(pending) || !reason.trim()} onClick={() => start(item.appointment, item.action.entryKind, "expedited", item.action.id)}>Set expedited</button>}</>}</li>)}</ol> : <p>No active admitted visits.</p>}</>}
+  </section>;
+}

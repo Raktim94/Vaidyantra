@@ -142,7 +142,14 @@ func checkOutpatientQueue(t *testing.T, ctx context.Context, db *pgxpool.Pool, s
 		t.Fatalf("approved priority ignored: %v", rows)
 	}
 	call("POST", path(ids[0]), intent("scheduled", "expedited", p.Version), reception, "q-e", 409)
-	call("POST", path(ids[1]), intent("walk_in", "routine", p.Version), reception, "q-f", 201)
+	guarded := fmt.Sprintf(`{"policyVersion":%d,"entryKind":"walk_in","priority":"routine","reason":"Synthetic reception decision","expectedId":%d}`, p.Version, expedited.ID)
+	savedGuarded := call("POST", path(ids[1]), guarded, reception, "q-f", 201)
+	call("POST", path(ids[1]), guarded, reception, "q-stale-entry", 409)
+	if replay := call("POST", path(ids[1]), guarded, reception, "q-f", 200); replay != savedGuarded {
+		t.Fatal("queue receipt changed on retry")
+	}
+	changed := fmt.Sprintf(`{"policyVersion":%d,"entryKind":"walk_in","priority":"routine","reason":"Synthetic reception decision","expectedId":0}`, p.Version)
+	call("POST", path(ids[1]), changed, reception, "q-f", 409)
 	if rows := display(); len(rows) != 2 || rows[1]["ticket"] != expedited.Ticket {
 		t.Fatalf("FIFO admission time changed on reprioritization: %v", rows)
 	}

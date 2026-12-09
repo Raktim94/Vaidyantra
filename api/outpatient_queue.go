@@ -110,6 +110,7 @@ type queueIntent struct {
 	EntryKind     string `json:"entryKind"`
 	Priority      string `json:"priority"`
 	Reason        string `json:"reason"`
+	ExpectedID    *int64 `json:"expectedId,omitempty"`
 }
 type queueAction struct {
 	ID int64 `json:"id"`
@@ -132,7 +133,7 @@ func (a app) admitOutpatient(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.Reason = strings.TrimSpace(input.Reason)
-	if input.PolicyVersion < 1 || (input.EntryKind != "scheduled" && input.EntryKind != "walk_in") ||
+	if (input.ExpectedID != nil && *input.ExpectedID < 0) || input.PolicyVersion < 1 || (input.EntryKind != "scheduled" && input.EntryKind != "walk_in") ||
 		(input.Priority != "routine" && input.Priority != "expedited") || len(input.Reason) < 1 || len(input.Reason) > 200 {
 		problem(w, 400, "Choose a published policy, visit kind, priority and reason of 1–200 bytes.")
 		return
@@ -162,21 +163,35 @@ func (a app) admitOutpatient(w http.ResponseWriter, r *http.Request) {
 	staff := requestStaffPrincipal(r)
 	var receipt queueAction
 	var savedID int64
-	err = tx.QueryRow(ctx, `SELECT x.id,x.policy_version,x.entry_kind,x.priority,x.reason,q.ticket::text,x.recorded_at,x.appointment_id
+	var savedExpected *int64
+	err = tx.QueryRow(ctx, `SELECT x.id,x.policy_version,x.entry_kind,x.priority,x.reason,q.ticket::text,x.recorded_at,x.appointment_id,x.expected_id
  FROM outpatient_queue_actions x JOIN outpatient_queue_entries q ON q.appointment_id=x.appointment_id
  WHERE x.instance_id=$1::text::uuid AND x.staff_id=$2::text::uuid AND x.request_key=$3`, instance, staff.StaffID, key).
-		Scan(&receipt.ID, &receipt.PolicyVersion, &receipt.EntryKind, &receipt.Priority, &receipt.Reason, &receipt.Ticket, &receipt.RecordedAt, &savedID)
+		Scan(&receipt.ID, &receipt.PolicyVersion, &receipt.EntryKind, &receipt.Priority, &receipt.Reason, &receipt.Ticket, &receipt.RecordedAt, &savedID, &savedExpected)
 	if err == nil {
-		if savedID != id || receipt.queueIntent != input {
+		if savedID != id || receipt.PolicyVersion != input.PolicyVersion || receipt.EntryKind != input.EntryKind || receipt.Priority != input.Priority || receipt.Reason != input.Reason || !sameExpected(savedExpected, input.ExpectedID) {
 			problem(w, 409, "This queue key was already used for different details.")
 			return
 		}
+		receipt.ExpectedID = savedExpected
 		respond(w, 200, receipt)
 		return
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		databaseError(w, err)
 		return
+	}
+	if input.ExpectedID != nil {
+		var latest int64
+		err = tx.QueryRow(ctx, `SELECT COALESCE(max(id),0) FROM outpatient_queue_actions WHERE appointment_id=$1 AND instance_id=$2::text::uuid`, id, instance).Scan(&latest)
+		if err != nil {
+			databaseError(w, err)
+			return
+		}
+		if latest != *input.ExpectedID {
+			problem(w, 409, "The queue entry changed. Refresh the queue.")
+			return
+		}
 	}
 	var p queuePolicy
 	err = tx.QueryRow(ctx, `SELECT version,allow_expedited FROM outpatient_queue_policies ORDER BY version DESC LIMIT 1`).Scan(&p.Version, &p.AllowExpedited)
@@ -228,10 +243,10 @@ func (a app) admitOutpatient(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO outpatient_queue_actions(appointment_id,policy_version,entry_kind,priority,reason,staff_id,instance_id,request_key)
- VALUES($1,$2,$3,$4,$5,$6::text::uuid,$7::text::uuid,$8)
+	err = tx.QueryRow(ctx, `INSERT INTO outpatient_queue_actions(appointment_id,policy_version,entry_kind,priority,reason,staff_id,instance_id,request_key,expected_id)
+ VALUES($1,$2,$3,$4,$5,$6::text::uuid,$7::text::uuid,$8,$9)
  ON CONFLICT(instance_id,staff_id,request_key) DO NOTHING RETURNING id,recorded_at`,
-		id, input.PolicyVersion, input.EntryKind, input.Priority, input.Reason, staff.StaffID, instance, key).Scan(&receipt.ID, &receipt.RecordedAt)
+		id, input.PolicyVersion, input.EntryKind, input.Priority, input.Reason, staff.StaffID, instance, key, input.ExpectedID).Scan(&receipt.ID, &receipt.RecordedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 409, "This queue key was already used. Retry the original request.")
 		return
