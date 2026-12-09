@@ -119,3 +119,9 @@ This endpoint does not notify patients. Reception must still arrange contact sep
 ## Affected appointments for staff
 
 In staff mode, reception roles with read access can request `GET /api/appointments/affected?date=2031-02-01&provider=general` to find scheduled and checked-in visits for a provider on a facility-local date. The provider is the identifier assigned in each visit's booked schedule version. Results use queue row fields and can be used to select appointments for staff rescheduling.
+
+### Recording contact attempts
+
+Staff can record an attempt with `POST /api/appointments/{id}/notice-attempts`, supplying the queue row's `Demo-Instance`, the staff session CSRF token and a fresh `Idempotency-Key`. Send `{"outcome":"contacted"}` for completed contact, `{"outcome":"retry"}` after a failed attempt or `{"outcome":"assisted_contact"}` when another route is needed. Exact keyed retries return the first receipt. These endpoints record reception's attempts and send no messages.
+
+`GET /api/appointments/notice-retries?date=2031-02-01` lists appointments with an unresolved latest attempt, including cancelled appointments. A later successful contact removes the item from the list while retaining the prior attempts in PostgreSQL.

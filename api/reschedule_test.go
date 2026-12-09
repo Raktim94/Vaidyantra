@@ -124,4 +124,6 @@ func checkReschedule(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff 
 		t.Fatalf("worklist missing active bookings or includes cancelled bookings: %v", rows)
 	}
 
+	checkNoticeAttempts(t, ctx, staff, reception, admin, instance, id)
+
 }
