@@ -743,3 +743,31 @@ test("staff can prepare a delay message without sending it", { timeout: 30_000 }
     assert.deepEqual(submitted, { templateId: 7, delayId: 22 });
   } finally { await browser.close(); }
 });
+
+test("staff rescheduling retries the original destination after a lost response", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(8_000);
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/message-templates", route => route.fulfill({ json: [] }));
+    await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [] }));
+    await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
+    await page.route("**/api/appointments/affected?*", route => route.fulfill({ json: [{ id: 49, instance: "instance", alias: "Demo Patient 0049", service: "general", status: "scheduled", latestDelayId: 0, latestNoticeId: 0 }] }));
+    await page.route("**/api/availability?*", route => route.fulfill({ json: [{ localTime: "10:00", policyVersion: 2, available: true }] }));
+    const calls = [];
+    await page.route("**/api/appointments/49/reschedule", async route => { calls.push({ headers: route.request().headers(), body: route.request().postData() }); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { id: 50 } }); });
+    await page.goto(baseURL + "/staff/");
+    await page.getByLabel("Facility date").fill("2031-02-01"); await page.getByLabel("Provider ID for affected visits").fill("general");
+    await page.getByRole("button", { name: "Load follow-up" }).click();
+    await page.getByText("Find a replacement time for Demo Patient 0049").click();
+    await page.getByLabel("Replacement date").fill("2031-02-02"); await page.getByRole("button", { name: "Find times" }).click();
+    await page.getByLabel("Replacement time").selectOption("10:00");
+    page.once("dialog", dialog => dialog.accept()); await page.getByRole("button", { name: "Move appointment" }).click();
+    await page.getByRole("button", { name: "Retry follow-up" }).click();
+    await page.getByRole("region", { name: "Unconfirmed follow-up" }).waitFor({ state: "hidden" });
+    assert.equal(calls.length, 2); assert.equal(calls[0].body, calls[1].body);
+    assert.equal(calls[0].headers["demo-instance"], "instance"); assert.equal(calls[0].headers["x-csrf-token"], "csrf");
+    assert.deepEqual(JSON.parse(calls[0].body), { localTime: "2031-02-02T10:00", policyVersion: 2 });
+  } finally { await browser.close(); }
+});
