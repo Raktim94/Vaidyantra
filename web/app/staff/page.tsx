@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { FollowUp } from "./follow-up";
 import { QueueWorkspace } from "./queue";
+import { PolicyAdmin } from "./policy-admin";
 
-type Session = { staffId: string; role: string; csrfToken: string };
+type Session = { staffId: string; role: string; csrfToken: string; instance: string };
 type Review = { id: number; instance: string; alias: string; reason: string; ownerId: string; receiverId: string | null; status: string };
 type Intent = { id: number; instance: string; actor: string; key: string; action: "accepted" | "declined" | "resolved" | "offered" | "unavailable"; detail: string; receiverId?: string };
 const storageKey = "vaidyantra.staff.review.pending.v1";
@@ -26,9 +27,12 @@ export default function StaffWorkspace() {
       const response = await fetch("/api/staff/session", { cache: "no-store" });
       if (!response.ok) throw new Error("A current staff session is required.");
       const current: Session = await response.json();
-      const list = await fetch("/api/cancellation-reviews", { cache: "no-store" });
-      if (!list.ok) throw new Error("The cancellation worklist is unavailable for this session.");
-      const items: Review[] = await list.json();
+      let items: Review[] = [];
+      if (current.role === "receptionist" || current.role === "reception_viewer") {
+        const list = await fetch("/api/cancellation-reviews", { cache: "no-store" });
+        if (!list.ok) throw new Error("The cancellation worklist is unavailable for this session.");
+        items = await list.json();
+      }
       setSession(current); setReviews(items);
     } catch (failure) {
       setSession(null); setReviews([]);
@@ -82,9 +86,10 @@ export default function StaffWorkspace() {
     {error && <p role="alert">{error}</p>}
     {storageError && <p role="alert">{storageError}</p>}
     {pending && <section aria-label="Unconfirmed review action"><h2>Confirm review action</h2><p>Retry the original action to confirm its result. Keep this tab open until it is resolved.</p><button disabled={loading || !session} onClick={() => void send(pending)}>Retry original action</button>{rejected && <><p>Check the <a href={`/api/cancellation-reviews/${pending.id}/events`} target="_blank" rel="noreferrer">review history</a> before clearing this request: an earlier attempt may have succeeded.</p><button disabled={loading} onClick={() => { if (!window.confirm("Have you checked the review history and want to clear this saved request?")) return; try { sessionStorage.removeItem(storageKey); setPending(null); setRejected(false); } catch { setError("Could not clear saved recovery information."); } }}>Clear checked request</button></>}</section>}
-    {session && <QueueWorkspace actor={session.staffId} role={session.role} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} />}
-    {session && <FollowUp actor={session.staffId} role={session.role} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} />}
-    {session && <section aria-labelledby="review-heading">
+    {session?.role === "scheduling_admin" && <PolicyAdmin actor={session.staffId} csrf={session.csrfToken} instance={session.instance} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} />}
+    {session && session.role !== "scheduling_admin" && <QueueWorkspace actor={session.staffId} role={session.role} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} />}
+    {session && session.role !== "scheduling_admin" && <FollowUp actor={session.staffId} role={session.role} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} />}
+    {session && session.role !== "scheduling_admin" && <section aria-labelledby="review-heading">
       <p>Signed in as {session.role.replaceAll("_", " ")}.</p>
       <h2 id="review-heading">Cancellation reviews</h2>
       <label>Receiver staff ID <input value={receiverId} onChange={(event) => setReceiverId(event.target.value)} /></label>
