@@ -627,3 +627,27 @@ test("staff can offer a review and recover from a rejected receiver", { timeout:
     await page.getByRole("region", { name: "Unconfirmed review action" }).waitFor({ state: "hidden" });
   } finally { await browser.close(); }
 });
+
+test("staff follow-up clears a delay with instance-bound retry", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(8_000);
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    const visit = { id: 44, instance: "instance", alias: "Demo Patient 0044", service: "general", status: "scheduled" };
+    await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [{ appointment: visit, estimate: { minutes: 15, uncertain: false } }] }));
+    await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
+    const calls = [];
+    await page.route("**/api/appointments/44/delays", async route => { calls.push(route.request().headers()); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { id: 1 } }); });
+    await page.goto(baseURL + "/staff/");
+    await page.getByLabel("Facility date").fill("2031-02-01");
+    await page.getByRole("button", { name: "Load follow-up" }).click();
+    await page.getByRole("button", { name: "Clear delay" }).click();
+    await page.getByRole("button", { name: "Retry follow-up" }).click();
+    await page.getByRole("region", { name: "Unconfirmed follow-up" }).waitFor({ state: "hidden" });
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0]["idempotency-key"], calls[1]["idempotency-key"]);
+    assert.equal(calls[0]["demo-instance"], "instance");
+    assert.equal(calls[0]["x-csrf-token"], "csrf");
+  } finally { await browser.close(); }
+});
