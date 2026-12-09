@@ -19,6 +19,7 @@ test("reception can register, book, check in, and hand off a patient", { timeout
     await page.getByLabel("Patient", { exact: true }).selectOption({ label: "Demo Patient 0042" });
     await page.getByLabel("Booking and queue date").fill("2030-01-12");
     await page.getByLabel("Time", { exact: true }).selectOption("08:00");
+    await page.getByText(/30 minutes · 1 place available at 08:00/).waitFor();
     await page.getByRole("button", { name: "Book appointment" }).click();
     const row = page.getByRole("row").filter({ hasText: "Demo Patient 0042" });
     await row.getByRole("cell", { name: "Scheduled", exact: true }).waitFor();

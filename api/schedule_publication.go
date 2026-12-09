@@ -11,15 +11,16 @@ import (
 )
 
 type scheduleVersion struct {
-	Version       int        `json:"version"`
-	EffectiveFrom *string    `json:"effectiveFrom"`
-	OpensMinute   int        `json:"opensMinute"`
-	ClosesMinute  int        `json:"closesMinute"`
-	SlotMinutes   int        `json:"slotMinutes"`
-	PublishedAt   *time.Time `json:"publishedAt,omitempty"`
-	PublishedBy   *string    `json:"publishedBy,omitempty"`
-	RequestID     *string    `json:"requestId,omitempty"`
-	Reason        *string    `json:"reason,omitempty"`
+	Capacity      serviceCapacity `json:"capacity"`
+	Version       int             `json:"version"`
+	EffectiveFrom *string         `json:"effectiveFrom"`
+	OpensMinute   int             `json:"opensMinute"`
+	ClosesMinute  int             `json:"closesMinute"`
+	SlotMinutes   int             `json:"slotMinutes"`
+	PublishedAt   *time.Time      `json:"publishedAt,omitempty"`
+	PublishedBy   *string         `json:"publishedBy,omitempty"`
+	RequestID     *string         `json:"requestId,omitempty"`
+	Reason        *string         `json:"reason,omitempty"`
 }
 
 func (a app) schedulingVersions(w http.ResponseWriter, r *http.Request) {
@@ -33,7 +34,7 @@ func (a app) schedulingVersions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	rows, err := a.db.Query(r.Context(), `
-		SELECT p.version, NULLIF(p.effective_from, '-infinity')::text,
+		SELECT p.capacity, p.version, NULLIF(p.effective_from, '-infinity')::text,
 			p.opens_minute, p.closes_minute, p.slot_minutes,
 			q.published_at, q.staff_id::text, q.request_id::text, q.reason
 		FROM facility_scheduling_policies p
@@ -53,6 +54,7 @@ func (a app) schedulingVersions(w http.ResponseWriter, r *http.Request) {
 }
 
 type publicationDraft struct {
+	Capacity      *serviceCapacity
 	EffectiveFrom string
 	OpensMinute   int
 	ClosesMinute  int
@@ -108,22 +110,38 @@ func (a app) publishSchedulingPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	principal := requestStaffPrincipal(r)
 
+	// Omitted capacity inherits the preceding assignment.
+	var inherited serviceCapacity
+	err = tx.QueryRow(ctx, "SELECT capacity FROM facility_scheduling_policies WHERE effective_from < $1::text::date ORDER BY effective_from DESC LIMIT 1", draft.EffectiveFrom).Scan(&inherited)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	if draft.Capacity == nil {
+		draft.Capacity = &inherited
+	}
+	if !draft.Capacity.valid((draft.ClosesMinute - draft.OpensMinute) / draft.SlotMinutes) {
+		problem(w, 400, "Provide valid service durations, assignments and consistent shared limits.")
+		return
+	}
 	reply := struct {
 		Version   int    `json:"version"`
 		RequestID string `json:"requestId"`
 	}{}
 	saved := publicationDraft{EffectiveFrom: draft.EffectiveFrom}
 	var savedActor, savedInstance string
+	var savedCapacity serviceCapacity
 	err = tx.QueryRow(ctx, `
 		SELECT p.version, q.request_id::text, p.opens_minute, p.closes_minute,
-			p.slot_minutes, q.reason, q.staff_id::text, q.instance_id::text
+			p.slot_minutes, q.reason, q.staff_id::text, q.instance_id::text, p.capacity
 		FROM facility_scheduling_policies p
 		JOIN scheduling_publications q ON q.version = p.version
 		WHERE p.facility_id = $1::text::uuid AND p.effective_from = $2::text::date`,
 		facilityID, draft.EffectiveFrom).Scan(&reply.Version, &reply.RequestID, &saved.OpensMinute, &saved.ClosesMinute,
-		&saved.SlotMinutes, &saved.Reason, &savedActor, &savedInstance)
+		&saved.SlotMinutes, &saved.Reason, &savedActor, &savedInstance, &savedCapacity)
 	if err == nil {
-		if saved != draft || savedActor != principal.StaffID || savedInstance != principal.instanceID {
+		saved.Capacity = draft.Capacity
+		if saved != draft || savedCapacity != *draft.Capacity || savedActor != principal.StaffID || savedInstance != principal.instanceID {
 			problem(w, 409, "A scheduling policy already applies from that date.")
 			return
 		}
@@ -145,7 +163,9 @@ func (a app) publishSchedulingPolicy(w http.ResponseWriter, r *http.Request) {
 		SELECT EXISTS (SELECT 1 FROM facility_scheduling_policies
 			WHERE facility_id = $1::text::uuid AND effective_from >= $2::text::date),
 			EXISTS (SELECT 1 FROM appointments
-				WHERE starts_at >= $3 AND status <> 'cancelled')`,
+				WHERE starts_at >= $3 AND status <> 'cancelled')
+            OR EXISTS (SELECT 1 FROM booking_holds WHERE starts_at >= $3
+                AND appointment_id IS NULL AND expires_at > clock_timestamp())`,
 		facilityID, draft.EffectiveFrom, start).Scan(&laterPolicy, &reserved)
 	if err != nil {
 		databaseError(w, err)
@@ -158,15 +178,15 @@ func (a app) publishSchedulingPolicy(w http.ResponseWriter, r *http.Request) {
 	err = tx.QueryRow(ctx, `
 		WITH next_version AS (
 			INSERT INTO facility_scheduling_policies
-				(version, facility_id, effective_from, opens_minute, closes_minute, slot_minutes)
-			SELECT MAX(version) + 1, $1::text::uuid, $2::text::date, $3, $4, $5
+				(version, facility_id, effective_from, opens_minute, closes_minute, slot_minutes, capacity)
+			SELECT MAX(version) + 1, $1::text::uuid, $2::text::date, $3, $4, $5, $9::jsonb
 			FROM facility_scheduling_policies
 			RETURNING version
 		)
 		INSERT INTO scheduling_publications (version, staff_id, instance_id, reason)
 		SELECT version, $6::text::uuid, $7::text::uuid, $8 FROM next_version
 		RETURNING version, request_id::text`, facilityID, draft.EffectiveFrom, draft.OpensMinute,
-		draft.ClosesMinute, draft.SlotMinutes, principal.StaffID, principal.instanceID, draft.Reason).
+		draft.ClosesMinute, draft.SlotMinutes, principal.StaffID, principal.instanceID, draft.Reason, draft.Capacity).
 		Scan(&reply.Version, &reply.RequestID)
 	if err != nil {
 		databaseError(w, err)

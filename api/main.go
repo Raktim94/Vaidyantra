@@ -67,6 +67,8 @@ func (a app) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/scheduling-policy", a.requireStaff(scheduleRead, a.scheduling))
 	mux.HandleFunc("GET /api/availability", a.requireStaff(receptionRead, a.availability))
 	mux.HandleFunc("GET /api/appointments/{id}/events", a.requireStaff(receptionRead, a.history))
+	mux.HandleFunc("POST /api/holds", a.requireStaff(receptionWrite, a.hold))
+	mux.HandleFunc("POST /api/holds/confirm", a.requireStaff(receptionWrite, a.confirmHold))
 	mux.HandleFunc("POST /api/appointments", a.requireStaff(receptionWrite, a.book))
 	mux.HandleFunc("PATCH /api/appointments/{id}", a.requireStaff(receptionWrite, a.transition))
 	if a.staffAccess {

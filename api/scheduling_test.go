@@ -142,6 +142,7 @@ func TestSchedulingPolicyVersions(t *testing.T) {
 	if err != nil || !correct {
 		t.Fatalf("booking provenance not preserved: %v, %v", correct, err)
 	}
+	t.Run("hold lifecycle", func(t *testing.T) { checkHolds(t, ctx, db, zone) })
 	t.Run("authorized publication", func(t *testing.T) {
 		checkSchedulingPublication(t, ctx, db, zone)
 	})

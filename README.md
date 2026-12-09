@@ -36,8 +36,8 @@ Actual Chromium captures from isolated LOQ checks on 8 December 2026, using synt
 ## What works today
 
 1. **Find or register a demo patient.** Search the register by four digit code or create a synthetic patient using a new code.
-2. **Book an appointment.** Choose general outpatient or follow-up service and a 30-minute slot. The demo uses one facility in Asia/Kolkata. PostgreSQL prevents a service or patient from being double-booked at the same time.
-3. **See availability before booking.** Available times respect both the service capacity and the selected patient’s bookings across services. The database confirms the final result. Keyed retries recover the same appointment after a lost response, including after later cancellation. Unresolved requests survive page closure in the same browser and origin, with an explicit retry when reception returns.
+2. **Book an appointment.** Choose general outpatient or follow-up service and a slot (30 minutes by default). The demo uses one facility in Asia/Kolkata. The default schedule allows one place per service. PostgreSQL checks patient overlap and [configured service, provider, location and resource limits](docs/RECEPTION_API.md#assigning-capacity-to-a-schedule) throughout each visit.
+3. **See availability before booking.** Available times respect both the service capacity and the selected patient’s bookings across services. The database confirms the final result. API clients can also [hold a slot for two minutes](docs/RECEPTION_API.md#optional-two-minute-holds) before confirming. The browser books immediately. Keyed retries recover the same appointment after a lost response, including after later cancellation. Unresolved requests survive page closure in the same browser and origin, with an explicit retry when reception returns.
 4. **Review appointment history.** Expand a queue item to see its persisted status events and their recorded times in IST.
 5. **Manage arrivals.** Open the queue for a date, check a patient in, hand off a checked-in appointment, or cancel a scheduled appointment to release its slot. Changes are persisted and recorded as appointment events.
 

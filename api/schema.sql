@@ -18,8 +18,6 @@ CREATE TABLE IF NOT EXISTS appointments (
         CHECK (status IN ('scheduled', 'checked_in', 'handed_off', 'cancelled'))
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS booked_service_slot
-    ON appointments (service, starts_at) WHERE status <> 'cancelled';
 CREATE UNIQUE INDEX IF NOT EXISTS booked_patient_slot
     ON appointments (patient_id, starts_at) WHERE status <> 'cancelled';
 
