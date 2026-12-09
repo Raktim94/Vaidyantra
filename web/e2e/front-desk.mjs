@@ -651,3 +651,27 @@ test("staff follow-up clears a delay with instance-bound retry", { timeout: 30_0
     assert.equal(calls[0]["x-csrf-token"], "csrf");
   } finally { await browser.close(); }
 });
+
+test("staff can refresh and clear a rejected stale follow-up", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(8_000);
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    const visit = { id: 45, instance: "instance", alias: "Demo Patient 0045", service: "general", status: "scheduled" };
+    let estimate = 11;
+    await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [{ appointment: visit, estimate: { id: estimate, minutes: 15, uncertain: false } }] }));
+    await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
+    await page.route("**/api/appointments/45/delays", async route => { estimate = 12; await route.fulfill({ status: 409, json: { error: "The delay changed. Refresh the follow-up list." } }); });
+    await page.goto(baseURL + "/staff/");
+    await page.getByLabel("Facility date").fill("2031-02-01");
+    await page.getByRole("button", { name: "Load follow-up" }).click();
+    await page.getByRole("button", { name: "Clear delay" }).click();
+    await page.getByText("The delay changed. Refresh the follow-up list.").waitFor();
+    await page.getByRole("button", { name: "Load follow-up" }).click();
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Clear checked follow-up" }).click();
+    await page.getByRole("region", { name: "Unconfirmed follow-up" }).waitFor({ state: "hidden" });
+    assert.equal(await page.evaluate(() => sessionStorage.getItem("vaidyantra.staff.followup.pending.v1")), null);
+  } finally { await browser.close(); }
+});
