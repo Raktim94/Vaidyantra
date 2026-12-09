@@ -3,10 +3,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 type Appointment = { id: number; instance: string; alias: string; service: string; startsAt: string; status: string };
-type Delay = { appointment: Appointment; estimate: { minutes: number; uncertain: boolean } };
-type Notice = { appointment: Appointment; outcome: string };
+type Delay = { appointment: Appointment; estimate: { id: number; minutes: number; uncertain: boolean } };
+type Notice = { id: number; appointment: Appointment; outcome: string };
 
-type Intent = { id: number; instance: string; actor: string; key: string; kind: "delays" | "notice-attempts"; body: { minutes: number; uncertain: boolean } | { outcome: string } };
+type Intent = { id: number; instance: string; actor: string; key: string; kind: "delays" | "notice-attempts"; body: { minutes: number; uncertain: boolean; expectedId: number } | { outcome: string; expectedId: number } };
 const pendingKey = "vaidyantra.staff.followup.pending.v1";
 export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role: string; csrf: string; onExpired: () => void }) {
   const [date, setDate] = useState("");
@@ -73,9 +73,9 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
     {pending && <div role="region" aria-label="Unconfirmed follow-up"><p>Retry the original action to confirm its result. Keep this tab open.</p><button disabled={busy} onClick={() => void send(pending)}>Retry follow-up</button></div>}
     {loaded && <>
       <h3>Unresolved delays</h3>
-      {delays.length ? <ul>{delays.map(({ appointment, estimate }) => <li key={appointment.id}>{appointment.alias} · {appointment.service} · {estimate.uncertain ? "Duration unknown" : `Approximately ${estimate.minutes} minutes`} · {appointment.status}{role === "receptionist" && <button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => start(appointment, "delays", { minutes: 0, uncertain: false })}>Clear delay</button>}</li>)}</ul> : <p>No unresolved delays.</p>}
+      {delays.length ? <ul>{delays.map(({ appointment, estimate }) => <li key={appointment.id}>{appointment.alias} · {appointment.service} · {estimate.uncertain ? "Duration unknown" : `Approximately ${estimate.minutes} minutes`} · {appointment.status}{role === "receptionist" && <button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => start(appointment, "delays", { minutes: 0, uncertain: false, expectedId: estimate.id })}>Clear delay</button>}</li>)}</ul> : <p>No unresolved delays.</p>}
       <h3>Contact follow-up</h3>
-      {notices.length ? <ul>{notices.map(({ appointment, outcome }) => <li key={appointment.id}>{appointment.alias} · {appointment.service} · {outcome.replaceAll("_", " ")} · {appointment.status}{role === "receptionist" && <button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => { if (window.confirm(`Confirm contact was completed for ${appointment.alias}?`)) start(appointment, "notice-attempts", { outcome: "contacted" }); }}>Record contact</button>}</li>)}</ul> : <p>No contact retries.</p>}
+      {notices.length ? <ul>{notices.map(({ id, appointment, outcome }) => <li key={appointment.id}>{appointment.alias} · {appointment.service} · {outcome.replaceAll("_", " ")} · {appointment.status}{role === "receptionist" && <button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => { if (window.confirm(`Confirm contact was completed for ${appointment.alias}?`)) start(appointment, "notice-attempts", { outcome: "contacted", expectedId: id }); }}>Record contact</button>}</li>)}</ul> : <p>No contact retries.</p>}
       {provider.trim() && <><h3>Affected visits</h3>{affected.length ? <ul>{affected.map((item) => <li key={item.id}>{item.alias} · {item.service} · {item.status}</li>)}</ul> : <p>No affected visits.</p>}</>}
     </>}
   </section>;

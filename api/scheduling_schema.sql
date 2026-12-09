@@ -232,3 +232,7 @@ CREATE TABLE IF NOT EXISTS appointment_delays (
     UNIQUE (instance_id, staff_id, request_key)
 );
 CREATE INDEX IF NOT EXISTS delays_by_appointment ON appointment_delays(appointment_id, id DESC);
+
+-- Optional preconditions bind snapshot-based follow-up writes to their source.
+ALTER TABLE appointment_delays ADD COLUMN IF NOT EXISTS expected_id bigint;
+ALTER TABLE appointment_notice_attempts ADD COLUMN IF NOT EXISTS expected_id bigint;

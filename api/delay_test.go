@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"strings"
@@ -51,7 +52,23 @@ func checkReceptionExceptions(t *testing.T, ctx context.Context, db *pgxpool.Poo
 	if rows := call("GET", queue, "", reception, instance, "", 200); !strings.Contains(rows, `"minutes":30`) {
 		t.Fatalf("missing delay: %s", rows)
 	}
-	call("POST", delay, `{"uncertain":true}`, reception, instance, "delay-2", 201)
+	var prior delayReceipt
+	if err := json.Unmarshal([]byte(first), &prior); err != nil {
+		t.Fatal(err)
+	}
+	later := call("POST", delay, `{"uncertain":true}`, reception, instance, "delay-2", 201)
+	var current delayReceipt
+	if err := json.Unmarshal([]byte(later), &current); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", delay, fmt.Sprintf(`{"minutes":0,"expectedId":%d}`, prior.ID), reception, instance, "stale-clear", 409)
+	guarded := fmt.Sprintf(`{"minutes":0,"expectedId":%d}`, current.ID)
+	saved := call("POST", delay, guarded, reception, instance, "guarded-clear", 201)
+	call("POST", delay, `{"uncertain":true}`, reception, instance, "delay-4", 201)
+	if replay := call("POST", delay, guarded, reception, instance, "guarded-clear", 200); replay != saved {
+		t.Fatal("guarded delay replay changed")
+	}
+	call("POST", delay, fmt.Sprintf(`{"minutes":0,"expectedId":%d}`, prior.ID), reception, instance, "guarded-clear", 409)
 	call("PATCH", path, `{"status":"late"}`, reception, instance, "", 200)
 	call("PATCH", path, `{"status":"no_show"}`, reception, instance, "", 409)
 	var remaining int
