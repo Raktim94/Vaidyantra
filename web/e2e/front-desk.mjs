@@ -168,6 +168,7 @@ test("lost committed response survives page closure and recovers a later cancell
     await recoveredRow.getByRole("cell", { name: "Cancelled", exact: true }).waitFor();
     await page.getByRole("button", { name: "Retry original booking" }).click();
     await page.getByText("Booking request confirmed. Check its current status in the queue.", { exact: true }).waitFor();
+    await recoveredRow.getByRole("cell", { name: "Cancelled", exact: true }).waitFor();
     assert.equal(await recoveredRow.count(), 1);
     await recoveredRow.getByText("History", { exact: false }).click();
     await recoveredRow.getByRole("list").waitFor();
