@@ -186,3 +186,18 @@ CREATE TABLE IF NOT EXISTS appointment_moves (
     request_id uuid NOT NULL UNIQUE REFERENCES staff_reception_audit(request_id),
     CHECK (original_id <> replacement_id)
 );
+
+-- Keep each contact attempt for follow-up. The clinic supplies the channel
+-- and records the outcome; this service does not contact patients.
+CREATE TABLE IF NOT EXISTS appointment_notice_attempts (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    appointment_id integer NOT NULL REFERENCES appointments(id),
+    request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+    instance_id uuid NOT NULL,
+    staff_id uuid NOT NULL,
+    outcome text NOT NULL CHECK (outcome IN ('contacted', 'retry', 'assisted_contact')),
+    recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    UNIQUE (instance_id, staff_id, request_key)
+);
+CREATE INDEX IF NOT EXISTS notice_attempts_by_appointment
+    ON appointment_notice_attempts(appointment_id, id DESC);
