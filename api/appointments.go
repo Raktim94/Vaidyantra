@@ -143,7 +143,7 @@ func (a app) lockBooking(w http.ResponseWriter, r *http.Request, tx pgx.Tx) bool
 	return true
 }
 
-func saveBooking(w http.ResponseWriter, r *http.Request, tx pgx.Tx, key string, input bookingInput, start time.Time, holdID *int) {
+func insertAppointment(r *http.Request, tx pgx.Tx, input bookingInput, start time.Time, holdID *int) (int, error) {
 	var id int
 	err := tx.QueryRow(r.Context(), `
   WITH booking AS (
@@ -152,6 +152,11 @@ func saveBooking(w http.ResponseWriter, r *http.Request, tx pgx.Tx, key string, 
   )
   INSERT INTO appointment_events (appointment_id, status)
   SELECT id, status FROM booking RETURNING appointment_id`, input.PatientID, input.Service, start, input.PolicyVersion, holdID).Scan(&id)
+	return id, err
+}
+
+func saveBooking(w http.ResponseWriter, r *http.Request, tx pgx.Tx, key string, input bookingInput, start time.Time, holdID *int) {
+	id, err := insertAppointment(r, tx, input, start, holdID)
 	if err != nil {
 		databaseError(w, err)
 		return
