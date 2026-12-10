@@ -8,6 +8,7 @@ import { ReviewHistory } from "./review-history";
 import { DemoSignIn, SignOut } from "./sign-in";
 import { PatientRecords } from "./patient-records";
 import { Tasks } from "./tasks";
+import { TabList, TabPanel, type Tab } from "./tabs";
 
 type Session = { staffId: string; role: string; csrfToken: string; instance: string };
 type Review = { id: number; instance: string; alias: string; reason: string; ownerId: string; receiverId: string | null; status: string; revision: number; lastEscalation: string | null; policyVersion?: number | null; dueAt?: string | null; overdue?: boolean | null; escalationStaffId?: string | null; escalationEligible?: boolean | null; escalationWorkId?: number | null; escalationWorkState?: string | null; notificationIntentStatus?: string | null };
@@ -25,6 +26,15 @@ export default function StaffWorkspace() {
   const [storageReady, setStorageReady] = useState(false);
   const [storageError, setStorageError] = useState("");
   const [rejected, setRejected] = useState(false);
+  const [tab, setTab] = useState("");
+  const tabs: Tab[] = !session ? [] : session.role === "scheduling_admin" ? [{ id: "policy", label: "Policy and absences" }] : [
+    { id: "queue", label: "Queue" }, { id: "follow-up", label: "Follow-up" }, { id: "patients", label: "Patients" },
+    ...(session.role === "receptionist" || session.role === "identity_steward" ? [{ id: "tasks", label: "Tasks" }] : []),
+    { id: "reviews", label: "Cancellation reviews" },
+  ];
+  const active = tabs.some((item) => item.id === tab) ? tab : tabs[0]?.id ?? "";
+  function select(id: string) { setTab(id); if (window.location.hash !== `#${id}`) window.location.hash = id; }
+  useEffect(() => { const read = () => { const hash = window.location.hash.slice(1); if (hash) setTab(hash); }; read(); window.addEventListener("hashchange", read); return () => window.removeEventListener("hashchange", read); }, []);
   async function refresh() {
     setLoading(true); setError("");
     try {
@@ -93,12 +103,13 @@ export default function StaffWorkspace() {
     {error && <p role="alert">{error}</p>}
     {storageError && <p role="alert">{storageError}</p>}
     {pending && <section aria-label="Unconfirmed review action"><h2>Confirm review action</h2><p>Retry the original action to confirm its result. Keep this tab open until it is resolved.</p><button disabled={loading || !session} onClick={() => void send(pending)}>Retry original action</button>{rejected && <><p>Check the <a href={`/api/cancellation-reviews/${pending.id}/events`} target="_blank" rel="noreferrer">review history</a> before clearing this request: an earlier attempt may have succeeded.</p><button disabled={loading} onClick={() => { if (!window.confirm("Have you checked the review history and want to clear this saved request?")) return; try { sessionStorage.removeItem(storageKey); setPending(null); setRejected(false); } catch { setError("Could not clear saved recovery information."); } }}>Clear checked request</button></>}</section>}
-    {session?.role === "scheduling_admin" && <PolicyAdmin actor={session.staffId} csrf={session.csrfToken} instance={session.instance} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} />}
-    {session && (session.role === "receptionist" || session.role === "identity_steward") && <Tasks staffId={session.staffId} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} />}
-    {session && session.role !== "scheduling_admin" && <PatientRecords role={session.role} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} />}
-    {session && session.role !== "scheduling_admin" && <QueueWorkspace actor={session.staffId} role={session.role} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} />}
-    {session && session.role !== "scheduling_admin" && <FollowUp actor={session.staffId} role={session.role} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} />}
-    {session && session.role !== "scheduling_admin" && <section aria-labelledby="review-heading">
+    {session && <TabList tabs={tabs} active={active} onSelect={select} />}
+    {session?.role === "scheduling_admin" && <TabPanel id="policy" active={active}><PolicyAdmin actor={session.staffId} csrf={session.csrfToken} instance={session.instance} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
+    {session && (session.role === "receptionist" || session.role === "identity_steward") && <TabPanel id="tasks" active={active}><Tasks staffId={session.staffId} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
+    {session && session.role !== "scheduling_admin" && <TabPanel id="patients" active={active}><PatientRecords role={session.role} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
+    {session && session.role !== "scheduling_admin" && <TabPanel id="queue" active={active}><QueueWorkspace actor={session.staffId} role={session.role} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
+    {session && session.role !== "scheduling_admin" && <TabPanel id="follow-up" active={active}><FollowUp actor={session.staffId} role={session.role} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
+    {session && session.role !== "scheduling_admin" && <TabPanel id="reviews" active={active}><section aria-labelledby="review-heading">
       <p>Signed in as {session.role.replaceAll("_", " ")}.</p>
       <h2 id="review-heading">Cancellation reviews</h2>
       <p>Escalation notes record staff-entered details; they do not send notifications or change ownership.</p>
@@ -120,6 +131,6 @@ export default function StaffWorkspace() {
         {session.role === "receptionist" && review.ownerId === session.staffId && <button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "escalation_noted")}>Record escalation note</button>}
         {session.role === "receptionist" && review.ownerId === session.staffId && !review.receiverId && <button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "resolved")}>Resolve</button>}
       </li>)}</ul>}
-    </section>}
+    </section></TabPanel>}
   </main>;
 }
