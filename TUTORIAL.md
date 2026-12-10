@@ -20,11 +20,15 @@ Follow the prerequisites and startup commands in [Run the hospital reception dem
 2. Select **Book appointment** and check the appointment queue for the scheduled visit.
 3. A scheduled visit can be cancelled from its queue row, releasing capacity. The API also supports optional expiring holds, while this browser books immediately.
 
+![A scheduled synthetic appointment ready for check-in](docs/assets/tutorial/scheduled-appointment.png)
+
 ## Check in, hand off and inspect history
 
 1. Select **Check in** on a scheduled queue row when the synthetic patient arrives.
 2. Select **Hand off** after check-in to record the reception handoff.
 3. Expand **History** on the row to inspect the persisted status events. Use the status filter to narrow the selected day's queue.
+
+![A checked-in synthetic appointment ready for handoff](docs/assets/tutorial/checked-in-appointment.png)
 
 ## Recover an interrupted booking
 
@@ -58,6 +62,10 @@ With a suitable synthetic session:
 4. Select a message template and prepare a delay or preparation draft. The draft is not sent; contact attempts record actions taken outside the system.
 5. Load the outpatient queue to admit an eligible visit and record its kind, priority and reason under the current published policy.
 
+![Synthetic delay estimate ready to update](docs/assets/tutorial/delay-update.png)
+
+![Synthetic rescheduling options](docs/assets/tutorial/reschedule-confirmation.png)
+
 ![Synthetic prepared delay message marked as not sent](docs/assets/tutorial/staff-can-prepare-a-delay-message-without-sending-it.png)
 
 ## Cancellation-review ownership
@@ -80,7 +88,7 @@ A synthetic scheduling administrator can publish outpatient queue policy and can
 
 ## Workflow screenshot gallery
 
-These captures show the final visible states of the LOQ browser scenarios on 10 December 2026. Staff data and responses are mocked fixtures. Some transitions and error states are not visible in the final frame.
+These captures show the final visible states of the LOQ browser scenarios on 10 December 2026. Staff data and responses are mocked fixtures. The gallery includes intermediate and final states; it does not cover every possible error or API-only action.
 
 - [Escalation contact retries acknowledgment without transferring review ownership](docs/assets/tutorial/escalation-contact-retries-acknowledgment-without-transferring-review-ownership.png)
 - [Reception can register book check in and hand off a patient](docs/assets/tutorial/reception-can-register-book-check-in-and-hand-off-a-patient.png)
@@ -97,6 +105,14 @@ These captures show the final visible states of the LOQ browser scenarios on 10 
 - [Staff queue admission retries with the same policy and instance](docs/assets/tutorial/staff-queue-admission-retries-with-the-same-policy-and-instance.png)
 - [Staff rescheduling retries the original destination after a lost response](docs/assets/tutorial/staff-rescheduling-retries-the-original-destination-after-a-lost-response.png)
 - [Staff review retries the same action after a lost response](docs/assets/tutorial/staff-review-retries-the-same-action-after-a-lost-response.png)
+
+- [Affected visit](docs/assets/tutorial/affected-visit.png)
+- [Checked in appointment](docs/assets/tutorial/checked-in-appointment.png)
+- [Delay update](docs/assets/tutorial/delay-update.png)
+- [Queue admission](docs/assets/tutorial/queue-admission.png)
+- [Reschedule confirmation](docs/assets/tutorial/reschedule-confirmation.png)
+- [Review offer](docs/assets/tutorial/review-offer.png)
+- [Scheduled appointment](docs/assets/tutorial/scheduled-appointment.png)
 
 ## What is not yet available
 
