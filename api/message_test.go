@@ -62,6 +62,23 @@ func checkMessageDrafts(t *testing.T, ctx context.Context, db *pgxpool.Pool, sta
 	if replay := call("POST", path+"/message-drafts", draft, reception, "draft", 200); replay != created {
 		t.Fatal("draft changed on retry")
 	}
+	preparation := call("POST", "/api/message-templates", `{"purpose":"preparation","body":"Please bring documents."}`, admin, "preparation-template", 201)
+	var prepTemplate messageTemplate
+	if err := json.Unmarshal([]byte(preparation), &prepTemplate); err != nil {
+		t.Fatal(err)
+	}
+	prepBody := fmt.Sprintf(`{"templateId":%d}`, prepTemplate.ID)
+	prepDraft := call("POST", path+"/message-drafts", prepBody, reception, "preparation-draft", 201)
+	if _, err := db.Exec(ctx, `UPDATE appointments SET status='cancelled' WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", path+"/message-drafts", prepBody, reception, "preparation-stale", 409)
+	if replay := call("POST", path+"/message-drafts", prepBody, reception, "preparation-draft", 200); replay != prepDraft {
+		t.Fatal("preparation draft changed on retry")
+	}
+	if _, err := db.Exec(ctx, `UPDATE appointments SET status='scheduled' WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
 	call("GET", path+"/message-drafts", "", "", "", 401)
 	if rows := call("GET", path+"/message-drafts", "", reception, "", 200); !strings.Contains(rows, "approximately 25 minutes") {
 		t.Fatalf("missing draft: %s", rows)
