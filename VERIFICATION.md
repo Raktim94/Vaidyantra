@@ -70,3 +70,9 @@
 - Registration accepts an optional name and birth date. A normalized same-name or same-first-name-and-birth-date match returns 409 with candidate IDs and aliases and creates no chart; `confirmDistinct` registers a separate patient after review. Name-bearing registrations take a transaction-level advisory lock so concurrent requests are reviewed one at a time.
 - Go vet and race tests passed on the LOQ against a fresh embedded PostgreSQL 18. The integration test covers case and spacing variants, a possible twin, confirmed distinct registration, unrelated patients, code-only registration and invalid input.
 - Not covered: spelling or transliteration variants, shared-phone contacts, a steward role and browser UI. #6 stays open.
+
+## 10 December 2026 — shared phone contacts (#6, third slice)
+
+- Added an append-only patient contact ledger with relationship, actor and idempotent replay, a per-patient list and a phone lookup that returns candidate IDs and aliases only. A shared number lists every matching patient and never selects one.
+- Go vet and race tests passed on the LOQ against fresh embedded PostgreSQL 18. The integration test covers number normalization and validation, role denial, missing patient, replay and key reuse, duplicate numbers, a parent and child sharing one number, lookup that exposes no chart data, contacts not leaking across charts, and immutability.
+- Not covered: removing or superseding a number, verification of ownership, browser UI. #6 stays open.

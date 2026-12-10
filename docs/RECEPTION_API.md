@@ -164,3 +164,12 @@ A receptionist can correct a birth date today. A separate identity steward role 
 - Register again with `confirmDistinct: true` once a person has reviewed the candidates and decided this is a different patient. Twins and same-name patients end up as separate charts.
 - Charts are never merged or reused automatically. Registrations that supply a name are serialized so two simultaneous requests cannot both skip the review.
 - Matching is exact after normalization, so spelling variants and transliterations are not caught yet.
+
+## Shared phone contacts
+
+Staff mode only. A contact reaches a person. It does not identify a patient or grant access to a chart.
+
+- `POST /api/patients/{id}/contacts` takes `phone` (7–15 digits, optional leading `+`; spaces, dashes, dots and brackets are ignored) and `relationship` (`self`, `parent`, `guardian`, `spouse`, `child` or `other`). It needs `Idempotency-Key`, `Demo-Instance` and `reception.write`. Replays return the original receipt; reusing a key for different details, or adding a number the patient already has, returns 409.
+- Several patients can share one number. Each keeps its own contact row, and `GET /api/patients/{id}/contacts` lists only that patient's numbers.
+- `GET /api/contacts/lookup?phone=` returns every patient with the number as `id` and `alias` only, with `shared: true` when more than one matches. It never picks a chart for the caller and returns no appointment or clinical data, so staff confirm the person with another identifier.
+- Contact rows cannot be edited or deleted. Removing or superseding a number is not implemented yet.
