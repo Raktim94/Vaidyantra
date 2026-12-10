@@ -5,7 +5,7 @@ import { Register } from "./register";
 
 type Patient = { id: number; alias: string; instance: string };
 type Amendment = { id: number; field: string; priorValue: string | null; newValue: string; reason: string; recordedAt: string };
-type Contact = { id: number; value: string; relationship: string; recordedAt: string };
+type Contact = { id: number; phone: string; relationship: string; recordedAt: string; status: "current" | "removed" | "replaced"; reason: string | null };
 type Link = { id: number; temporaryPatientId: number; targetPatientId: number; reason: string; recordedAt: string };
 type Grant = { id: number; caregiver: string; relationship: string; scopes: string[]; verificationMethod: string; expiresAt: string; status: string; version: number };
 
@@ -36,6 +36,9 @@ export function PatientRecords({ role, csrf, onExpired }: { role: string; csrf: 
   const [birthReason, setBirthReason] = useState("");
   const [phone, setPhone] = useState("");
   const [phoneKind, setPhoneKind] = useState("self");
+  const [phoneReason, setPhoneReason] = useState("");
+  const [newPhone, setNewPhone] = useState("");
+  const [newPhoneKind, setNewPhoneKind] = useState("self");
   const [target, setTarget] = useState("");
   const [linkReason, setLinkReason] = useState("");
   const [caregiver, setCaregiver] = useState("");
@@ -116,7 +119,14 @@ export function PatientRecords({ role, csrf, onExpired }: { role: string; csrf: 
 
       <h4>Phone numbers</h4>
       <p>A shared number never identifies a single chart.</p>
-      {contacts.length > 0 ? <ul>{contacts.map((item) => <li key={item.id}>{item.value} · {words(item.relationship)}</li>)}</ul> : <p>No phone numbers recorded.</p>}
+      {contacts.some((item) => item.status === "current") ? <ul>{contacts.filter((item) => item.status === "current").map((item) => <li key={item.id}>{item.phone} · {words(item.relationship)}
+        {canWrite && <><button className="secondary" disabled={busy || !phoneReason.trim()} aria-label={`Remove ${item.phone}`} onClick={() => void submit(`/api/patients/${patient.id}/contacts/${item.id}/retire`, { reason: phoneReason.trim() }, "Phone number removed. It stays in the record.", () => setPhoneReason(""))}>Remove</button>
+          <button className="secondary" disabled={busy || !phoneReason.trim() || !newPhone.trim()} aria-label={`Replace ${item.phone}`} onClick={() => void submit(`/api/patients/${patient.id}/contacts/${item.id}/retire`, { reason: phoneReason.trim(), replacementPhone: newPhone, replacementRelationship: newPhoneKind }, "Phone number replaced. The old number stays in the record.", () => { setPhoneReason(""); setNewPhone(""); })}>Replace</button></>}
+      </li>)}</ul> : <p>No current phone numbers.</p>}
+      {canWrite && contacts.some((item) => item.status === "current") && <><label>Reason to remove or replace a number <input value={phoneReason} maxLength={500} onChange={(event) => setPhoneReason(event.target.value)} /></label>
+        <label>Replacement number (for Replace) <input value={newPhone} inputMode="tel" onChange={(event) => setNewPhone(event.target.value)} /></label>
+        <label>Replacement belongs to <select value={newPhoneKind} onChange={(event) => setNewPhoneKind(event.target.value)}>{phoneRelationships.map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label></>}
+      {contacts.some((item) => item.status !== "current") && <details><summary>Earlier numbers kept on record</summary><ul>{contacts.filter((item) => item.status !== "current").map((item) => <li key={item.id}>{item.phone} · {words(item.relationship)} · {item.status} · {item.reason}</li>)}</ul></details>}
       {canWrite && <form onSubmit={(event) => { event.preventDefault(); void submit(`/api/patients/${patient.id}/contacts`, { phone, relationship: phoneKind }, "Phone number recorded.", () => setPhone("")); }}>
         <label>Phone number <input value={phone} inputMode="tel" onChange={(event) => setPhone(event.target.value)} required /></label>
         <label>Belongs to <select value={phoneKind} onChange={(event) => setPhoneKind(event.target.value)}>{phoneRelationships.map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label>
