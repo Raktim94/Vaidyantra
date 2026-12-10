@@ -88,3 +88,47 @@ func checkPatientAmendments(t *testing.T, ctx context.Context, db *pgxpool.Pool,
 		t.Fatal("amendment history must be immutable")
 	}
 }
+
+func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff app, reception, instance string) {
+	t.Helper()
+	handler := staff.routes()
+	post := func(body string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/api/patients", strings.NewReader(body)).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Demo-Instance", instance)
+		r.AddCookie(staffSessionCookie(reception))
+		r.Header.Set("X-CSRF-Token", csrfToken(reception))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("POST /api/patients %s got %d want %d: %s", body, w.Code, want, w.Body)
+		}
+		return w.Body.String()
+	}
+	count := func() (n int) {
+		if err := db.QueryRow(ctx, `SELECT count(*) FROM patients`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	post(`{"code":"7701","fullName":"  Asha   Rao ","birthDate":"2015-06-01"}`, 201)
+	before := count()
+	// Same name in different case/spacing is flagged and nothing is created.
+	review := post(`{"code":"7702","fullName":"asha rao"}`, 409)
+	if !strings.Contains(review, "Demo Patient 7701") || count() != before {
+		t.Fatalf("near match not reviewed or chart created: %s", review)
+	}
+	// Same first name and birth date (a possible twin or typo) is flagged too.
+	post(`{"code":"7702","fullName":"Asha Rau","birthDate":"2015-06-01"}`, 409)
+	// A reviewer can confirm a distinct person: two charts, never merged.
+	post(`{"code":"7702","fullName":"asha rao","confirmDistinct":true}`, 201)
+	// Unrelated people and legacy code-only registration are unaffected.
+	post(`{"code":"7703","fullName":"Imran Qureshi","birthDate":"2015-06-01"}`, 201)
+	post(`{"code":"7704"}`, 201)
+	post(`{"code":"7705","fullName":"   "}`, 400)
+	post(`{"code":"7705","fullName":"Zed","birthDate":"2999-01-01"}`, 400)
+	if count() != before+3 {
+		t.Fatalf("unexpected patient count %d", count())
+	}
+}

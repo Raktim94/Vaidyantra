@@ -158,5 +158,6 @@ func checkReschedule(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff 
 	checkCancellationReview(t, ctx, db, staff, reception, admin, instance)
 	checkMessageDrafts(t, ctx, db, staff, reception, admin, instance)
 	checkPatientAmendments(t, ctx, db, staff, reception, admin, instance)
+	checkNearMatchRegistration(t, ctx, db, staff, reception, instance)
 
 }
