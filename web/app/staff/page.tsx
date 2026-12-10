@@ -8,6 +8,7 @@ import { ReviewHistory } from "./review-history";
 import { DemoSignIn, SignOut } from "./sign-in";
 import { PatientRecords } from "./patient-records";
 import { Tasks } from "./tasks";
+import { PersonSelect, useDirectory } from "./directory";
 import { TabList, TabPanel, type Tab } from "./tabs";
 
 type Session = { staffId: string; role: string; csrfToken: string; instance: string };
@@ -27,6 +28,7 @@ export default function StaffWorkspace() {
   const [storageError, setStorageError] = useState("");
   const [rejected, setRejected] = useState(false);
   const [tab, setTab] = useState("");
+  const { people, nameOf } = useDirectory(() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }, Boolean(session));
   const tabs: Tab[] = !session ? [] : session.role === "scheduling_admin" ? [{ id: "policy", label: "Policy and absences" }] : [
     { id: "queue", label: "Queue" }, { id: "follow-up", label: "Follow-up" }, { id: "patients", label: "Patients" },
     ...(session.role === "receptionist" || session.role === "identity_steward" ? [{ id: "tasks", label: "Tasks" }] : []),
@@ -113,15 +115,15 @@ export default function StaffWorkspace() {
       <p>Signed in as {session.role.replaceAll("_", " ")}.</p>
       <h2 id="review-heading">Cancellation reviews</h2>
       <p>Escalation notes record staff-entered details; they do not send notifications or change ownership.</p>
-      <label>Receiver staff ID <input value={receiverId} onChange={(event) => setReceiverId(event.target.value)} /></label>
+      <PersonSelect label="Receiver" value={receiverId} onChange={setReceiverId} people={people} exclude={session.staffId} emptyLabel="Choose a colleague" />
       <label>Action reason or evidence <input value={detail} maxLength={500} onChange={(event) => setDetail(event.target.value)} /></label>
       {reviews.length === 0 ? <p>No unresolved reviews.</p> : <ul>{reviews.map((review) => <li key={review.id}>
-        <strong>{review.alias}</strong> · {review.reason} · {review.status} · owner {review.ownerId}
-        {review.receiverId && <> · offered to {review.receiverId}</>}
+        <strong>{review.alias}</strong> · {review.reason} · {review.status} · owner {nameOf(review.ownerId)}
+        {review.receiverId && <> · offered to {nameOf(review.receiverId)}</>}
         {review.dueAt ? <p>Response target: {new Date(review.dueAt).toLocaleString()} {review.overdue ? "(overdue)" : ""} · policy {review.policyVersion}</p> : <p>No response target assigned.</p>}
         {review.escalationWorkId && <p>Escalation work #{review.escalationWorkId}: {review.escalationWorkState}. The review owner remains responsible; no notification has been sent.</p>}
         {review.notificationIntentStatus && <p>Notification intent: {review.notificationIntentStatus}. Delivery is not configured.</p>}
-        {review.escalationStaffId && <p>Escalation contact: {review.escalationStaffId} {review.escalationEligible ? "(eligible)" : "(unavailable)"}. Contact is not notified automatically.</p>}
+        {review.escalationStaffId && <p>Escalation contact: {nameOf(review.escalationStaffId)} {review.escalationEligible ? "(eligible)" : "(unavailable)"}. Contact is not notified automatically.</p>}
         {review.lastEscalation && <p>Latest escalation note: {review.lastEscalation}</p>}
         <ReviewHistory key={`${session.staffId}:${session.instance}:${review.id}`} reviewId={review.id} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} />
         {session.role === "receptionist" && review.receiverId === session.staffId && <><button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "accepted")}>Accept</button><button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "declined")}>Decline</button></>}

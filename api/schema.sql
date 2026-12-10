@@ -74,6 +74,9 @@ ALTER TABLE staff_accounts
     ADD COLUMN IF NOT EXISTS session_generation uuid NOT NULL DEFAULT gen_random_uuid();
 ALTER TABLE staff_sessions
     ADD COLUMN IF NOT EXISTS account_generation uuid;
+-- A name for colleague pickers. Set by provisioning; the sign-in provider is not yet selected.
+ALTER TABLE staff_accounts
+    ADD COLUMN IF NOT EXISTS display_name text CHECK (display_name IS NULL OR length(btrim(display_name)) BETWEEN 1 AND 80);
 
 CREATE OR REPLACE FUNCTION rotate_disabled_staff_session_generation() RETURNS trigger
 LANGUAGE plpgsql AS $$

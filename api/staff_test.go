@@ -328,4 +328,32 @@ func TestDemoStaffSignIn(t *testing.T) {
 			t.Fatalf("%s session %d: %s", account.Subject, s.Code, s.Body)
 		}
 	}
+
+	// The directory lists enabled colleagues by name for pickers, and only to signed-in staff.
+	directory := func(cookie *http.Cookie) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "/api/staff/directory", nil)
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	if w := directory(nil); w.Code != 401 {
+		t.Fatalf("anonymous directory got %d", w.Code)
+	}
+	viewer := post(`{"subject":"demo-viewer"}`).Result().Cookies()[0]
+	listed := directory(viewer)
+	if listed.Code != 200 || !strings.Contains(listed.Body.String(), `"displayName":"Second demo receptionist","role":"receptionist"`) || strings.Contains(listed.Body.String(), "subject") {
+		t.Fatalf("directory %d: %s", listed.Code, listed.Body)
+	}
+	if _, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=false WHERE subject='demo-receptionist-2'`); err != nil {
+		t.Fatal(err)
+	}
+	if w := directory(viewer); strings.Contains(w.Body.String(), "Second demo receptionist") {
+		t.Fatalf("disabled account still listed: %s", w.Body)
+	}
+	if _, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=true WHERE subject='demo-receptionist-2'`); err != nil {
+		t.Fatal(err)
+	}
 }

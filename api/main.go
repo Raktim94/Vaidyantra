@@ -160,6 +160,7 @@ func (a app) routes() *http.ServeMux {
 			mux.HandleFunc("POST /api/staff/demo-login", a.demoLogin)
 		}
 		mux.HandleFunc("GET /api/staff/session", a.currentStaff)
+		mux.HandleFunc("GET /api/staff/directory", a.requireStaff(staffSelf, a.staffDirectory))
 		mux.HandleFunc("DELETE /api/staff/session", a.requireStaff(staffSelf, a.logoutStaff))
 		mux.HandleFunc("GET /api/scheduling-policy/versions", a.requireStaff(schedulePublish, a.schedulingVersions))
 		mux.HandleFunc("POST /api/scheduling-policy/versions", a.requireStaff(schedulePublish, a.publishSchedulingPolicy))
