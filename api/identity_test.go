@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -204,5 +206,88 @@ func checkSharedPhoneContacts(t *testing.T, ctx context.Context, db *pgxpool.Poo
 	}
 	if _, err := db.Exec(ctx, `DELETE FROM patient_contacts`); err == nil {
 		t.Fatal("contact history must be immutable")
+	}
+}
+
+func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff app, reception, admin, instance string) {
+	t.Helper()
+	handler := staff.routes()
+	call := func(method, path, body, token, key string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body)).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Demo-Instance", instance)
+		r.Header.Set("Idempotency-Key", key)
+		r.AddCookie(staffSessionCookie(token))
+		r.Header.Set("X-CSRF-Token", csrfToken(token))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s got %d want %d: %s", method, path, w.Code, want, w.Body)
+		}
+		return w.Body.String()
+	}
+	register := func(code string, temporary bool) (id int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"code":%q,"temporary":%t}`, code, temporary)
+		var p patient
+		if err := json.Unmarshal([]byte(call("POST", "/api/patients", body, reception, "unused", 201)), &p); err != nil {
+			t.Fatal(err)
+		}
+		return p.ID
+	}
+	temp, other, real := register("7711", true), register("7713", true), register("7712", false)
+	var visit int
+	fixture, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Fixture only: place a visit on the temporary chart without schedule triggers.
+	if _, err = fixture.Exec(ctx, `SET LOCAL session_replication_role = replica`); err != nil {
+		t.Fatal(err)
+	}
+	if err = fixture.QueryRow(ctx, `INSERT INTO appointments(patient_id,service,starts_at,scheduling_policy_version)
+ SELECT $1,'general',date_trunc('day',now())+interval '40 days 10 hours',max(version) FROM facility_scheduling_policies RETURNING id`, temp).Scan(&visit); err != nil {
+		t.Fatal(err)
+	}
+	if err = fixture.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/api/patients/%d/reconcile", temp)
+	body := fmt.Sprintf(`{"targetPatientId":%d,"reason":"Identified from photo ID at the desk."}`, real)
+
+	call("POST", path, body, admin, "rec-admin", 403)
+	call("POST", path, fmt.Sprintf(`{"targetPatientId":%d,"reason":"x"}`, temp), reception, "rec-self", 400)
+	call("POST", path, fmt.Sprintf(`{"targetPatientId":%d,"reason":"  "}`, real), reception, "rec-blank", 400)
+	call("POST", path, `{"targetPatientId":999999,"reason":"x"}`, reception, "rec-missing", 404)
+	call("POST", path, fmt.Sprintf(`{"targetPatientId":%d,"reason":"x"}`, other), reception, "rec-temp-target", 409)
+	call("POST", fmt.Sprintf("/api/patients/%d/reconcile", real), fmt.Sprintf(`{"targetPatientId":%d,"reason":"x"}`, temp), reception, "rec-real-source", 409)
+
+	first := call("POST", path, body, reception, "rec-1", 201)
+	if replay := call("POST", path, body, reception, "rec-1", 200); replay != first {
+		t.Fatal("reconciliation replay changed")
+	}
+	call("POST", path, strings.Replace(body, "photo ID", "passport", 1), reception, "rec-1", 409)
+	call("POST", path, body, reception, "rec-2", 409) // already reconciled
+
+	// Nothing is rewritten: the earlier visit stays on the temporary chart.
+	var owner int
+	if err := db.QueryRow(ctx, `SELECT patient_id FROM appointments WHERE id=$1`, visit).Scan(&owner); err != nil || owner != temp {
+		t.Fatalf("visit was moved or lost: %d %v", owner, err)
+	}
+	// Both charts expose the link; new bookings on the superseded chart are refused.
+	for _, id := range []int{temp, real} {
+		if got := call("GET", fmt.Sprintf("/api/patients/%d/reconciliation", id), "", reception, "unused", 200); strings.Count(got, `"temporaryPatientId"`) != 1 {
+			t.Fatalf("link missing for %d: %s", id, got)
+		}
+	}
+	_, err = db.Exec(ctx, `INSERT INTO appointments(patient_id,service,starts_at,scheduling_policy_version)
+ SELECT $1,'general',date_trunc('day',now())+interval '41 days 10 hours',max(version) FROM facility_scheduling_policies`, temp)
+	var pg *pgconn.PgError
+	if !errors.As(err, &pg) || pg.Code != "VH002" {
+		t.Fatalf("superseded chart accepted a booking: %v", err)
+	}
+	if _, err := db.Exec(ctx, `DELETE FROM patient_reconciliations`); err == nil {
+		t.Fatal("reconciliation history must be immutable")
 	}
 }

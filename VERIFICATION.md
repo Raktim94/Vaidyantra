@@ -76,3 +76,9 @@
 - Added an append-only patient contact ledger with relationship, actor and idempotent replay, a per-patient list and a phone lookup that returns candidate IDs and aliases only. A shared number lists every matching patient and never selects one.
 - Go vet and race tests passed on the LOQ against fresh embedded PostgreSQL 18. The integration test covers number normalization and validation, role denial, missing patient, replay and key reuse, duplicate numbers, a parent and child sharing one number, lookup that exposes no chart data, contacts not leaking across charts, and immutability.
 - Not covered: removing or superseding a number, verification of ownership, browser UI. #6 stays open.
+
+## 10 December 2026 — temporary chart reconciliation (#6, fourth slice)
+
+- Temporary charts can be registered, then linked to a permanent chart through an append-only, idempotent, reviewed link. Existing appointments are deliberately not rewritten, because the booking trigger makes the patient immutable and capacity and overlap checks depend on it. A database trigger refuses new bookings and holds on a superseded chart.
+- Go vet and race tests passed on the LOQ against fresh embedded PostgreSQL 18. The integration test covers role denial, self and missing targets, temporary-to-temporary and permanent-as-source rejection, replay and key reuse, a second reconciliation, the visit staying on its original chart, links visible from both charts, booking refusal on the superseded chart, and immutability. The fixture visit was inserted with schedule triggers bypassed.
+- Not covered: combined history across linked charts in lists and the browser, a steward role, and reconciling orders in modules that do not exist yet. #6 stays open.

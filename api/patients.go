@@ -43,6 +43,7 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 		FullName        *string
 		BirthDate       *string
 		ConfirmDistinct bool
+		Temporary       bool
 	}
 	if !decode(w, r, &input) {
 		return
@@ -116,8 +117,8 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	err = tx.QueryRow(r.Context(), `WITH registered AS (
-		INSERT INTO patients (alias, full_name, birth_date) VALUES ($1, $2, $3::date) RETURNING id, alias
-	) SELECT p.id, p.alias, d.id::text FROM registered p CROSS JOIN demo_instance d`, p.Alias, name, born).Scan(&p.ID, &p.Alias, &p.Instance)
+		INSERT INTO patients (alias, full_name, birth_date, is_temporary) VALUES ($1, $2, $3::date, $4) RETURNING id, alias
+	) SELECT p.id, p.alias, d.id::text FROM registered p CROSS JOIN demo_instance d`, p.Alias, name, born, input.Temporary).Scan(&p.ID, &p.Alias, &p.Instance)
 	if err != nil {
 		databaseError(w, err)
 		return
