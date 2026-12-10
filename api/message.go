@@ -192,7 +192,8 @@ func (a app) createMessageDraft(w http.ResponseWriter, r *http.Request) {
  SELECT 1 FROM provider_absences pa, facility_scheduling_policies s
  WHERE pa.id=$2 AND pa.instance_id=$3::text::uuid AND s.version=a.scheduling_policy_version
   AND s.capacity->a.service->>'provider'=pa.provider
-  AND (a.starts_at AT TIME ZONE $4)::date=pa.absence_date)
+  AND (a.starts_at AT TIME ZONE $4)::date=pa.absence_date
+  AND NOT EXISTS (SELECT 1 FROM provider_absence_events pe WHERE pe.absence_id=pa.id))
  FROM appointments a WHERE a.id=$1`, id, *input.AbsenceID, instance, a.zone.String()).Scan(&covered)
 		if err != nil {
 			databaseError(w, err)
