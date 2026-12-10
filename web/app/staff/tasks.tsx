@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
+import { PersonSelect, useDirectory } from "./directory";
 
 type Task = { id: number; kind: string; title: string; appointmentId: number | null; ownerStaffId: string; pendingOwnerId: string | null; escalationStaffId: string | null; status: string; dueAt: string; overdue: boolean; escalatedAt: string | null; evidence: string | null; version: number };
 type Intent = { id: number; taskId: number; purpose: string; state: string; attempts: number };
@@ -24,6 +25,7 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
   const [due, setDue] = useState("");
   const [appointmentId, setAppointmentId] = useState("");
   const [escalation, setEscalation] = useState("");
+  const { people, error: directoryError, nameOf } = useDirectory();
   const [receiver, setReceiver] = useState("");
   const [note, setNote] = useState("");
 
@@ -74,13 +76,13 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
   }
 
   return <section aria-labelledby="tasks-heading"><h2 id="tasks-heading">Shared tasks</h2>
-    <p>Your staff ID: <code>{staffId}</code>. Share it so a colleague can offer you a task. Notification intents are recorded but never sent.</p>
+    <p>Signed in as {nameOf(staffId)}. Notification intents are recorded but never sent.</p>{directoryError && <p role="alert">{directoryError}</p>}
     <form onSubmit={create}>
       <label>Task type <select value={kind} onChange={(event) => setKind(event.target.value)}>{["callback", "handoff", "follow_up", "other"].map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label>
       <label>Title <input value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} required /></label>
       <label>Due <input type="datetime-local" value={due} onChange={(event) => setDue(event.target.value)} required /></label>
       <label>Appointment ID (optional) <input type="number" min={1} value={appointmentId} onChange={(event) => setAppointmentId(event.target.value)} /></label>
-      <label>Escalation contact staff ID (optional) <input value={escalation} onChange={(event) => setEscalation(event.target.value)} /></label>
+      <PersonSelect label="Escalation contact (optional)" value={escalation} onChange={setEscalation} people={people} exclude={staffId} emptyLabel="No escalation contact" />
       <button disabled={busy || !title.trim() || !due}>Create task</button>
     </form>
     <form onSubmit={(event) => { event.preventDefault(); void load(); }}>
@@ -91,11 +93,11 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
     {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
     {tasks && <>
       <label>Note (required to complete or cancel) <input value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} /></label>
-      <label>Receiver staff ID for a handoff offer <input value={receiver} onChange={(event) => setReceiver(event.target.value)} /></label>
+      <PersonSelect label="Offer handoff to" value={receiver} onChange={setReceiver} people={people} exclude={staffId} emptyLabel="Choose a colleague" />
       {tasks.length === 0 ? <p>No tasks.</p> : <ul>{tasks.map((task) => {
         const owner = task.ownerStaffId === staffId, offered = task.pendingOwnerId === staffId, open = task.status === "open";
         return <li key={task.id}><strong>{task.title}</strong> · {words(task.kind)} · {task.status} · due {new Date(task.dueAt).toLocaleString()}{task.overdue ? " (overdue)" : ""}
-          {" "}· owner {owner ? "you" : task.ownerStaffId}{task.pendingOwnerId && <> · offered to {offered ? "you" : task.pendingOwnerId}</>}{task.escalatedAt && <> · escalated</>}{task.evidence && <> · {task.evidence}</>}
+          {" "}· owner {owner ? "you" : nameOf(task.ownerStaffId)}{task.pendingOwnerId && <> · offered to {offered ? "you" : nameOf(task.pendingOwnerId)}</>}{task.escalatedAt && <> · escalated</>}{task.evidence && <> · {task.evidence}</>}
           {open && <>
             {owner && !task.pendingOwnerId && <button className="secondary" disabled={busy || !receiver.trim()} onClick={() => act(task, "handoff", "Handoff offered. You stay accountable until it is accepted.", { targetStaffId: receiver.trim() })}>Offer handoff</button>}
             {owner && task.pendingOwnerId && <button className="secondary" disabled={busy} onClick={() => act(task, "withdraw", "Offer withdrawn.")}>Withdraw offer</button>}

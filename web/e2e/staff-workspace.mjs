@@ -188,11 +188,9 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10_000);
-    // The second receptionist's staff ID is what the first offers the task to.
     const other = await browser.newContext();
     const otherPage = await other.newPage();
     await signIn(otherPage, "Second demo receptionist", "Tasks");
-    const receiverId = (await (await other.request.get(`${baseURL}/api/staff/session`)).json()).staffId;
 
     await signIn(page, "Demo receptionist", "Tasks");
     await page.getByLabel("Title").fill("Call the family about the rebooked visit");
@@ -202,10 +200,12 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     await page.getByRole("button", { name: "Load tasks" }).click();
     const task = page.getByRole("listitem").filter({ hasText: "Call the family about the rebooked visit" });
     await task.waitFor();
-    await page.getByLabel("Receiver staff ID for a handoff offer").fill(receiverId);
+    await page.getByLabel("Offer handoff to").selectOption({ label: "Second demo receptionist" });
     await task.getByRole("button", { name: "Offer handoff" }).click();
     await page.getByText(/You stay accountable until it is accepted/).waitFor();
     await task.getByText("owner you").waitFor();
+    await task.getByText(/offered to Second demo receptionist/).waitFor();
+    assert.deepEqual(await page.getByLabel("Offer handoff to").locator("option").allTextContents(), ["Choose a colleague", "Second demo receptionist"]);
 
     await otherPage.getByRole("button", { name: "Load tasks" }).click();
     const offered = otherPage.getByRole("listitem").filter({ hasText: "Call the family about the rebooked visit" });
