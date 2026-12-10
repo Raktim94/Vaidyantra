@@ -16,7 +16,7 @@ CREATE OR REPLACE TRIGGER immutable_patient_amendments BEFORE UPDATE OR DELETE O
  FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
 ALTER TABLE staff_reception_audit DROP CONSTRAINT IF EXISTS staff_reception_audit_action_check,
  ADD CONSTRAINT staff_reception_audit_action_check CHECK (action IN (
-  'patient.register', 'patient.amend_birth_date', 'patient.add_contact', 'appointment.book', 'appointment.hold', 'appointment.checked_in',
+  'patient.register', 'patient.amend_birth_date', 'patient.add_contact', 'patient.reconcile', 'appointment.book', 'appointment.hold', 'appointment.checked_in',
   'appointment.handed_off', 'appointment.cancelled', 'appointment.late', 'appointment.no_show'
  ));
 ALTER TABLE patients ADD COLUMN IF NOT EXISTS full_name text CHECK (full_name IS NULL OR length(full_name) BETWEEN 1 AND 120);
@@ -36,3 +36,30 @@ CREATE TABLE IF NOT EXISTS patient_contacts (
 CREATE INDEX IF NOT EXISTS patient_contacts_by_value ON patient_contacts(kind,value);
 CREATE OR REPLACE TRIGGER immutable_patient_contacts BEFORE UPDATE OR DELETE ON patient_contacts
  FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
+ALTER TABLE patients ADD COLUMN IF NOT EXISTS is_temporary boolean NOT NULL DEFAULT false;
+-- Reconciliation links a temporary chart to the real one. No clinical or booking
+-- record is rewritten, so history, capacity and overlap checks are untouched.
+CREATE TABLE IF NOT EXISTS patient_reconciliations (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ temporary_patient_id integer NOT NULL UNIQUE REFERENCES patients(id),
+ target_patient_id integer NOT NULL REFERENCES patients(id) CHECK (target_patient_id <> temporary_patient_id),
+ reason text NOT NULL CHECK (length(reason) BETWEEN 1 AND 500),
+ staff_id uuid NOT NULL, instance_id uuid NOT NULL,
+ request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+ recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(instance_id,staff_id,request_key)
+);
+CREATE INDEX IF NOT EXISTS patient_reconciliations_by_target ON patient_reconciliations(target_patient_id);
+CREATE OR REPLACE TRIGGER immutable_patient_reconciliations BEFORE UPDATE OR DELETE ON patient_reconciliations
+ FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
+CREATE OR REPLACE FUNCTION reject_superseded_patient_booking() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF EXISTS (SELECT FROM patient_reconciliations WHERE temporary_patient_id = NEW.patient_id) THEN
+  RAISE EXCEPTION USING ERRCODE = 'VH002', MESSAGE = 'Patient chart was reconciled';
+ END IF;
+ RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER a_reject_superseded_appointment BEFORE INSERT ON appointments
+ FOR EACH ROW EXECUTE FUNCTION reject_superseded_patient_booking();
+CREATE OR REPLACE TRIGGER a_reject_superseded_hold BEFORE INSERT ON booking_holds
+ FOR EACH ROW EXECUTE FUNCTION reject_superseded_patient_booking();
