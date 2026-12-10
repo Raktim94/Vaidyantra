@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AbsenceList } from "./absence-list";
+import { PersonSelect, useDirectory } from "./directory";
 
 type Intent = { actor: string; instance: string; key: string; path: "queue-policy" | "message-templates" | "cancellation-review-policy" | "provider-absences"; body: { allowExpedited: boolean; reason: string } | { purpose: string; body: string } | { provider: string; date: string; reason: string } | { dueMinutes: number; reason: string; escalationStaffId?: string } };
 const recoveryKey = "vaidyantra.staff.policy.pending.v1";
@@ -18,6 +19,7 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
   const [reviewMinutes, setReviewMinutes] = useState("");
   const [reviewReason, setReviewReason] = useState("");
   const [escalationStaffId, setEscalationStaffId] = useState("");
+  const { people } = useDirectory();
   const [purpose, setPurpose] = useState("delay");
   const [body, setBody] = useState("");
   const [absenceProvider, setAbsenceProvider] = useState("");
@@ -54,7 +56,7 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
     <h3>Cancellation review response target</h3>
     <p>Applies to newly opened reviews. Existing reviews retain their original target, if any. This does not send an escalation.</p>
     <label>Response target in minutes <input type="number" min={1} max={10080} step={1} value={reviewMinutes} onChange={(event) => setReviewMinutes(event.target.value)} /></label>
-    <label>Escalation staff ID (optional) <input value={escalationStaffId} onChange={(event) => setEscalationStaffId(event.target.value)} /></label>
+    <PersonSelect label="Escalation contact (optional)" value={escalationStaffId} onChange={setEscalationStaffId} people={people} emptyLabel="No escalation contact" />
     <label>Response target reason <input value={reviewReason} maxLength={200} onChange={(event) => setReviewReason(event.target.value)} /></label>
     <button disabled={!ready || busy || Boolean(pending) || !reviewReason.trim() || !Number.isInteger(Number(reviewMinutes)) || Number(reviewMinutes) < 1 || Number(reviewMinutes) > 10080} onClick={() => void start("cancellation-review-policy", { dueMinutes: Number(reviewMinutes), reason: reviewReason.trim(), ...(escalationStaffId.trim() ? { escalationStaffId: escalationStaffId.trim() } : {}) })}>Publish response target</button>
     <h3>Clinician absence</h3>
