@@ -16,8 +16,23 @@ CREATE OR REPLACE TRIGGER immutable_patient_amendments BEFORE UPDATE OR DELETE O
  FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
 ALTER TABLE staff_reception_audit DROP CONSTRAINT IF EXISTS staff_reception_audit_action_check,
  ADD CONSTRAINT staff_reception_audit_action_check CHECK (action IN (
-  'patient.register', 'patient.amend_birth_date', 'appointment.book', 'appointment.hold', 'appointment.checked_in',
+  'patient.register', 'patient.amend_birth_date', 'patient.add_contact', 'appointment.book', 'appointment.hold', 'appointment.checked_in',
   'appointment.handed_off', 'appointment.cancelled', 'appointment.late', 'appointment.no_show'
  ));
 ALTER TABLE patients ADD COLUMN IF NOT EXISTS full_name text CHECK (full_name IS NULL OR length(full_name) BETWEEN 1 AND 120);
 CREATE INDEX IF NOT EXISTS patients_by_normalized_name ON patients ((lower(regexp_replace(btrim(full_name),'\s+',' ','g')))) WHERE full_name IS NOT NULL;
+CREATE TABLE IF NOT EXISTS patient_contacts (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ patient_id integer NOT NULL REFERENCES patients(id),
+ kind text NOT NULL CHECK (kind IN ('phone')),
+ value text NOT NULL CHECK (value ~ '^\+?[0-9]{7,15}$'),
+ relationship text NOT NULL CHECK (relationship IN ('self','parent','guardian','spouse','child','other')),
+ staff_id uuid NOT NULL, instance_id uuid NOT NULL,
+ request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+ recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(instance_id,staff_id,request_key),
+ UNIQUE(patient_id,kind,value)
+);
+CREATE INDEX IF NOT EXISTS patient_contacts_by_value ON patient_contacts(kind,value);
+CREATE OR REPLACE TRIGGER immutable_patient_contacts BEFORE UPDATE OR DELETE ON patient_contacts
+ FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
