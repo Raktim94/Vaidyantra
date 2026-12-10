@@ -592,7 +592,7 @@ test("staff review retries the same action after a lost response", { timeout: 30
       if (calls.length === 1) await route.abort("connectionfailed");
       else await route.fulfill({ json: { id: 1 } });
     });
-    await page.goto(baseURL + "/staff/");
+    await page.goto(baseURL + "/staff/#reviews");
     await page.getByText("Demo Patient 0042").waitFor();
     await page.getByLabel("Action reason or evidence").fill("Accepted for review");
     await page.getByRole("button", { name: "Accept", exact: true }).click();
@@ -624,7 +624,7 @@ test("staff can inspect handoff history without losing the current owner", { tim
         { id: 3, action: "offered", detail: "Old offer", actorId: "owner", receiverId: "legacy-receiver", affectedReceiverId: null, recordedAt: "2031-02-01T08:00:00Z" },
       ] });
     });
-    await page.goto(baseURL + "/staff/");
+    await page.goto(baseURL + "/staff/#reviews");
     await page.getByText("Demo Patient 0009").waitFor();
     assert.equal(loads, 0);
     await page.getByRole("button", { name: "Load review history" }).click();
@@ -651,7 +651,7 @@ test("staff can record an escalation note without transferring ownership", { tim
       review.lastEscalation = submitted.detail; review.revision++;
       return route.fulfill({ json: { id: 1 } });
     });
-    await page.goto(baseURL + "/staff/");
+    await page.goto(baseURL + "/staff/#reviews");
     await page.getByText(/do not send notifications or change ownership/).waitFor();
     await page.getByLabel("Action reason or evidence").fill("Asked the duty lead for help");
     await page.getByRole("button", { name: "Record escalation note" }).click();
@@ -676,7 +676,7 @@ test("escalation contact retries acknowledgment without transferring review owne
       review.escalationWorkState = "acknowledged"; review.revision++;
       return route.fulfill({ json: { id: 1 } });
     });
-    await page.goto(baseURL + "/staff/");
+    await page.goto(baseURL + "/staff/#reviews");
     await page.getByLabel("Action reason or evidence").fill("I will review it");
     await page.getByRole("button", { name: "Acknowledge escalation work" }).click();
     await page.getByRole("button", { name: "Retry original action" }).click();
@@ -695,7 +695,7 @@ test("staff can offer a review and recover from a rejected receiver", { timeout:
     await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [{ id: 9, instance: "instance", alias: "Demo Patient 0009", reason: "Review", ownerId: "owner", receiverId: null, status: "open", revision: 1 }] }));
     let submitted;
     await page.route("**/api/cancellation-reviews/9/actions", async route => { submitted = route.request().postDataJSON(); await route.fulfill({ status: 400, json: { error: "Choose an enabled reception staff member." } }); });
-    await page.goto(baseURL + "/staff/");
+    await page.goto(baseURL + "/staff/#reviews");
     await page.getByLabel("Receiver staff ID").fill("invalid");
     await page.getByLabel("Action reason or evidence").fill("Please review");
     await page.getByRole("button", { name: "Offer to receiver" }).click();
@@ -718,7 +718,7 @@ test("staff follow-up clears a delay with instance-bound retry", { timeout: 30_0
     await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
     const calls = [];
     await page.route("**/api/appointments/44/delays", async route => { calls.push(route.request().headers()); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { id: 1 } }); });
-    await page.goto(baseURL + "/staff/");
+    await page.goto(baseURL + "/staff/#follow-up");
     await page.getByLabel("Facility date").fill("2031-02-01");
     await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByRole("button", { name: "Clear delay" }).click();
@@ -742,7 +742,7 @@ test("staff can refresh and clear a rejected stale follow-up", { timeout: 30_000
     await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [{ appointment: visit, estimate: { id: estimate, minutes: 15, uncertain: false } }] }));
     await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
     await page.route("**/api/appointments/45/delays", async route => { estimate = 12; await route.fulfill({ status: 409, json: { error: "The delay changed. Refresh the follow-up list." } }); });
-    await page.goto(baseURL + "/staff/");
+    await page.goto(baseURL + "/staff/#follow-up");
     await page.getByLabel("Facility date").fill("2031-02-01");
     await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByRole("button", { name: "Clear delay" }).click();
@@ -766,7 +766,7 @@ test("staff can update an existing delay using its displayed version", { timeout
     await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
     let submitted;
     await page.route("**/api/appointments/46/delays", async route => { submitted = route.request().postDataJSON(); await route.fulfill({ json: { id: 13 } }); });
-    await page.goto(baseURL + "/staff/");
+    await page.goto(baseURL + "/staff/#follow-up");
     await page.getByLabel("Facility date").fill("2031-02-01");
     await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByLabel("Updated delay in minutes").fill("35");
@@ -789,7 +789,7 @@ test("staff can begin follow-up for an affected visit without overwriting existi
     await page.route("**/api/appointments/affected?*", route => route.fulfill({ json: [visit] }));
     let submitted;
     await page.route("**/api/appointments/47/delays", async route => { submitted = route.request().postDataJSON(); await route.fulfill({ json: { id: 1 } }); });
-    await page.goto(baseURL + "/staff/");
+    await page.goto(baseURL + "/staff/#follow-up");
     await page.getByLabel("Facility date").fill("2031-02-01");
     await page.getByLabel("Provider ID for affected visits").fill("general");
     await page.getByRole("button", { name: "Load follow-up" }).click();
@@ -812,7 +812,7 @@ test("staff can prepare a delay message without sending it", { timeout: 30_000 }
     await page.route("**/api/message-templates", route => route.fulfill({ json: [{ id: 7, purpose: "delay", body: "Delayed: {{delay}}" }] }));
     let submitted;
     await page.route("**/api/appointments/48/message-drafts", async route => { submitted = route.request().postDataJSON(); await route.fulfill({ json: { content: "Delayed: approximately 15 minutes" } }); });
-    await page.goto(baseURL + "/staff/");
+    await page.goto(baseURL + "/staff/#follow-up");
     await page.getByLabel("Facility date").fill("2031-02-01");
     await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByLabel("Delay message template").selectOption("7");
@@ -835,7 +835,7 @@ test("staff can prepare a preparation message with a safe retry", { timeout: 30_
     await page.route("**/api/appointments?date=*", route => route.fulfill({ json: [{ id: 52, instance: "instance", alias: "Demo Patient 0052", service: "general", status: "scheduled" }, { id: 53, instance: "instance", alias: "Cancelled", service: "general", status: "cancelled" }] }));
     const calls = [];
     await page.route("**/api/appointments/52/message-drafts", async route => { calls.push({ headers: route.request().headers(), body: route.request().postData() }); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { content: "Please bring your documents." } }); });
-    await page.goto(baseURL + "/staff/"); await page.getByLabel("Facility date").fill("2031-02-01"); await page.getByRole("button", { name: "Load follow-up" }).click();
+    await page.goto(baseURL + "/staff/#follow-up"); await page.getByLabel("Facility date").fill("2031-02-01"); await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByLabel("Preparation message template").selectOption("9"); await page.getByRole("button", { name: "Load scheduled visits" }).click();
     assert.equal(await page.getByRole("region", { name: "Preparation messages" }).getByText("Cancelled", { exact: false }).count(), 0);
     await page.getByRole("button", { name: "Prepare message", exact: true }).click(); await page.getByRole("button", { name: "Retry follow-up" }).click();
@@ -858,7 +858,7 @@ test("staff rescheduling retries the original destination after a lost response"
     await page.route("**/api/availability?*", route => route.fulfill({ json: [{ localTime: "10:00", policyVersion: 2, available: true }] }));
     const calls = [];
     await page.route("**/api/appointments/49/reschedule", async route => { calls.push({ headers: route.request().headers(), body: route.request().postData() }); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { id: 50 } }); });
-    await page.goto(baseURL + "/staff/");
+    await page.goto(baseURL + "/staff/#follow-up");
     await page.getByLabel("Facility date").fill("2031-02-01"); await page.getByLabel("Provider ID for affected visits").fill("general");
     await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByText("Find a replacement time for Demo Patient 0049").click();
@@ -886,7 +886,7 @@ test("staff queue admission retries with the same policy and instance", { timeou
     await page.route("**/api/appointments?date=*", route => route.fulfill({ json: [{ id: 51, instance: "instance", alias: "Demo Patient 0051", service: "general", status: "scheduled" }] }));
     const calls = [];
     await page.route("**/api/appointments/51/queue", async route => { calls.push({ headers: route.request().headers(), body: route.request().postData() }); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { id: 1 } }); });
-    await page.goto(baseURL + "/staff/"); await page.getByRole("button", { name: "Load outpatient queue" }).click();
+    await page.goto(baseURL + "/staff/#queue"); await page.getByRole("button", { name: "Load outpatient queue" }).click();
     await page.getByLabel("Queue action reason").fill("Arrived"); await page.getByLabel("Visit kind").selectOption("walk_in");
     await page.getByRole("button", { name: "Admit to queue" }).click(); await page.getByRole("button", { name: "Retry queue action" }).click();
     await page.getByRole("region", { name: "Unconfirmed queue action" }).waitFor({ state: "hidden" });
@@ -904,7 +904,7 @@ test("scheduling admin publishes a policy with recoverable session-bound retry",
     await page.route("**/api/cancellation-reviews", route => route.fulfill({ status: 403, json: { error: "Forbidden" } }));
     const calls = [];
     await page.route("**/api/queue-policy", async route => { calls.push({ headers: route.request().headers(), body: route.request().postData() }); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { version: 1 } }); });
-    await page.goto(baseURL + "/staff/");
+    await page.goto(baseURL + "/staff/#follow-up");
     await page.getByRole("heading", { name: "Reception policy administration" }).waitFor();
     await page.getByLabel("Policy reason").fill("Approved outpatient queue");
     await page.getByRole("button", { name: "Publish queue policy" }).click();
