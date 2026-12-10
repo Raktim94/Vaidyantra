@@ -290,22 +290,24 @@ func (a app) changeCancellationReview(w http.ResponseWriter, r *http.Request) {
 }
 
 type cancellationWorkItem struct {
-	ID             int64      `json:"id"`
-	AppointmentID  int        `json:"appointmentId"`
-	Instance       string     `json:"instance"`
-	Alias          string     `json:"alias"`
-	OriginalStatus string     `json:"originalStatus"`
-	Reason         string     `json:"reason"`
-	RequesterID    string     `json:"requesterId"`
-	OwnerID        string     `json:"ownerId"`
-	ReceiverID     *string    `json:"receiverId"`
-	Status         string     `json:"status"`
-	Revision       int64      `json:"revision"`
-	CreatedAt      time.Time  `json:"createdAt"`
-	LastEscalation *string    `json:"lastEscalation"`
-	PolicyVersion  *int       `json:"policyVersion"`
-	DueAt          *time.Time `json:"dueAt"`
-	Overdue        *bool      `json:"overdue"`
+	ID                 int64      `json:"id"`
+	AppointmentID      int        `json:"appointmentId"`
+	Instance           string     `json:"instance"`
+	Alias              string     `json:"alias"`
+	OriginalStatus     string     `json:"originalStatus"`
+	Reason             string     `json:"reason"`
+	RequesterID        string     `json:"requesterId"`
+	OwnerID            string     `json:"ownerId"`
+	ReceiverID         *string    `json:"receiverId"`
+	Status             string     `json:"status"`
+	Revision           int64      `json:"revision"`
+	CreatedAt          time.Time  `json:"createdAt"`
+	LastEscalation     *string    `json:"lastEscalation"`
+	PolicyVersion      *int       `json:"policyVersion"`
+	DueAt              *time.Time `json:"dueAt"`
+	Overdue            *bool      `json:"overdue"`
+	EscalationStaffID  *string    `json:"escalationStaffId"`
+	EscalationEligible *bool      `json:"escalationEligible"`
 }
 
 func (a app) cancellationWorklist(w http.ResponseWriter, r *http.Request) {
@@ -313,7 +315,8 @@ func (a app) cancellationWorklist(w http.ResponseWriter, r *http.Request) {
  c.requester_id::text,c.owner_id::text,c.receiver_id::text,c.status,c.revision,c.created_at,
  (SELECT e.detail FROM cancellation_review_events e WHERE e.review_id=c.id AND e.action='escalation_noted' ORDER BY e.id DESC LIMIT 1),
  c.policy_version, c.created_at + pcy.due_minutes * interval '1 minute',
- CASE WHEN pcy.version IS NULL THEN NULL ELSE clock_timestamp() >= c.created_at + pcy.due_minutes * interval '1 minute' END
+ CASE WHEN pcy.version IS NULL THEN NULL ELSE clock_timestamp() >= c.created_at + pcy.due_minutes * interval '1 minute' END,
+ pcy.escalation_staff_id::text, CASE WHEN pcy.escalation_staff_id IS NULL THEN NULL ELSE EXISTS(SELECT FROM staff_accounts ea JOIN staff_grants eg ON eg.staff_id=ea.id JOIN staff_facility ef ON ef.id=eg.facility_id WHERE ea.id=pcy.escalation_staff_id AND ea.enabled AND eg.role='receptionist' AND ef.singleton) END
  FROM cancellation_reviews c LEFT JOIN cancellation_review_policies pcy ON pcy.version=c.policy_version JOIN appointments a ON a.id=c.appointment_id JOIN patients p ON p.id=a.patient_id
  JOIN demo_instance d ON d.id=c.instance_id WHERE c.status<>'resolved' ORDER BY c.created_at,c.id`)
 	if err != nil {

@@ -61,3 +61,6 @@ CREATE TABLE IF NOT EXISTS cancellation_review_policies (
 CREATE OR REPLACE TRIGGER immutable_cancellation_review_policies BEFORE UPDATE OR DELETE ON cancellation_review_policies
  FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
 ALTER TABLE cancellation_reviews ADD COLUMN IF NOT EXISTS policy_version integer REFERENCES cancellation_review_policies(version);
+
+-- Older policies have no configured escalation contact.
+ALTER TABLE cancellation_review_policies ADD COLUMN IF NOT EXISTS escalation_staff_id uuid REFERENCES staff_accounts(id);
