@@ -196,3 +196,38 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     await browser.close();
   }
 });
+
+test("registration stops at a near match and the receptionist reviews it", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(10_000);
+    await signIn(page, "Demo receptionist");
+    const register = page.getByRole("region", { name: "Register a patient" });
+    const fill = async (code, name, born) => {
+      await register.getByLabel("Code for the new chart").fill(code);
+      await register.getByLabel("Full name").fill(name);
+      await register.getByLabel("Birth date (optional)").fill(born);
+      await register.getByRole("button", { name: "Register patient" }).click();
+    };
+    await fill("7741", "Meera Nair", "2016-04-02");
+    await page.getByText("Registered Demo Patient 7741.").waitFor();
+
+    // Same name: nothing is created, the candidate is listed.
+    await fill("7742", "  meera   nair ", "");
+    await register.getByRole("heading", { name: "Possible existing patient" }).waitFor();
+    await register.getByText("Demo Patient 7741").waitFor();
+    assert.equal(await page.getByText("Registered Demo Patient 7742.").count(), 0);
+
+    // The candidate can be opened for comparison.
+    await register.getByRole("button", { name: "Open record" }).click();
+    await page.getByText("Recorded: 2016-04-02").waitFor();
+
+    // After review, a different person is registered separately.
+    await fill("7742", "Meera Nair", "2011-09-09");
+    await register.getByRole("button", { name: /different person/ }).click();
+    await page.getByText("Registered Demo Patient 7742.").waitFor();
+  } finally {
+    await browser.close();
+  }
+});
