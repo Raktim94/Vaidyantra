@@ -58,3 +58,9 @@
 ## 8 December 2026 — account disabling invalidates sessions
 
 - On isolated LOQ, Go vet and race tests, the production web build, and all 15 Chromium checks passed. The PostgreSQL regression confirms that two old sessions stay invalid after account re-enable and a freshly issued session works.
+
+## 10 December 2026 — birth-date correction history (#6, first slice)
+
+- Added a nullable patient birth date, an append-only amendment ledger (prior value, new value, reason, session actor, request key), a compare-and-set correction endpoint and a history endpoint, both staff mode only. A database trigger rejects edits and deletes of history rows.
+- Go vet, race-detector tests and the new PostgreSQL integration test passed on the LOQ against a fresh embedded PostgreSQL 18. The test covers role denial, wrong database, invalid and future dates, missing patient, replay and key reuse with different details, a stale form that cannot overwrite a recorded value, preserved prior values with the correct actor, and immutability.
+- Not covered: browser UI for corrections, an identity steward role, near-match detection and temporary-ID reconciliation. #6 stays open.
