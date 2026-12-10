@@ -84,3 +84,93 @@ func checkMessageDrafts(t *testing.T, ctx context.Context, db *pgxpool.Pool, sta
 		t.Fatalf("missing draft: %s", rows)
 	}
 }
+
+func checkProviderAbsence(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff app, reception, admin, instance string) {
+	t.Helper()
+	handler := staff.routes()
+	call := func(method, path, body, token, key string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest(method, path, strings.NewReader(body)).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Demo-Instance", instance)
+		r.Header.Set("Idempotency-Key", key)
+		if token != "" {
+			r.AddCookie(staffSessionCookie(token))
+			r.Header.Set("X-CSRF-Token", csrfToken(token))
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s %s got %d want %d: %s", method, path, w.Code, want, w.Body)
+		}
+		return w.Body.String()
+	}
+	const general = `{"provider":"general","date":"2031-02-01","reason":"sick"}`
+	call("POST", "/api/provider-absences", general, reception, "absence", 403)
+	call("POST", "/api/provider-absences", `{"provider":"general","date":"2031-02-01","reason":"holiday"}`, admin, "bad-reason", 400)
+	call("POST", "/api/provider-absences", `{"provider":"general","date":"2031-02-30","reason":"sick"}`, admin, "bad-date", 400)
+	first := call("POST", "/api/provider-absences", general, admin, "absence", 201)
+	if replay := call("POST", "/api/provider-absences", general, admin, "absence", 200); replay != first {
+		t.Fatal("absence replay changed")
+	}
+	call("POST", "/api/provider-absences", `{"provider":"general","date":"2031-02-01","reason":"leave"}`, admin, "absence", 409)
+	call("POST", "/api/provider-absences", general, admin, "absence-again", 409)
+	var absence providerAbsence
+	if err := json.Unmarshal([]byte(first), &absence); err != nil {
+		t.Fatal(err)
+	}
+	call("GET", "/api/provider-absences?date=2031-02-01", "", "", "", 401)
+	if rows := call("GET", "/api/provider-absences?date=2031-02-01", "", reception, "", 200); !strings.Contains(rows, `"provider":"general"`) {
+		t.Fatalf("missing absence: %s", rows)
+	}
+	if rows := call("GET", "/api/provider-absences?date=2031-02-02", "", reception, "", 200); rows != "[]\n" && rows != "[]" {
+		t.Fatalf("absence leaked to another date: %s", rows)
+	}
+
+	var affected []struct {
+		ID        int
+		AbsenceID *int64
+	}
+	body := call("GET", "/api/appointments/affected?date=2031-02-01&provider=general", "", reception, "", 200)
+	if err := json.Unmarshal([]byte(body), &affected); err != nil || len(affected) == 0 {
+		t.Fatalf("no affected bookings: %v %s", err, body)
+	}
+	for _, row := range affected {
+		if row.AbsenceID == nil || *row.AbsenceID != absence.ID {
+			t.Fatalf("affected row lacks absence: %s", body)
+		}
+	}
+	if other := call("GET", "/api/appointments/affected?date=2031-02-01&provider=follow-up", "", reception, "", 200); strings.Contains(other, `"absenceId":`+fmt.Sprint(absence.ID)) {
+		t.Fatalf("absence attached to another provider: %s", other)
+	}
+
+	call("POST", "/api/message-templates", `{"purpose":"absence","body":"Your clinician is away: {{delay}}"}`, admin, "absence-bad-template", 400)
+	tmplBody := call("POST", "/api/message-templates", `{"purpose":"absence","body":"Your clinician cannot see you that day. Reception will help you rebook."}`, admin, "absence-template", 201)
+	var tmpl messageTemplate
+	if err := json.Unmarshal([]byte(tmplBody), &tmpl); err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/api/appointments/%d/message-drafts", affected[0].ID)
+	with := fmt.Sprintf(`{"templateId":%d,"absenceId":%d}`, tmpl.ID, absence.ID)
+	call("POST", path, fmt.Sprintf(`{"templateId":%d}`, tmpl.ID), reception, "absence-draft-missing", 400)
+	call("POST", path, fmt.Sprintf(`{"templateId":%d,"absenceId":%d,"delayId":1}`, tmpl.ID, absence.ID), reception, "absence-draft-delay", 400)
+	created := call("POST", path, with, reception, "absence-draft", 201)
+	if !strings.Contains(created, fmt.Sprintf(`"absenceId":%d`, absence.ID)) {
+		t.Fatalf("draft lacks absence: %s", created)
+	}
+	if replay := call("POST", path, with, reception, "absence-draft", 200); replay != created {
+		t.Fatal("absence draft changed on retry")
+	}
+	call("POST", path, fmt.Sprintf(`{"templateId":%d,"absenceId":%d}`, tmpl.ID, absence.ID+1000), reception, "absence-draft", 409)
+
+	// An absence for a different provider does not cover this booking.
+	var other providerAbsence
+	otherBody := call("POST", "/api/provider-absences", `{"provider":"follow-up","date":"2031-02-01","reason":"training"}`, admin, "absence-other", 201)
+	if err := json.Unmarshal([]byte(otherBody), &other); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", path, fmt.Sprintf(`{"templateId":%d,"absenceId":%d}`, tmpl.ID, other.ID), reception, "absence-draft-wrong-provider", 409)
+	if _, err := db.Exec(ctx, `UPDATE provider_absences SET reason='other' WHERE id=$1`, absence.ID); err == nil {
+		t.Fatal("declared absences must be immutable")
+	}
+}
