@@ -638,6 +638,30 @@ test("staff can inspect handoff history without losing the current owner", { tim
   } finally { await browser.close(); }
 });
 
+test("staff can record an escalation note without transferring ownership", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(8_000);
+    const review = { id: 9, instance: "instance", alias: "Demo Patient 0009", reason: "Review", ownerId: "owner", receiverId: "receiver", status: "open", revision: 2, lastEscalation: null };
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf", instance: "instance" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [review] }));
+    let submitted;
+    await page.route("**/api/cancellation-reviews/9/actions", route => {
+      submitted = route.request().postDataJSON();
+      review.lastEscalation = submitted.detail; review.revision++;
+      return route.fulfill({ json: { id: 1 } });
+    });
+    await page.goto(baseURL + "/staff/");
+    await page.getByText(/do not send notifications or change ownership/).waitFor();
+    await page.getByLabel("Action reason or evidence").fill("Asked the duty lead for help");
+    await page.getByRole("button", { name: "Record escalation note" }).click();
+    await page.getByText("Latest escalation note: Asked the duty lead for help").waitFor();
+    assert.equal(submitted.action, "escalation_noted");
+    assert.equal(submitted.expectedRevision, 2);
+    await page.getByText(/owner owner.*offered to receiver/).waitFor();
+  } finally { await browser.close(); }
+});
+
 test("staff can offer a review and recover from a rejected receiver", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch();
   try {
