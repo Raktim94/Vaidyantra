@@ -7,7 +7,7 @@ import { PolicyAdmin } from "./policy-admin";
 import { ReviewHistory } from "./review-history";
 
 type Session = { staffId: string; role: string; csrfToken: string; instance: string };
-type Review = { id: number; instance: string; alias: string; reason: string; ownerId: string; receiverId: string | null; status: string; revision: number; lastEscalation: string | null; policyVersion?: number | null; dueAt?: string | null; overdue?: boolean | null; escalationStaffId?: string | null; escalationEligible?: boolean | null };
+type Review = { id: number; instance: string; alias: string; reason: string; ownerId: string; receiverId: string | null; status: string; revision: number; lastEscalation: string | null; policyVersion?: number | null; dueAt?: string | null; overdue?: boolean | null; escalationStaffId?: string | null; escalationEligible?: boolean | null; escalationWorkId?: number | null; escalationWorkState?: string | null };
 type Intent = { id: number; instance: string; actor: string; key: string; action: "accepted" | "declined" | "resolved" | "offered" | "unavailable" | "escalation_noted"; detail: string; receiverId?: string; expectedRevision?: number };
 const storageKey = "vaidyantra.staff.review.pending.v1";
 
@@ -100,6 +100,7 @@ export default function StaffWorkspace() {
         <strong>{review.alias}</strong> · {review.reason} · {review.status} · owner {review.ownerId}
         {review.receiverId && <> · offered to {review.receiverId}</>}
         {review.dueAt ? <p>Response target: {new Date(review.dueAt).toLocaleString()} {review.overdue ? "(overdue)" : ""} · policy {review.policyVersion}</p> : <p>No response target assigned.</p>}
+        {review.escalationWorkId && <p>Escalation work #{review.escalationWorkId}: {review.escalationWorkState}. The review owner remains responsible; no notification has been sent.</p>}
         {review.escalationStaffId && <p>Escalation contact: {review.escalationStaffId} {review.escalationEligible ? "(eligible)" : "(unavailable)"}. Contact is not notified automatically.</p>}
         {review.lastEscalation && <p>Latest escalation note: {review.lastEscalation}</p>}
         <ReviewHistory key={`${session.staffId}:${session.instance}:${review.id}`} reviewId={review.id} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} />

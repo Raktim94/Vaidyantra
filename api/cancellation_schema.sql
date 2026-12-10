@@ -64,3 +64,20 @@ ALTER TABLE cancellation_reviews ADD COLUMN IF NOT EXISTS policy_version integer
 
 -- Older policies have no configured escalation contact.
 ALTER TABLE cancellation_review_policies ADD COLUMN IF NOT EXISTS escalation_staff_id uuid REFERENCES staff_accounts(id);
+
+-- One durable escalation work item per review with a configured contact. Its
+-- availability is derived from the recorded deadline; it does not send a message.
+CREATE TABLE IF NOT EXISTS cancellation_escalation_work (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ review_id bigint NOT NULL UNIQUE REFERENCES cancellation_reviews(id),
+ contact_id uuid NOT NULL REFERENCES staff_accounts(id),
+ due_at timestamptz NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+-- Backfill reviews created before this work item existed, including resolved
+-- reviews, so the historical policy and deadline remain traceable.
+INSERT INTO cancellation_escalation_work(review_id,contact_id,due_at)
+ SELECT c.id,p.escalation_staff_id,c.created_at + p.due_minutes * interval '1 minute'
+ FROM cancellation_reviews c JOIN cancellation_review_policies p ON p.version=c.policy_version
+ WHERE p.escalation_staff_id IS NOT NULL
+ ON CONFLICT(review_id) DO NOTHING;
