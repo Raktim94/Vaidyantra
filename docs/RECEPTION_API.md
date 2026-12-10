@@ -163,6 +163,7 @@ A receptionist can correct a birth date; every correction keeps its history. Ste
 - A near match returns 409 with up to ten candidates (`id` and `alias` only) and creates nothing.
 - Register again with `confirmDistinct: true` once a person has reviewed the candidates and decided this is a different patient. Twins and same-name patients end up as separate charts.
 - Charts are never merged or reused automatically. Registrations that supply a name are serialized so two simultaneous requests cannot both skip the review.
+- The staff workspace shows the candidates beside the registration form, lets a person open each record to compare birth dates, and registers separately only after an explicit confirmation.
 - Matching is exact after normalization, so spelling variants and transliterations are not caught yet.
 
 ## Shared phone contacts
