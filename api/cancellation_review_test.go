@@ -83,6 +83,19 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 	if list := call("GET", "/api/cancellation-reviews", "", reception, "", 200); !strings.Contains(list, `"policyVersion":1`) || !strings.Contains(list, `"overdue":false`) {
 		t.Fatalf("missing due policy: %s", list)
 	}
+	var workCount int
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM cancellation_escalation_work WHERE review_id=$1 AND contact_id=$2::text::uuid AND due_at=$3`, receipt.ID, receiverID, receipt.CreatedAt.Add(time.Hour)).Scan(&workCount); err != nil || workCount != 1 {
+		t.Fatalf("escalation work was not created exactly once with the policy deadline: %d %v", workCount, err)
+	}
+	if list := call("GET", "/api/cancellation-reviews", "", reception, "", 200); !strings.Contains(list, `"escalationWorkState":"scheduled"`) {
+		t.Fatalf("missing scheduled work: %s", list)
+	}
+	if _, err = db.Exec(ctx, `UPDATE cancellation_escalation_work SET due_at=clock_timestamp() - interval '1 minute' WHERE review_id=$1`, receipt.ID); err != nil {
+		t.Fatal(err)
+	}
+	if list := call("GET", "/api/cancellation-reviews", "", reception, "", 200); !strings.Contains(list, `"escalationWorkState":"actionable"`) {
+		t.Fatalf("overdue work not actionable: %s", list)
+	}
 	if list := call("GET", "/api/cancellation-reviews", "", reception, "", 200); !strings.Contains(list, `"escalationStaffId":"`+receiverID+`"`) || !strings.Contains(list, `"escalationEligible":true`) {
 		t.Fatalf("missing configured contact: %s", list)
 	}
@@ -174,6 +187,9 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 	}
 	if replay := call("POST", action, `{"action":"accepted","detail":"Accepted","expectedRevision":5}`, receiver, "accept", 200); replay != accepted {
 		t.Fatal("action receipt changed after resolution")
+	}
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM cancellation_escalation_work WHERE review_id=$1`, receipt.ID).Scan(&workCount); err != nil || workCount != 1 {
+		t.Fatalf("resolved work history lost: %d %v", workCount, err)
 	}
 	if list := call("GET", "/api/cancellation-reviews", "", reception, "", 200); strings.Contains(list, fmt.Sprintf(`"id":%d`, receipt.ID)) {
 		t.Fatalf("resolved review remains open: %s", list)
