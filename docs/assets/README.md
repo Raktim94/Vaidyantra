@@ -1,7 +1,8 @@
 # README visual assets
 
-- `overview.svg`: decorative, code-authored project banner. Its flow summarizes implemented reception steps; it is not an application screenshot or official medical symbol.
-- `reception-desktop.png`: actual 1440px Chromium capture from the 8 December 2026 isolated LOQ reception checks, after registration, booking, check-in and handoff.
-- `reception-recovery-mobile.png`: actual 375px Chromium capture from the 8 December 2026 isolated LOQ recovery checks, showing a saved request and explicit retry after page closure.
+- `overview.svg`: decorative, code-authored project banner, not an application screenshot or official medical symbol.
+- `reception-desktop.png`, `reception-tablet.png` and `reception-mobile.png`: 1440px, 768px and 375px Chromium captures of the synthetic reception workflow.
+- `reception-dark.png`: desktop reception in dark theme.
+- `reception-recovery-mobile.png`: mobile booking recovery with a saved request and explicit retry.
 
-All displayed patients, dates, IDs and appointments are synthetic fixtures. Capture dates describe when checks ran, not the future fixture dates displayed in the UI. Screenshots illustrate the tested states; they do not establish production, clinical or formal accessibility qualification. See [verification](../../VERIFICATION.md).
+The screenshots were captured on 10 December 2026 during isolated LOQ checks. All displayed patients, dates, IDs and appointments are synthetic fixtures; the capture date is not the future fixture date displayed in the UI. These images illustrate tested states and do not establish clinical, production or formal accessibility qualification. See [verification](../../VERIFICATION.md).

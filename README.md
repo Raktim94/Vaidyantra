@@ -2,7 +2,7 @@
 
 <img src="docs/assets/overview.svg" alt="Vaidyantra: hospital operations, starting at reception. Find a patient, book a time, manage arrivals." width="100%">
 
-# Vaidyantra
+# Vaidyantra — Open-Source Hospital Management Software
 
 **Hospital management software · Outpatient reception first**
 
@@ -12,24 +12,35 @@
 [![Go](https://img.shields.io/badge/API-Go-00add8)](api/go.mod)
 [![PostgreSQL](https://img.shields.io/badge/data-PostgreSQL-4169e1)](api/schema.sql)
 
-[Run the demo](#run-the-demo) · [Screenshots](#screenshots) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md)
+[Run the demo](#run-the-hospital-reception-demo) · [Screenshots](#screenshots) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 </div>
 
-Vaidyantra is hospital management software that starts at outpatient reception. The first working release gives reception staff a way to find a patient, book an appointment, and track the visit from arrival to handoff.
+Vaidyantra is an open-source hospital management software project focused first on outpatient reception. Its synthetic demo supports patient registration, appointment scheduling, check-in and queue handoff. A Go API, PostgreSQL and a Next.js frontend provide the foundation for broader hospital workflows.
 
-> **Current release:** a loopback demo using synthetic records, one facility and no staff sign-in. Use it to explore reception workflows. Staff identity, authorization and facility policy are prerequisites for a hospital pilot. See the [roadmap](ROADMAP.md).
+> **Status: synthetic demo, not clinical software.** The default loopback demo uses synthetic records and one facility. A separate staff API mode provides session and permission controls for integration testing; browser sign-in and a real identity provider are not yet available. Facility validation, security and operational review are required before a pilot. See the [roadmap](ROADMAP.md).
 
 ## Screenshots
 
-Actual Chromium captures from isolated LOQ checks on 8 December 2026, using synthetic data. The desktop view shows reception handoff; the mobile view shows explicit recovery after an interrupted booking. These are interface examples, not evidence of a clinical consultation.
+Actual Chromium captures from the isolated LOQ run on 10 December 2026, using synthetic data. The handoff shown records reception progress, not a clinical consultation.
 
-![Desktop reception workspace with patient lookup, booking controls and a handed-off synthetic appointment](docs/assets/reception-desktop.png)
+![Desktop outpatient reception with patient lookup, appointment booking and a synthetic handoff](docs/assets/reception-desktop.png)
 
 <details>
-<summary>Mobile booking recovery at 375px</summary>
+<summary>Tablet and mobile reception views</summary>
 
-<img src="docs/assets/reception-recovery-mobile.png" alt="Mobile front desk with a saved synthetic booking request and explicit Retry original booking button" width="300">
+![Tablet outpatient reception workspace](docs/assets/reception-tablet.png)
+
+<img src="docs/assets/reception-mobile.png" alt="Mobile outpatient reception with a synthetic appointment queue" width="300">
+
+</details>
+
+<details>
+<summary>Dark theme and booking recovery</summary>
+
+![Dark theme outpatient reception workspace](docs/assets/reception-dark.png)
+
+<img src="docs/assets/reception-recovery-mobile.png" alt="Mobile reception showing an explicit retry for a saved synthetic booking request" width="300">
 
 </details>
 
@@ -45,9 +56,17 @@ The reception workspace follows a shared semantic token palette with light/dark 
 
 Browser recovery stores only the synthetic patient ID, service, local time, request key and demo database ID. Keep this site’s browser data until requests are resolved. Storage denial blocks new bookings; clearing browser data or changing browser/origin removes this recovery path. A replaced demo database rejects old intents before booking. Queue actions and history also carry the displayed row’s database identity, so a stale row cannot target a reused appointment ID.
 
-The current release is a loopback demo with synthetic data. A hospital pilot requires staff accounts and authorization, facility-specific workflows, and operational review. Clinical, pharmacy, finance, patient portal, and native client capabilities are covered in the design documents.
+### Staff workflows in the synthetic API
 
-## Run the demo
+The staff-mode API and workspace include authorized rescheduling, affected-appointment and follow-up lists, delay and notice-attempt records, outpatient queue policy, and cancellation reviews with ownership, offers, response targets and escalation work. Some administrative functions require a staff session provisioned for integration testing; browser sign-in remains pending. See the [reception API](docs/RECEPTION_API.md) and [staff session decision](docs/decisions/STAFF_SESSION_FOUNDATION.md).
+
+Cancellation review creates an internal notification intent when escalation is configured. It does not send a message: delivery processing, a provider and failure-review handling remain open. Message drafts and recorded contact attempts likewise do not imply delivery. Clinical, pharmacy, finance, patient portal and native client capabilities remain proposals in the design documents.
+
+### Who is this for?
+
+Developers and contributors can explore an outpatient reception and appointment management prototype, review the Go and PostgreSQL workflows, or help advance the [open roadmap](ROADMAP.md). It is not ready for real patient information or hospital deployment.
+
+## Run the hospital reception demo
 
 Prerequisites are Node.js 26, Go 1.26.8 or later, and PostgreSQL 18. Provision an empty PostgreSQL database dedicated to demo data and supply its connection string.
 
