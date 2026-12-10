@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -44,6 +45,18 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 		}
 		return w.Body.String()
 	}
+	policyPath := "/api/cancellation-review-policy"
+	if got := call("GET", policyPath, "", admin, "", 200); !strings.Contains(got, `"version":0`) {
+		t.Fatalf("unexpected initial policy: %s", got)
+	}
+	policy := `{"dueMinutes":60,"reason":"Synthetic response target"}`
+	call("POST", policyPath, policy, reception, "review-policy", 403)
+	firstPolicy := call("POST", policyPath, policy, admin, "review-policy", 201)
+	if replay := call("POST", policyPath, policy, admin, "review-policy", 200); replay != firstPolicy {
+		t.Fatal("policy replay changed")
+	}
+	call("POST", policyPath, `{"dueMinutes":30,"reason":"Changed"}`, admin, "review-policy", 409)
+	call("POST", policyPath, `{"dueMinutes":0,"reason":"Invalid"}`, admin, "invalid-policy", 400)
 	var appointmentID int
 	if err = db.QueryRow(ctx, `SELECT id FROM appointments WHERE status='handed_off' ORDER BY id LIMIT 1`).Scan(&appointmentID); err != nil {
 		t.Fatal(err)
@@ -59,6 +72,15 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 	var receipt cancellationReceipt
 	if err = json.Unmarshal([]byte(first), &receipt); err != nil {
 		t.Fatal(err)
+	}
+	call("POST", policyPath, `{"dueMinutes":30,"reason":"New target"}`, admin, "review-policy-2", 201)
+	var version int
+	var due time.Time
+	if err = db.QueryRow(ctx, `SELECT c.policy_version,c.created_at + p.due_minutes * interval '1 minute' FROM cancellation_reviews c JOIN cancellation_review_policies p ON p.version=c.policy_version WHERE c.id=$1`, receipt.ID).Scan(&version, &due); err != nil || version != 1 || !due.Equal(receipt.CreatedAt.Add(time.Hour)) {
+		t.Fatalf("review policy snapshot: %d %v %v", version, due, err)
+	}
+	if list := call("GET", "/api/cancellation-reviews", "", reception, "", 200); !strings.Contains(list, `"policyVersion":1`) || !strings.Contains(list, `"overdue":false`) {
+		t.Fatalf("missing due policy: %s", list)
 	}
 	action := fmt.Sprintf("/api/cancellation-reviews/%d/actions", receipt.ID)
 	// A committed pre-upgrade action can still be replayed without a revision.
