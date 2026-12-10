@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -14,7 +17,15 @@ type providerAbsence struct {
 	Date       string    `json:"date"`
 	Reason     string    `json:"reason"`
 	DeclaredAt time.Time `json:"declaredAt"`
+	// Status is active, withdrawn or returned. The declaration itself never changes.
+	Status     string     `json:"status"`
+	Note       *string    `json:"note"`
+	ResolvedAt *time.Time `json:"resolvedAt"`
 }
+
+// absenceColumns reads a declaration with its single resolution event, if any.
+const absenceColumns = `p.id,p.provider,p.absence_date::text,p.reason,p.declared_at,COALESCE(e.kind,'active'),e.note,e.recorded_at`
+const absenceFrom = ` provider_absences p LEFT JOIN provider_absence_events e ON e.absence_id=p.id `
 
 // Declare that a provider cannot see patients on a facility date. This records
 // the reason and actor for the affected-bookings worklist; it does not cancel,
@@ -51,9 +62,8 @@ func (a app) declareAbsence(w http.ResponseWriter, r *http.Request) {
 	}
 	actor := requestStaffPrincipal(r).StaffID
 	var saved providerAbsence
-	read := `SELECT id,provider,absence_date::text,reason,declared_at FROM provider_absences WHERE instance_id=$1::text::uuid AND `
-	err = tx.QueryRow(ctx, read+`staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).
-		Scan(&saved.ID, &saved.Provider, &saved.Date, &saved.Reason, &saved.DeclaredAt)
+	err = tx.QueryRow(ctx, `SELECT `+absenceColumns+` FROM`+absenceFrom+`WHERE p.instance_id=$1::text::uuid AND p.staff_id=$2::text::uuid AND p.request_key=$3`, instance, actor, key).
+		Scan(&saved.ID, &saved.Provider, &saved.Date, &saved.Reason, &saved.DeclaredAt, &saved.Status, &saved.Note, &saved.ResolvedAt)
 	if err == nil {
 		if saved.Provider != input.Provider || saved.Date != input.Date || saved.Reason != input.Reason {
 			problem(w, 409, "This absence key was already used for different details.")
@@ -66,14 +76,25 @@ func (a app) declareAbsence(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO provider_absences(provider,absence_date,reason,staff_id,instance_id,request_key)
- VALUES($1,$2::date,$3,$4::text::uuid,$5::text::uuid,$6) ON CONFLICT DO NOTHING
- RETURNING id,provider,absence_date::text,reason,declared_at`, input.Provider, day.Format(time.DateOnly), input.Reason, actor, instance, key).
-		Scan(&saved.ID, &saved.Provider, &saved.Date, &saved.Reason, &saved.DeclaredAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		problem(w, 409, "This provider already has a declared absence on that date.")
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('absence:' || $1::text || ':' || $2::text || ':' || $3::text))`, instance, input.Provider, day.Format(time.DateOnly)); err != nil {
+		databaseError(w, err)
 		return
 	}
+	var inEffect bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM provider_absences p WHERE p.instance_id=$1::text::uuid AND p.provider=$2 AND p.absence_date=$3::date
+ AND NOT EXISTS (SELECT 1 FROM provider_absence_events e WHERE e.absence_id=p.id))`, instance, input.Provider, day.Format(time.DateOnly)).Scan(&inEffect); err != nil {
+		databaseError(w, err)
+		return
+	}
+	if inEffect {
+		problem(w, 409, "This provider already has an absence in effect on that date. Withdraw it first if it was a mistake.")
+		return
+	}
+	saved.Status = "active"
+	err = tx.QueryRow(ctx, `INSERT INTO provider_absences(provider,absence_date,reason,staff_id,instance_id,request_key)
+ VALUES($1,$2::date,$3,$4::text::uuid,$5::text::uuid,$6)
+ RETURNING id,provider,absence_date::text,reason,declared_at`, input.Provider, day.Format(time.DateOnly), input.Reason, actor, instance, key).
+		Scan(&saved.ID, &saved.Provider, &saved.Date, &saved.Reason, &saved.DeclaredAt)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -91,8 +112,8 @@ func (a app) providerAbsences(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Choose a facility date.")
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT p.id,p.provider,p.absence_date::text,p.reason,p.declared_at
- FROM provider_absences p JOIN demo_instance d ON d.id=p.instance_id WHERE p.absence_date=$1::date ORDER BY p.id`, day.Format(time.DateOnly))
+	rows, err := a.db.Query(r.Context(), `SELECT `+absenceColumns+`
+ FROM`+absenceFrom+`JOIN demo_instance d ON d.id=p.instance_id WHERE p.absence_date=$1::date ORDER BY p.id`, day.Format(time.DateOnly))
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -118,7 +139,8 @@ func (a app) affectedAppointments(w http.ResponseWriter, r *http.Request) {
 		SELECT a.id, d.id::text, p.alias, a.service, a.starts_at, a.status,
         COALESCE((SELECT max(id) FROM appointment_delays WHERE appointment_id=a.id AND instance_id=d.id),0),
         COALESCE((SELECT max(id) FROM appointment_notice_attempts WHERE appointment_id=a.id AND instance_id=d.id),0),
-        (SELECT pa.id FROM provider_absences pa WHERE pa.instance_id=d.id AND pa.provider=$3 AND pa.absence_date=$4::date)
+        (SELECT pa.id FROM provider_absences pa WHERE pa.instance_id=d.id AND pa.provider=$3 AND pa.absence_date=$4::date
+          AND NOT EXISTS (SELECT 1 FROM provider_absence_events pe WHERE pe.absence_id=pa.id))
 		FROM appointments a
 		JOIN facility_scheduling_policies s ON s.version = a.scheduling_policy_version
 		JOIN patients p ON p.id = a.patient_id
@@ -157,4 +179,99 @@ func (a app) affectedAppointments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, 200, result)
+}
+
+// Record that a declaration was a mistake (withdrawn) or that the clinician came
+// back early (returned). The declaration is not edited: one immutable event
+// ends its effect. Drafts already written stay on record; no booking is changed.
+func (a app) resolveAbsence(w http.ResponseWriter, r *http.Request) {
+	key, instance := r.Header.Get("Idempotency-Key"), r.Header.Get("Demo-Instance")
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var input struct {
+		Kind string
+		Note string
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	input.Note = strings.TrimSpace(input.Note)
+	if err != nil || id < 1 || (input.Kind != "withdrawn" && input.Kind != "returned") || input.Note == "" || len(input.Note) > 500 || instance == "" || !requestKey.MatchString(key) {
+		problem(w, 400, "Provide withdrawn or returned, a note of 1–500 bytes, the current database and a request key.")
+		return
+	}
+	ctx := r.Context()
+	tx, err := a.db.Begin(ctx)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	defer tx.Rollback(ctx)
+	if !checkDemoInstance(w, r, tx, instance) || !a.authorizeStaffWrite(w, r, tx, schedulePublish) {
+		return
+	}
+	actor := requestStaffPrincipal(r).StaffID
+	var absenceID int64
+	var kind, note string
+	err = tx.QueryRow(ctx, `SELECT absence_id,kind,note FROM provider_absence_events WHERE instance_id=$1::text::uuid AND staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).Scan(&absenceID, &kind, &note)
+	if err == nil {
+		if absenceID != id || kind != input.Kind || note != input.Note {
+			problem(w, 409, "This request key was already used for different details.")
+			return
+		}
+		replay, lerr := loadAbsence(ctx, tx, id)
+		if lerr != nil {
+			databaseError(w, lerr)
+			return
+		}
+		respond(w, 200, replay)
+		return
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		databaseError(w, err)
+		return
+	}
+	var date time.Time
+	var resolved bool
+	// Lock the declaration so two staff cannot resolve it at once.
+	err = tx.QueryRow(ctx, `SELECT absence_date, EXISTS (SELECT 1 FROM provider_absence_events e WHERE e.absence_id=p.id)
+ FROM provider_absences p WHERE p.id=$1 AND p.instance_id=$2::text::uuid FOR UPDATE`, id, instance).Scan(&date, &resolved)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 404, "Absence not found.")
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	if resolved {
+		problem(w, 409, "This absence was already withdrawn or ended. Refresh the list.")
+		return
+	}
+	today, _ := parseFacilityDate(time.Now().In(a.zone).Format(time.DateOnly), a.zone)
+	if input.Kind == "returned" && date.After(today) {
+		problem(w, 409, "The absence has not started. Withdraw it instead.")
+		return
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO provider_absence_events(absence_id,kind,note,staff_id,instance_id,request_key)
+ VALUES($1,$2,$3,$4::text::uuid,$5::text::uuid,$6)`, id, input.Kind, input.Note, actor, instance, key); err != nil {
+		databaseError(w, err)
+		return
+	}
+	saved, err := loadAbsence(ctx, tx, id)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	if err = tx.Commit(ctx); err != nil {
+		databaseError(w, err)
+		return
+	}
+	respond(w, 201, saved)
+}
+
+func loadAbsence(ctx context.Context, tx pgx.Tx, id int64) (providerAbsence, error) {
+	var saved providerAbsence
+	err := tx.QueryRow(ctx, `SELECT `+absenceColumns+` FROM`+absenceFrom+`WHERE p.id=$1`, id).
+		Scan(&saved.ID, &saved.Provider, &saved.Date, &saved.Reason, &saved.DeclaredAt, &saved.Status, &saved.Note, &saved.ResolvedAt)
+	return saved, err
 }
