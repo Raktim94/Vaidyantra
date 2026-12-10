@@ -144,3 +144,14 @@ Reception registers a walk-in and books an available capacity-backed appointment
 To reprioritize an active admitted visit, send another keyed request with the same visit kind, the current policy version, `"priority":"expedited"` or `"routine"`, and a new reason. Expedited requires the published policy to permit it. The visit kind and original admission time remain stable. Every change retains its staff actor, policy version, reason and timestamp. Exact keyed retries return their saved receipt even after handoff and never recreate a queue entry. Unknown fields, including payment amounts, are rejected. This is outpatient operational ordering; it does not classify emergency urgency or authorize clinical decisions.
 
 `GET /api/outpatient-queue` is staff-only and returns ordered visits, tickets, admission kind and the latest priority/reason. `GET /api/public-queue` intentionally requires no staff session in staff mode and returns only random tickets, service and reception status for today's active admitted visits, in queue order. It exposes no patient/appointment IDs, names, visit times, reasons or staff identities. Tickets leave both active views at administrative handoff. The public endpoint is a display data feed; a kiosk UI, identity-provider integration and clinical queue remain separate work.
+
+## Staff birth-date correction
+
+Staff mode only. `POST /api/patients/{id}/birth-date` takes `birthDate` (`YYYY-MM-DD`, 1900 up to today in the facility zone), a `reason` of 1–500 bytes, and `expectedPrior`, the birth date the staff member saw (omit it when none is recorded). It also needs `Idempotency-Key` and `Demo-Instance` headers and the `reception.write` permission.
+
+- A changed or concurrently corrected value returns 409, so a stale screen cannot overwrite a newer correction.
+- Each accepted correction appends a row holding the prior value, new value, reason and the actor from the server session. Rows cannot be updated or deleted.
+- Replaying the same key with the same details returns the original receipt (200). Reusing it for different details returns 409.
+- `GET /api/patients/{id}/amendments` returns the current birth date and the full correction history.
+
+A receptionist can correct a birth date today. A separate identity steward role, near-match review at registration and temporary-ID reconciliation remain open in #6.

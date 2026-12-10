@@ -1,0 +1,21 @@
+ALTER TABLE patients ADD COLUMN IF NOT EXISTS birth_date date;
+CREATE TABLE IF NOT EXISTS patient_amendments (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ patient_id integer NOT NULL REFERENCES patients(id),
+ field text NOT NULL CHECK (field IN ('birth_date')),
+ prior_value text,
+ new_value text NOT NULL CHECK (length(new_value) BETWEEN 1 AND 64),
+ reason text NOT NULL CHECK (length(reason) BETWEEN 1 AND 500),
+ staff_id uuid NOT NULL, instance_id uuid NOT NULL,
+ request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+ recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(instance_id,staff_id,request_key)
+);
+CREATE INDEX IF NOT EXISTS patient_amendments_by_patient ON patient_amendments(patient_id,id);
+CREATE OR REPLACE TRIGGER immutable_patient_amendments BEFORE UPDATE OR DELETE ON patient_amendments
+ FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
+ALTER TABLE staff_reception_audit DROP CONSTRAINT IF EXISTS staff_reception_audit_action_check,
+ ADD CONSTRAINT staff_reception_audit_action_check CHECK (action IN (
+  'patient.register', 'patient.amend_birth_date', 'appointment.book', 'appointment.hold', 'appointment.checked_in',
+  'appointment.handed_off', 'appointment.cancelled', 'appointment.late', 'appointment.no_show'
+ ));
