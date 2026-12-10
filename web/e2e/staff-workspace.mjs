@@ -7,10 +7,15 @@ import { chromium } from "playwright";
 const baseURL = "http://127.0.0.1:8080";
 const json = { "Content-Type": "application/json" };
 
-async function signIn(page, label) {
+async function openTab(page, name) {
+  await page.getByRole("tab", { name, exact: true }).click();
+  await page.getByRole("tabpanel", { name, exact: true }).waitFor();
+}
+async function signIn(page, label, tab) {
   await page.goto(`${baseURL}/staff/`);
   await page.getByRole("button", { name: label, exact: true }).click();
   await page.getByRole("button", { name: "Sign out" }).waitFor();
+  if (tab) await openTab(page, tab);
 }
 async function signOut(page) {
   await page.getByRole("button", { name: "Sign out" }).click();
@@ -54,7 +59,8 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
 
     await page.reload();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
-    await page.getByLabel("Facility date").first().fill(date);
+    await openTab(page, "Follow-up");
+    await page.getByRole("tabpanel", { name: "Follow-up" }).getByLabel("Facility date").fill(date);
     await page.getByLabel("Provider ID for affected visits").fill("general");
     await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByText(/A clinician absence is declared/).waitFor();
@@ -71,7 +77,8 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     assert.equal(secondBooking.status(), 201, await secondBooking.text());
     await page.reload();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
-    await page.getByLabel("Facility date").first().fill(date);
+    await openTab(page, "Follow-up");
+    await page.getByRole("tabpanel", { name: "Follow-up" }).getByLabel("Facility date").fill(date);
     await page.getByLabel("Provider ID for affected visits").fill("general");
     await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByLabel("Absence message template").selectOption({ index: 1 });
@@ -116,7 +123,7 @@ test("receptionist and identity steward split identity and caregiver decisions",
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10_000);
-    await signIn(page, "Demo receptionist");
+    await signIn(page, "Demo receptionist", "Patients");
     const api = page.context().request;
     const session = await (await api.get(`${baseURL}/api/staff/session`)).json();
     const headers = { ...json, "X-CSRF-Token": session.csrfToken, "Demo-Instance": session.instance };
@@ -159,7 +166,7 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await signOut(page);
 
     // Steward: reinstate the grant, then link the temporary chart.
-    await signIn(page, "Demo identity steward");
+    await signIn(page, "Demo identity steward", "Patients");
     await open("6601");
     await page.getByLabel("Reason for suspend, revoke or reinstate").fill("Authority confirmed");
     await page.getByRole("button", { name: "Reinstate" }).click();
@@ -184,10 +191,10 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     // The second receptionist's staff ID is what the first offers the task to.
     const other = await browser.newContext();
     const otherPage = await other.newPage();
-    await signIn(otherPage, "Second demo receptionist");
+    await signIn(otherPage, "Second demo receptionist", "Tasks");
     const receiverId = (await (await other.request.get(`${baseURL}/api/staff/session`)).json()).staffId;
 
-    await signIn(page, "Demo receptionist");
+    await signIn(page, "Demo receptionist", "Tasks");
     await page.getByLabel("Title").fill("Call the family about the rebooked visit");
     await page.getByLabel("Due", { exact: true }).fill(new Date(Date.now() + 86_400_000).toISOString().slice(0, 16));
     await page.getByRole("button", { name: "Create task" }).click();
@@ -218,7 +225,7 @@ test("registration stops at a near match and the receptionist reviews it", { tim
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10_000);
-    await signIn(page, "Demo receptionist");
+    await signIn(page, "Demo receptionist", "Patients");
     const register = page.getByRole("region", { name: "Register a patient" });
     const fill = async (code, name, born) => {
       await register.getByLabel("Code for the new chart").fill(code);
@@ -288,6 +295,50 @@ test("an administrator withdraws a mistaken absence and records an early return"
     await list.getByRole("button", { name: "Record general return" }).click();
     await page.getByText("Return recorded.").waitFor();
     await list.getByText("returned (Back at noon)").waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
+test("staff sections are tabs with keyboard navigation and a shareable link", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ viewport: { width: 375, height: 800 } });
+    const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    await signIn(page, "Demo receptionist");
+    const names = await page.getByRole("tab").allTextContents();
+    assert.deepEqual(names, ["Queue", "Follow-up", "Patients", "Tasks", "Cancellation reviews"]);
+    await page.getByRole("tab", { name: "Queue", exact: true }).waitFor();
+    assert.equal(await page.getByRole("tab", { name: "Queue" }).getAttribute("aria-selected"), "true");
+    assert.equal(await page.getByRole("tabpanel", { name: "Patients", includeHidden: true }).count(), 1);
+    assert.equal(await page.getByRole("heading", { name: "Patient identity and caregiver access" }).isVisible(), false);
+
+    // Arrow keys move and select; the choice is kept in the address for a shareable link.
+    await page.getByRole("tab", { name: "Queue" }).focus();
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await page.getByRole("tab", { name: "Follow-up" }).getAttribute("aria-selected"), "true");
+    await page.keyboard.press("End");
+    assert.equal(await page.getByRole("tab", { name: "Cancellation reviews" }).getAttribute("aria-selected"), "true");
+    assert.ok(page.url().endsWith("#reviews"));
+    // Browser history or an edited address changes the section without a reload.
+    await page.evaluate(() => { window.location.hash = "tasks"; });
+    await page.getByRole("heading", { name: "Shared tasks" }).waitFor();
+    // A pasted link opens that section.
+    const linked = await context.newPage();
+    await linked.goto(`${baseURL}/staff/#patients`);
+    await linked.getByRole("heading", { name: "Patient identity and caregiver access" }).waitFor();
+    await linked.close();
+    await signOut(page);
+
+    // Roles see only their own sections.
+    await page.getByRole("button", { name: "Demo reception viewer", exact: true }).click();
+    await page.getByRole("button", { name: "Sign out" }).waitFor();
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Queue", "Follow-up", "Patients", "Cancellation reviews"]);
+    await signOut(page);
+    await page.getByRole("button", { name: "Demo scheduling administrator", exact: true }).click();
+    await page.getByRole("button", { name: "Sign out" }).waitFor();
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Policy and absences"]);
   } finally {
     await browser.close();
   }
