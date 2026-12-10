@@ -212,6 +212,7 @@ func checkSharedPhoneContacts(t *testing.T, ctx context.Context, db *pgxpool.Poo
 func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff app, reception, admin, instance string) {
 	t.Helper()
 	handler := staff.routes()
+	steward := stewardSession(t, ctx, db, staff)
 	call := func(method, path, body, token, key string, want int) string {
 		t.Helper()
 		r := httptest.NewRequest(method, path, strings.NewReader(body)).WithContext(ctx)
@@ -256,19 +257,20 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
 	path := fmt.Sprintf("/api/patients/%d/reconcile", temp)
 	body := fmt.Sprintf(`{"targetPatientId":%d,"reason":"Identified from photo ID at the desk."}`, real)
 
+	call("POST", path, body, reception, "rec-receptionist", 403)
 	call("POST", path, body, admin, "rec-admin", 403)
-	call("POST", path, fmt.Sprintf(`{"targetPatientId":%d,"reason":"x"}`, temp), reception, "rec-self", 400)
-	call("POST", path, fmt.Sprintf(`{"targetPatientId":%d,"reason":"  "}`, real), reception, "rec-blank", 400)
-	call("POST", path, `{"targetPatientId":999999,"reason":"x"}`, reception, "rec-missing", 404)
-	call("POST", path, fmt.Sprintf(`{"targetPatientId":%d,"reason":"x"}`, other), reception, "rec-temp-target", 409)
-	call("POST", fmt.Sprintf("/api/patients/%d/reconcile", real), fmt.Sprintf(`{"targetPatientId":%d,"reason":"x"}`, temp), reception, "rec-real-source", 409)
+	call("POST", path, fmt.Sprintf(`{"targetPatientId":%d,"reason":"x"}`, temp), steward, "rec-self", 400)
+	call("POST", path, fmt.Sprintf(`{"targetPatientId":%d,"reason":"  "}`, real), steward, "rec-blank", 400)
+	call("POST", path, `{"targetPatientId":999999,"reason":"x"}`, steward, "rec-missing", 404)
+	call("POST", path, fmt.Sprintf(`{"targetPatientId":%d,"reason":"x"}`, other), steward, "rec-temp-target", 409)
+	call("POST", fmt.Sprintf("/api/patients/%d/reconcile", real), fmt.Sprintf(`{"targetPatientId":%d,"reason":"x"}`, temp), steward, "rec-real-source", 409)
 
-	first := call("POST", path, body, reception, "rec-1", 201)
-	if replay := call("POST", path, body, reception, "rec-1", 200); replay != first {
+	first := call("POST", path, body, steward, "rec-1", 201)
+	if replay := call("POST", path, body, steward, "rec-1", 200); replay != first {
 		t.Fatal("reconciliation replay changed")
 	}
-	call("POST", path, strings.Replace(body, "photo ID", "passport", 1), reception, "rec-1", 409)
-	call("POST", path, body, reception, "rec-2", 409) // already reconciled
+	call("POST", path, strings.Replace(body, "photo ID", "passport", 1), steward, "rec-1", 409)
+	call("POST", path, body, steward, "rec-2", 409) // already reconciled
 
 	// Nothing is rewritten: the earlier visit stays on the temporary chart.
 	var owner int

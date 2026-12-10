@@ -259,6 +259,9 @@ func (a app) changeProxyGrant(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
+	if event == "reinstated" && !a.authorizeStaffWrite(w, r, tx, identityResolve) {
+		return
+	}
 	if revoked || (event == "suspended" && suspended) || (event == "reinstated" && !suspended) {
 		problem(w, 409, "That change does not apply to the grant's current state.")
 		return
@@ -484,7 +487,7 @@ func (a app) proxyAppointmentEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 // Marking an encounter sensitive removes it from every caregiver view. It is a
-// plain flag today; restricting who may unmark it belongs to a steward role.
+// flag that any receptionist can set; only an identity steward can clear it.
 func (a app) setAppointmentSensitivity(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
 	instance := r.Header.Get("Demo-Instance")
@@ -504,6 +507,9 @@ func (a app) setAppointmentSensitivity(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(ctx)
 	if !checkDemoInstance(w, r, tx, instance) || !a.authorizeStaffWrite(w, r, tx, receptionWrite) {
+		return
+	}
+	if !*input.Sensitive && !a.authorizeStaffWrite(w, r, tx, identityResolve) {
 		return
 	}
 	tag, err := tx.Exec(ctx, `UPDATE appointments SET sensitive=$2 WHERE id=$1`, id, *input.Sensitive)
