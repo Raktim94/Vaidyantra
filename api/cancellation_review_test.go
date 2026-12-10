@@ -87,6 +87,10 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 	if err = db.QueryRow(ctx, `SELECT count(*) FROM cancellation_escalation_work WHERE review_id=$1 AND contact_id=$2::text::uuid AND due_at=$3`, receipt.ID, receiverID, receipt.CreatedAt.Add(time.Hour)).Scan(&workCount); err != nil || workCount != 1 {
 		t.Fatalf("escalation work was not created exactly once with the policy deadline: %d %v", workCount, err)
 	}
+	var intentCount int
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM notification_intents ni JOIN cancellation_escalation_work ew ON ew.id=ni.escalation_work_id WHERE ew.review_id=$1 AND ni.recipient_id=$2::text::uuid AND ni.due_at=$3 AND ni.status='queued'`, receipt.ID, receiverID, receipt.CreatedAt.Add(time.Hour)).Scan(&intentCount); err != nil || intentCount != 1 {
+		t.Fatalf("missing or duplicate notification intent: %d %v", intentCount, err)
+	}
 	if list := call("GET", "/api/cancellation-reviews", "", reception, "", 200); !strings.Contains(list, `"escalationWorkState":"scheduled"`) {
 		t.Fatalf("missing scheduled work: %s", list)
 	}
@@ -178,6 +182,9 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 		t.Fatal("acknowledgment replay changed")
 	}
 	call("POST", action, `{"action":"escalation_acknowledged","detail":"Again","expectedRevision":6}`, receiver, "ack-again", 409)
+	if err = db.QueryRow(ctx, `SELECT count(*) FROM notification_intents ni JOIN cancellation_escalation_work ew ON ew.id=ni.escalation_work_id WHERE ew.review_id=$1 AND ni.status='cancelled'`, receipt.ID).Scan(&intentCount); err != nil || intentCount != 1 {
+		t.Fatalf("acknowledgment did not cancel unsent intent: %d %v", intentCount, err)
+	}
 	if list := call("GET", "/api/cancellation-reviews", "", reception, "", 200); !strings.Contains(list, `"escalationWorkState":"acknowledged"`) || !strings.Contains(list, `"ownerId":"`+receipt.RequesterID+`"`) || !strings.Contains(list, `"receiverId":"`+receiverID+`"`) {
 		t.Fatalf("acknowledgment changed ownership or offer: %s", list)
 	}
