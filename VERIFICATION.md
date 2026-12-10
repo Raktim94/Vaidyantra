@@ -64,3 +64,9 @@
 - Added a nullable patient birth date, an append-only amendment ledger (prior value, new value, reason, session actor, request key), a compare-and-set correction endpoint and a history endpoint, both staff mode only. A database trigger rejects edits and deletes of history rows.
 - Go vet, race-detector tests and the new PostgreSQL integration test passed on the LOQ against a fresh embedded PostgreSQL 18. The test covers role denial, wrong database, invalid and future dates, missing patient, replay and key reuse with different details, a stale form that cannot overwrite a recorded value, preserved prior values with the correct actor, and immutability.
 - Not covered: browser UI for corrections, an identity steward role, near-match detection and temporary-ID reconciliation. #6 stays open.
+
+## 10 December 2026 — registration near-match review (#6, second slice)
+
+- Registration accepts an optional name and birth date. A normalized same-name or same-first-name-and-birth-date match returns 409 with candidate IDs and aliases and creates no chart; `confirmDistinct` registers a separate patient after review. Name-bearing registrations take a transaction-level advisory lock so concurrent requests are reviewed one at a time.
+- Go vet and race tests passed on the LOQ against a fresh embedded PostgreSQL 18. The integration test covers case and spacing variants, a possible twin, confirmed distinct registration, unrelated patients, code-only registration and invalid input.
+- Not covered: spelling or transliteration variants, shared-phone contacts, a steward role and browser UI. #6 stays open.

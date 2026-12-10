@@ -154,4 +154,13 @@ Staff mode only. `POST /api/patients/{id}/birth-date` takes `birthDate` (`YYYY-M
 - Replaying the same key with the same details returns the original receipt (200). Reusing it for different details returns 409.
 - `GET /api/patients/{id}/amendments` returns the current birth date and the full correction history.
 
-A receptionist can correct a birth date today. A separate identity steward role, near-match review at registration and temporary-ID reconciliation remain open in #6.
+A receptionist can correct a birth date today. A separate identity steward role and temporary-ID reconciliation remain open in #6.
+
+## Registration near-match review
+
+`POST /api/patients` still accepts just `code`. It can also take `fullName` (1–120 bytes), `birthDate` and `confirmDistinct`. When a name is supplied, registration compares it with existing patients ignoring case and repeated spaces. A patient with the same first name and birth date also counts as a near match.
+
+- A near match returns 409 with up to ten candidates (`id` and `alias` only) and creates nothing.
+- Register again with `confirmDistinct: true` once a person has reviewed the candidates and decided this is a different patient. Twins and same-name patients end up as separate charts.
+- Charts are never merged or reused automatically. Registrations that supply a name are serialized so two simultaneous requests cannot both skip the review.
+- Matching is exact after normalization, so spelling variants and transliterations are not caught yet.
