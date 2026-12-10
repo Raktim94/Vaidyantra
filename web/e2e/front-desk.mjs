@@ -744,6 +744,28 @@ test("staff can prepare a delay message without sending it", { timeout: 30_000 }
   } finally { await browser.close(); }
 });
 
+test("staff can prepare a preparation message with a safe retry", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(8_000);
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [] }));
+    await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
+    await page.route("**/api/message-templates", route => route.fulfill({ json: [{ id: 9, purpose: "preparation", body: "Please bring your documents." }] }));
+    await page.route("**/api/appointments?date=*", route => route.fulfill({ json: [{ id: 52, instance: "instance", alias: "Demo Patient 0052", service: "general", status: "scheduled" }, { id: 53, instance: "instance", alias: "Cancelled", service: "general", status: "cancelled" }] }));
+    const calls = [];
+    await page.route("**/api/appointments/52/message-drafts", async route => { calls.push({ headers: route.request().headers(), body: route.request().postData() }); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { content: "Please bring your documents." } }); });
+    await page.goto(baseURL + "/staff/"); await page.getByLabel("Facility date").fill("2031-02-01"); await page.getByRole("button", { name: "Load follow-up" }).click();
+    await page.getByLabel("Preparation message template").selectOption("9"); await page.getByRole("button", { name: "Load scheduled visits" }).click();
+    assert.equal(await page.getByText("Cancelled", { exact: false }).count(), 0);
+    await page.getByRole("button", { name: "Prepare message", exact: true }).click(); await page.getByRole("button", { name: "Retry follow-up" }).click();
+    await page.getByText("This draft has not been sent.").waitFor(); assert.equal(calls.length, 2); assert.equal(calls[0].body, calls[1].body);
+    assert.equal(calls[0].headers["idempotency-key"], calls[1].headers["idempotency-key"]); assert.equal(calls[0].headers["demo-instance"], "instance");
+    assert.deepEqual(JSON.parse(calls[0].body), { templateId: 9 });
+  } finally { await browser.close(); }
+});
+
 test("staff rescheduling retries the original destination after a lost response", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch();
   try {
