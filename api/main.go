@@ -42,7 +42,10 @@ var stewardSchema string
 //go:embed absence_schema.sql
 var absenceSchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema
+//go:embed contact_schema.sql
+var contactSchema string
+
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -109,6 +112,7 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("POST /api/patients/{id}/birth-date", a.requireStaff(receptionWrite, a.amendBirthDate))
 		mux.HandleFunc("POST /api/patients/{id}/contacts", a.requireStaff(receptionWrite, a.addPatientContact))
 		mux.HandleFunc("GET /api/patients/{id}/contacts", a.requireStaff(receptionRead, a.patientContacts))
+		mux.HandleFunc("POST /api/patients/{id}/contacts/{contactId}/retire", a.requireStaff(receptionWrite, a.retireContact))
 		mux.HandleFunc("GET /api/contacts/lookup", a.requireStaff(receptionRead, a.lookupByPhone))
 		mux.HandleFunc("POST /api/patients/{id}/reconcile", a.requireStaff(identityResolve, a.reconcilePatient))
 		mux.HandleFunc("GET /api/patients/{id}/reconciliation", a.requireStaff(receptionRead, a.patientReconciliation))
