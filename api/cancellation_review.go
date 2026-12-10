@@ -137,7 +137,7 @@ func (a app) changeCancellationReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch input.Action {
-	case "offered", "declined", "unavailable", "accepted", "resolved":
+	case "offered", "declined", "unavailable", "accepted", "resolved", "escalation_noted":
 	default:
 		problem(w, 400, "Select a review action.")
 		return
@@ -241,6 +241,12 @@ func (a app) changeCancellationReview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, err = tx.Exec(ctx, `UPDATE cancellation_reviews SET status='resolved' WHERE id=$1`, id)
+	case "escalation_noted":
+		if owner != actor {
+			problem(w, 403, "Only the current owner can record an escalation note.")
+			return
+		}
+		err = nil // No ownership or offer change; only the event and revision are written.
 	}
 	if err != nil {
 		databaseError(w, err)
@@ -250,8 +256,10 @@ func (a app) changeCancellationReview(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	affectedReceiver := receiver
-	if input.Action == "offered" {
+	var affectedReceiver *string
+	if input.Action == "accepted" || input.Action == "declined" || input.Action == "unavailable" {
+		affectedReceiver = receiver
+	} else if input.Action == "offered" {
 		affectedReceiver = input.ReceiverID
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO cancellation_review_events(review_id,action,actor_id,receiver_id,detail,request_key,instance_id,expected_revision,affected_receiver_id)
@@ -285,11 +293,13 @@ type cancellationWorkItem struct {
 	Status         string    `json:"status"`
 	Revision       int64     `json:"revision"`
 	CreatedAt      time.Time `json:"createdAt"`
+	LastEscalation *string   `json:"lastEscalation"`
 }
 
 func (a app) cancellationWorklist(w http.ResponseWriter, r *http.Request) {
 	rows, err := a.db.Query(r.Context(), `SELECT c.id,c.appointment_id,c.instance_id::text,p.alias,c.original_status,c.reason,
- c.requester_id::text,c.owner_id::text,c.receiver_id::text,c.status,c.revision,c.created_at
+ c.requester_id::text,c.owner_id::text,c.receiver_id::text,c.status,c.revision,c.created_at,
+ (SELECT e.detail FROM cancellation_review_events e WHERE e.review_id=c.id AND e.action='escalation_noted' ORDER BY e.id DESC LIMIT 1)
  FROM cancellation_reviews c JOIN appointments a ON a.id=c.appointment_id JOIN patients p ON p.id=a.patient_id
  JOIN demo_instance d ON d.id=c.instance_id WHERE c.status<>'resolved' ORDER BY c.created_at,c.id`)
 	if err != nil {
