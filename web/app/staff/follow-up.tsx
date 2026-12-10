@@ -9,7 +9,7 @@ type Template = { id: number; purpose: string; body: string };
 type Delay = { appointment: Appointment; estimate: { id: number; minutes: number; uncertain: boolean } };
 type Notice = { id: number; appointment: Appointment; outcome: string };
 
-type Intent = { id: number; instance: string; actor: string; key: string; kind: "delays" | "notice-attempts" | "message-drafts" | "reschedule"; body: { minutes: number; uncertain: boolean; expectedId: number } | { outcome: string; expectedId: number } | { templateId: number; delayId: number } | { localTime: string; policyVersion: number } };
+type Intent = { id: number; instance: string; actor: string; key: string; kind: "delays" | "notice-attempts" | "message-drafts" | "reschedule"; body: { minutes: number; uncertain: boolean; expectedId: number } | { outcome: string; expectedId: number } | { templateId: number; delayId?: number } | { localTime: string; policyVersion: number } };
 const pendingKey = "vaidyantra.staff.followup.pending.v1";
 export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role: string; csrf: string; onExpired: () => void }) {
   const [date, setDate] = useState("");
@@ -17,6 +17,8 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
   const [minutes, setMinutes] = useState("");
   const [templates, setTemplates] = useState<Template[]>([]);
   const [templateId, setTemplateId] = useState("");
+  const [preparationTemplateId, setPreparationTemplateId] = useState("");
+  const [preparationVisits, setPreparationVisits] = useState<Appointment[] | null>(null);
   const [draft, setDraft] = useState("");
   const [delays, setDelays] = useState<Delay[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
@@ -61,7 +63,7 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
     catch { setError("Could not save recovery information. No action was sent."); }
   }
   async function load(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError(""); setLoaded(false);
+    event.preventDefault(); setBusy(true); setError(""); setLoaded(false); setPreparationVisits(null);
     setDelays([]); setNotices([]); setAffected([]);
     try {
       const query = encodeURIComponent(date);
@@ -75,17 +77,33 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
     } catch (failure) { setError(failure instanceof Error ? failure.message : "Follow-up could not load."); }
     finally { setBusy(false); }
   }
+  async function loadPreparationVisits() {
+    setBusy(true); setError(""); setPreparationVisits(null);
+    try {
+      const response = await fetch(`/api/appointments?date=${encodeURIComponent(date)}`, { cache: "no-store" });
+      if (response.status === 401) { onExpired(); return; }
+      if (!response.ok) throw new Error("Appointments could not load. Retry the selected date.");
+      const visits: Appointment[] = await response.json();
+      setPreparationVisits(visits.filter((visit) => visit.status === "scheduled"));
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "Appointments could not load."); }
+    finally { setBusy(false); }
+  }
   return <section aria-labelledby="follow-up-heading">
     <h2 id="follow-up-heading">Reception follow-up</h2>
     <form onSubmit={(event) => void load(event)}>
-      <label>Facility date <input type="date" value={date} onChange={(event) => { setDate(event.target.value); setLoaded(false); }} required /></label>
-      <label>Provider ID for affected visits <input value={provider} onChange={(event) => { setProvider(event.target.value); setLoaded(false); }} maxLength={128} /></label>
+      <label>Facility date <input disabled={busy} type="date" value={date} onChange={(event) => { setDate(event.target.value); setLoaded(false); setPreparationVisits(null); }} required /></label>
+      <label>Provider ID for affected visits <input disabled={busy} value={provider} onChange={(event) => { setProvider(event.target.value); setLoaded(false); }} maxLength={128} /></label>
       <button disabled={busy || !recoveryReady}>Load follow-up</button>
     </form>
     {error && <p role="alert">{error}</p>}
     {pending && <div role="region" aria-label="Unconfirmed follow-up"><p>Retry the original action to confirm its result. Keep this tab open.</p><button disabled={busy} onClick={() => void send(pending)}>Retry follow-up</button>{rejected && <><p>Refresh the list and check the current record before clearing this request; an earlier attempt may have succeeded.</p><button disabled={busy} onClick={() => { if (!window.confirm("Have you checked the current follow-up and want to clear this request?")) return; try { sessionStorage.removeItem(pendingKey); setPending(null); setRejected(false); setLoaded(false); } catch { setError("Could not clear saved recovery information."); } }}>Clear checked follow-up</button></>}</div>}
     {draft && <section aria-label="Prepared message"><h3>Prepared message</h3><p>{draft}</p><p>This draft has not been sent.</p></section>}
     {loaded && <>
+      {role === "receptionist" && <section aria-label="Preparation messages"><h3>Preparation messages</h3>
+        <label>Preparation message template <select value={preparationTemplateId} onChange={(event) => setPreparationTemplateId(event.target.value)}><option value="">Select a template</option>{templates.filter((template) => template.purpose === "preparation").map((template) => <option key={template.id} value={template.id}>{template.body}</option>)}</select></label>
+        <button disabled={busy || Boolean(pending)} onClick={() => void loadPreparationVisits()}>Load scheduled visits</button>
+        {preparationVisits && (preparationVisits.length ? <ul>{preparationVisits.map((visit) => <li key={visit.id}>{visit.alias} · {visit.service}<button disabled={busy || Boolean(pending) || !recoveryReady || !preparationTemplateId} onClick={() => start(visit, "message-drafts", { templateId: Number(preparationTemplateId) })}>Prepare message</button></li>)}</ul> : <p>No scheduled visits for this date.</p>)}
+      </section>}
       <h3>Unresolved delays</h3>
       {role === "receptionist" && <label>Delay message template <select value={templateId} onChange={(event) => setTemplateId(event.target.value)}><option value="">Select a template</option>{templates.filter((template) => template.purpose === "delay").map((template) => <option key={template.id} value={template.id}>{template.body}</option>)}</select></label>}
       {role === "receptionist" && <label>Updated delay in minutes <input type="number" min="1" max="480" value={minutes} onChange={(event) => setMinutes(event.target.value)} /></label>}
