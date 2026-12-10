@@ -15,6 +15,7 @@ import (
 func checkProxyAccess(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff app, reception, admin, instance string) {
 	t.Helper()
 	handler := staff.routes()
+	steward := stewardSession(t, ctx, db, staff)
 	call := func(method, path, body, token, key, inst string, want int) string {
 		t.Helper()
 		r := httptest.NewRequest(method, path, strings.NewReader(body)).WithContext(ctx)
@@ -193,7 +194,8 @@ func checkProxyAccess(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	if seen = bearer(list, token, 200); strings.Contains(seen, fmt.Sprintf(`"id":%d,`, open2)) {
 		t.Fatalf("sensitive visit still visible: %s", seen)
 	}
-	staffCall("POST", fmt.Sprintf("/api/appointments/%d/sensitivity", open2), `{"sensitive":false}`, "", 200)
+	staffCall("POST", fmt.Sprintf("/api/appointments/%d/sensitivity", open2), `{"sensitive":false}`, "", 403) // only a steward can clear it
+	call("POST", fmt.Sprintf("/api/appointments/%d/sensitivity", open2), `{"sensitive":false}`, steward, "", instance, 200)
 	bearer(list, token, 200)
 
 	// Disputed guardianship: suspension blocks at once and a reinstated grant needs a new token.
@@ -214,7 +216,9 @@ func checkProxyAccess(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	act(grant, `{"action":"suspend","reason":"again"}`, "pa-2", 409)
 	bearer(list, token, 401)
 	issue(grant, "appointments", 409)
-	act(grant, `{"action":"reinstate","reason":"Court confirmed custody."}`, "pa-3", 201)
+	act(grant, `{"action":"reinstate","reason":"Court confirmed custody."}`, "pa-3", 403) // a dispute is resolved by a steward
+	staffCall("GET", fmt.Sprintf("/api/proxy-grants/%d/events", grant.ID), "", "", 200)
+	call("POST", fmt.Sprintf("/api/proxy-grants/%d/actions", grant.ID), `{"action":"reinstate","reason":"Court confirmed custody."}`, steward, "pa-3", instance, 201)
 	bearer(list, token, 401) // the version changed, so the earlier token stays dead
 	token = issue(grant, "appointments", 201)
 	bearer(list, token, 200)
@@ -229,7 +233,7 @@ func checkProxyAccess(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	bearer(list, token, 401)
 	issue(grant, "appointments", 409)
 	act(grant, `{"action":"revoke","reason":"again"}`, "pa-5", 409)
-	act(grant, `{"action":"reinstate","reason":"again"}`, "pa-6", 409)
+	call("POST", fmt.Sprintf("/api/proxy-grants/%d/actions", grant.ID), `{"action":"reinstate","reason":"again"}`, steward, "pa-6", instance, 409)
 	var live int
 	if err := db.QueryRow(ctx, `SELECT count(*) FROM proxy_access_tokens WHERE grant_id=$1`, grant.ID).Scan(&live); err != nil || live != 0 {
 		t.Fatalf("tokens survived revocation: %d %v", live, err)
