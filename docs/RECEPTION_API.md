@@ -201,3 +201,19 @@ Staff mode only. Authority comes from evidence a staff member verified, never fr
 - `POST /api/appointments/{id}/sensitivity` takes `{"sensitive": true|false}`. A sensitive appointment and its history are never returned through a caregiver token. Today the flag is plain, and any receptionist can unmark it.
 
 Not covered yet: caregiver sign-in and account recovery (tokens are issued by staff), a patient-facing view of who has access, an identity steward role for disputes, record or download access beyond appointments (no such records exist yet), and a log of caregiver reads.
+
+## Shared tasks and notifications
+
+Staff mode only; all calls need `reception.read` or `reception.write` and, for writes, `Demo-Instance` and `Idempotency-Key`. Staff identity comes from the session.
+
+- `POST /api/tasks` takes `kind` (`callback`, `handoff`, `follow_up`, `other`), a `title` of 1–200 bytes, an RFC 3339 `dueAt`, and optionally an `appointmentId` and an `escalationStaffId`. The creator becomes the origin and the accountable owner. An escalation contact must be a different, enabled receptionist.
+- `GET /api/tasks?status=open|completed|cancelled&mine=1` lists work by due time with a computed `overdue` flag. `mine=1` returns tasks the caller owns, has been offered, or is the escalation contact for.
+- `POST /api/tasks/{id}/actions` applies one transition against the `expectedVersion` the caller saw (409 if the task changed or closed): `handoff` (owner, needs `targetStaffId`), `accept` and `decline` (the person offered the task), `withdraw` (owner), `escalate` (any receptionist, only for an overdue task or one with an unanswered offer, once), `complete` (owner, needs an evidence `note`) and `cancel` (owner or creator, needs a note).
+- Ownership moves only when the receiver accepts. While an offer is unanswered, the original owner stays accountable and the escalation contact stays visible. Escalation notifies the contact and does not reassign.
+- `GET /api/tasks/{id}/events` returns the append-only history, one event per version.
+- Every handoff offer and escalation writes a notification intent in the same transaction as the task change, one per task version, recipient and purpose. `GET /api/tasks/{id}/notifications` and `GET /api/task-notifications` (the caller's inbox) show their state: `queued`, `sent`, `delivered`, `acknowledged`, `actioned` or `review`.
+- `POST /api/task-notifications/{id}/attempts` takes `outcome` (`sent`, `delivered`, `failed`) and records what a delivery channel reported; it stands in for a delivery worker that does not exist yet. State only moves forward. Failures count only while the notification is undelivered, and the third failure moves it to `review`.
+- `GET /api/task-notification-review` lists notifications in `review` for tasks the caller owns or escalates. `POST /api/task-notifications/{id}/requeue` (owner or escalation contact) starts a fresh run of attempts. `POST /api/task-notifications/{id}/acknowledge` is recipient-only.
+- No delivery outcome, acknowledgement or duplicate report changes a task. Accepting or declining an offer marks its notification `actioned`.
+
+Not covered yet: a real delivery channel and scheduler, automatic due-time and escalation timers, due policies by task type, evidence attachments, and screens. Notification text and recipient preferences are not modelled.

@@ -1,0 +1,107 @@
+-- Shared work. A task has one accountable owner who changes only when a receiver
+-- accepts. Notifications are intents written in the same transaction as the work
+-- and tracked separately, so a failed or duplicate delivery never closes a task.
+CREATE TABLE IF NOT EXISTS work_tasks (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ kind text NOT NULL CHECK (kind IN ('callback','handoff','follow_up','other')),
+ title text NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+ appointment_id integer REFERENCES appointments(id),
+ origin_staff_id uuid NOT NULL,
+ owner_staff_id uuid NOT NULL,
+ pending_owner_id uuid CHECK (pending_owner_id IS NULL OR pending_owner_id <> owner_staff_id),
+ escalation_staff_id uuid,
+ status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','completed','cancelled')),
+ due_at timestamptz NOT NULL,
+ escalated_at timestamptz,
+ evidence text CHECK (evidence IS NULL OR length(evidence) BETWEEN 1 AND 500),
+ version integer NOT NULL DEFAULT 1,
+ instance_id uuid NOT NULL,
+ request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ closed_at timestamptz,
+ UNIQUE(instance_id,origin_staff_id,request_key),
+ CHECK ((status = 'open') = (closed_at IS NULL)),
+ CHECK (status <> 'completed' OR evidence IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS work_tasks_open_by_owner ON work_tasks(owner_staff_id) WHERE status = 'open';
+CREATE OR REPLACE FUNCTION guard_work_task_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'Tasks are retained'; END IF;
+ IF OLD.status <> 'open' THEN RAISE EXCEPTION 'A closed task cannot change'; END IF;
+ IF (OLD.id,OLD.kind,OLD.title,OLD.appointment_id,OLD.origin_staff_id,OLD.due_at,OLD.instance_id,OLD.request_key,OLD.created_at)
+  IS DISTINCT FROM (NEW.id,NEW.kind,NEW.title,NEW.appointment_id,NEW.origin_staff_id,NEW.due_at,NEW.instance_id,NEW.request_key,NEW.created_at)
+  OR NEW.version <> OLD.version + 1 THEN
+  RAISE EXCEPTION 'Task origin is immutable and each change advances the version';
+ END IF;
+ RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER guard_work_tasks BEFORE UPDATE OR DELETE ON work_tasks
+ FOR EACH ROW EXECUTE FUNCTION guard_work_task_change();
+CREATE TABLE IF NOT EXISTS work_task_events (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ task_id bigint NOT NULL REFERENCES work_tasks(id),
+ version integer NOT NULL,
+ action text NOT NULL CHECK (action IN ('created','handoff_offered','handoff_accepted','handoff_declined','handoff_withdrawn','escalated','completed','cancelled')),
+ actor_staff_id uuid NOT NULL,
+ target_staff_id uuid,
+ note text NOT NULL DEFAULT '' CHECK (length(note) <= 500),
+ instance_id uuid NOT NULL,
+ request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+ recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(instance_id,actor_staff_id,request_key),
+ UNIQUE(task_id,version)
+);
+CREATE OR REPLACE TRIGGER immutable_work_task_events BEFORE UPDATE OR DELETE ON work_task_events
+ FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
+-- Outbox. One intent per task version, recipient and purpose, so a repeat never duplicates it.
+CREATE TABLE IF NOT EXISTS task_notifications (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ task_id bigint NOT NULL REFERENCES work_tasks(id),
+ task_version integer NOT NULL,
+ recipient_staff_id uuid NOT NULL,
+ purpose text NOT NULL CHECK (purpose IN ('handoff_offered','escalated')),
+ state text NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','sent','delivered','acknowledged','actioned','review')),
+ attempts integer NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 3),
+ instance_id uuid NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(task_id,task_version,recipient_staff_id,purpose)
+);
+CREATE INDEX IF NOT EXISTS task_notifications_by_recipient ON task_notifications(recipient_staff_id);
+CREATE OR REPLACE FUNCTION guard_task_notification() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE rank_old int; rank_new int;
+BEGIN
+ IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'Notification intents are retained'; END IF;
+ IF (OLD.id,OLD.task_id,OLD.task_version,OLD.recipient_staff_id,OLD.purpose,OLD.instance_id)
+  IS DISTINCT FROM (NEW.id,NEW.task_id,NEW.task_version,NEW.recipient_staff_id,NEW.purpose,NEW.instance_id) THEN
+  RAISE EXCEPTION 'Notification intent identity is immutable';
+ END IF;
+ -- Progress only moves forward; a review item may be re-queued by its owner.
+ IF OLD.state = 'review' AND NEW.state = 'queued' AND NEW.attempts = 0 THEN RETURN NEW; END IF;
+ rank_old := array_position(ARRAY['queued','sent','delivered','acknowledged','actioned'], OLD.state);
+ rank_new := array_position(ARRAY['queued','sent','delivered','acknowledged','actioned'], NEW.state);
+ IF NEW.state <> 'review' AND (rank_old IS NULL OR rank_new IS NULL OR rank_new < rank_old) THEN
+  RAISE EXCEPTION 'Notification state cannot move backwards';
+ END IF;
+ RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER guard_task_notifications BEFORE UPDATE OR DELETE ON task_notifications
+ FOR EACH ROW EXECUTE FUNCTION guard_task_notification();
+CREATE TABLE IF NOT EXISTS task_notification_attempts (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ intent_id bigint NOT NULL REFERENCES task_notifications(id),
+ outcome text NOT NULL CHECK (outcome IN ('sent','delivered','failed')),
+ staff_id uuid NOT NULL, instance_id uuid NOT NULL,
+ request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+ recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(instance_id,staff_id,request_key)
+);
+CREATE OR REPLACE TRIGGER immutable_task_notification_attempts BEFORE UPDATE OR DELETE ON task_notification_attempts
+ FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
+ALTER TABLE staff_reception_audit DROP CONSTRAINT IF EXISTS staff_reception_audit_action_check,
+ ADD CONSTRAINT staff_reception_audit_action_check CHECK (action IN (
+  'patient.register', 'patient.amend_birth_date', 'patient.add_contact', 'patient.reconcile', 'appointment.book', 'appointment.hold', 'appointment.checked_in',
+  'appointment.handed_off', 'appointment.cancelled', 'appointment.late', 'appointment.no_show',
+  'appointment.sensitivity', 'proxy.grant', 'proxy.change', 'proxy.issue_access',
+  'task.create', 'task.change', 'notification.record'
+ ));

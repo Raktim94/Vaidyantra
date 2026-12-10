@@ -33,7 +33,10 @@ var identitySchema string
 //go:embed proxy_schema.sql
 var proxySchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema
+//go:embed task_schema.sql
+var taskSchema string
+
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -101,6 +104,16 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("POST /api/appointments/{id}/sensitivity", a.requireStaff(receptionWrite, a.setAppointmentSensitivity))
 		mux.HandleFunc("GET /api/proxy-access/appointments", a.proxyAppointments)
 		mux.HandleFunc("GET /api/proxy-access/appointments/{id}/events", a.proxyAppointmentEvents)
+		mux.HandleFunc("POST /api/tasks", a.requireStaff(receptionWrite, a.createTask))
+		mux.HandleFunc("GET /api/tasks", a.requireStaff(receptionRead, a.listTasks))
+		mux.HandleFunc("POST /api/tasks/{id}/actions", a.requireStaff(receptionWrite, a.changeTask))
+		mux.HandleFunc("GET /api/tasks/{id}/events", a.requireStaff(receptionRead, a.taskEvents))
+		mux.HandleFunc("GET /api/tasks/{id}/notifications", a.requireStaff(receptionRead, a.taskNotifications))
+		mux.HandleFunc("GET /api/task-notifications", a.requireStaff(receptionRead, a.myNotifications))
+		mux.HandleFunc("GET /api/task-notification-review", a.requireStaff(receptionRead, a.notificationReview))
+		mux.HandleFunc("POST /api/task-notifications/{id}/attempts", a.requireStaff(receptionWrite, a.recordNotificationAttempt))
+		mux.HandleFunc("POST /api/task-notifications/{id}/acknowledge", a.requireStaff(receptionWrite, a.acknowledgeNotification))
+		mux.HandleFunc("POST /api/task-notifications/{id}/requeue", a.requireStaff(receptionWrite, a.requeueNotification))
 		mux.HandleFunc("GET /api/patients/{id}/amendments", a.requireStaff(receptionRead, a.patientAmendments))
 		mux.HandleFunc("POST /api/message-templates", a.requireStaff(schedulePublish, a.publishMessageTemplate))
 		mux.HandleFunc("GET /api/message-templates", a.requireStaff(scheduleRead, a.messageTemplates))
