@@ -1,0 +1,51 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+type Intent = { actor: string; instance: string; key: string; path: "queue-policy" | "message-templates"; body: { allowExpedited: boolean; reason: string } | { purpose: string; body: string } };
+const recoveryKey = "vaidyantra.staff.policy.pending.v1";
+
+export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: string; csrf: string; instance: string; onExpired: () => void }) {
+  const [pending, setPending] = useState<Intent | null>(null);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [rejected, setRejected] = useState(false);
+  const [reason, setReason] = useState("");
+  const [expedited, setExpedited] = useState(false);
+  const [purpose, setPurpose] = useState("delay");
+  const [body, setBody] = useState("");
+  useEffect(() => { try { const raw = sessionStorage.getItem(recoveryKey); if (raw) { const item = JSON.parse(raw) as Intent; if (!item.actor || !item.instance || !item.key || !item.body || !["queue-policy", "message-templates"].includes(item.path)) throw new Error(); setPending(item); } setReady(true); } catch { setError("Saved policy recovery is unreadable. Keep this tab and contact support."); } }, []);
+  async function send(item: Intent) {
+    if (item.actor !== actor) { setError("Sign in as the staff member who started this action."); return; }
+    setBusy(true); setError(""); setMessage(""); setRejected(false);
+    try {
+      const response = await fetch(`/api/${item.path}`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": item.instance, "Idempotency-Key": item.key }, body: JSON.stringify(item.body) });
+      if (response.status === 401) { onExpired(); return; }
+      if (!response.ok) { if (response.status >= 400 && response.status < 500) setRejected(true); const issue = await response.json().catch(() => null); throw new Error(issue?.error ?? "The result could not be confirmed. Retry the original request."); }
+      sessionStorage.removeItem(recoveryKey); setPending(null); setMessage("Published. Refresh the relevant workspace to use the new version.");
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "The result is unknown. Retry the original request."); }
+    finally { setBusy(false); }
+  }
+  async function start(path: Intent["path"], data: Intent["body"]) {
+    if (!ready || pending || busy) return;
+    setBusy(true); setError("");
+    try {
+      if (!instance) throw new Error("The current database could not be identified.");
+      const item: Intent = { actor, instance, key: crypto.randomUUID(), path, body: data };
+      sessionStorage.setItem(recoveryKey, JSON.stringify(item)); setPending(item); await send(item);
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "Could not save the request. No action was sent."); }
+    finally { setBusy(false); }
+  }
+  return <section aria-labelledby="policy-heading"><h2 id="policy-heading">Reception policy administration</h2>
+    {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
+    {pending && <div role="region" aria-label="Unconfirmed policy action"><p>Retry the original request to confirm its result. Keep this tab open.</p><button disabled={busy} onClick={() => void send(pending)}>Retry policy action</button>{rejected && <><p>Check the <a href={pending.path === "queue-policy" ? "/api/queue-policy" : "/api/message-templates"} target="_blank" rel="noreferrer">published records</a> before clearing this request; an earlier attempt may have succeeded.</p><button disabled={busy} onClick={() => { if (!window.confirm("Have you checked the published records and want to clear this request?")) return; try { sessionStorage.removeItem(recoveryKey); setPending(null); setRejected(false); } catch { setError("Could not clear saved recovery information."); } }}>Clear checked policy request</button></>}</div>}
+    <h3>Outpatient queue policy</h3><label><input type="checkbox" checked={expedited} onChange={(event) => setExpedited(event.target.checked)} /> Permit expedited ordering</label>
+    <label>Policy reason <input value={reason} maxLength={200} onChange={(event) => setReason(event.target.value)} /></label>
+    <button disabled={!ready || busy || Boolean(pending) || !reason.trim()} onClick={() => void start("queue-policy", { allowExpedited: expedited, reason: reason.trim() })}>Publish queue policy</button>
+    <h3>Message template</h3><label>Purpose <select value={purpose} onChange={(event) => setPurpose(event.target.value)}><option value="delay">Delay</option><option value="preparation">Preparation</option></select></label>
+    <label>Template text <textarea value={body} maxLength={1000} onChange={(event) => setBody(event.target.value)} /></label><p>Delay templates require the placeholder {"{{delay}}"}. Preparation text must be approved by the facility.</p>
+    <button disabled={!ready || busy || Boolean(pending) || !body.trim()} onClick={() => void start("message-templates", { purpose, body: body.trim() })}>Publish template</button>
+  </section>;
+}
