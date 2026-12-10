@@ -21,6 +21,7 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
   const [absenceTemplateId, setAbsenceTemplateId] = useState("");
   const [preparationVisits, setPreparationVisits] = useState<Appointment[] | null>(null);
   const [draft, setDraft] = useState("");
+  const [bulk, setBulk] = useState<{ drafted: number; already: number; failed: string[]; text: string } | null>(null);
   const [delays, setDelays] = useState<Delay[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [affected, setAffected] = useState<Affected[]>([]);
@@ -64,7 +65,7 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
     catch { setError("Could not save recovery information. No action was sent."); }
   }
   async function load(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError(""); setLoaded(false); setPreparationVisits(null);
+    event.preventDefault(); setBusy(true); setError(""); setLoaded(false); setPreparationVisits(null); setBulk(null);
     setDelays([]); setNotices([]); setAffected([]);
     try {
       const query = encodeURIComponent(date);
@@ -76,6 +77,26 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
       const [delayRows, noticeRows, templateRows, affectedRows] = await Promise.all(responses.map((response, index) => index === 2 && response.status === 404 ? [] : response.json()));
       setDelays(delayRows); setNotices(noticeRows); setTemplates(templateRows); setAffected(affectedRows ?? []); setLoaded(true);
     } catch (failure) { setError(failure instanceof Error ? failure.message : "Follow-up could not load."); }
+    finally { setBusy(false); }
+  }
+  // One draft per affected visit. Each key is fixed by the absence, template and visit, so a
+  // second run or a retry after a failure replays the saved draft instead of writing another.
+  async function draftAll() {
+    const targets = affected.filter((item) => item.absenceId);
+    if (busy || pending || !recoveryReady || role !== "receptionist" || !absenceTemplateId || targets.length === 0) return;
+    setBusy(true); setError(""); setBulk(null); setDraft("");
+    const result = { drafted: 0, already: 0, failed: [] as string[], text: "" };
+    try {
+      for (const item of targets) {
+        const key = `absence-${item.absenceId}-template-${absenceTemplateId}-visit-${item.id}`;
+        const response = await fetch(`/api/appointments/${item.id}/message-drafts`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": item.instance, "Idempotency-Key": key }, body: JSON.stringify({ templateId: Number(absenceTemplateId), absenceId: item.absenceId }) });
+        if (response.status === 401) { onExpired(); return; }
+        if (response.ok) { const receipt = await response.json().catch(() => null); result.text = receipt?.content ?? result.text; if (response.status === 201) result.drafted++; else result.already++; continue; }
+        const issue = await response.json().catch(() => null);
+        result.failed.push(`${item.alias}: ${issue?.error ?? "result unknown; run it again to confirm"}`);
+      }
+      setBulk(result);
+    } catch (failure) { setError(failure instanceof Error ? `${failure.message} Run it again: finished drafts are not repeated.` : "Run it again: finished drafts are not repeated."); }
     finally { setBusy(false); }
   }
   async function loadPreparationVisits() {
@@ -111,7 +132,7 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
       {delays.length ? <ul>{delays.map(({ appointment, estimate }) => <li key={appointment.id}>{appointment.alias} · {appointment.service} · {estimate.uncertain ? "Duration unknown" : `Approximately ${estimate.minutes} minutes`} · {appointment.status}{role === "receptionist" && <button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => start(appointment, "delays", { minutes: 0, uncertain: false, expectedId: estimate.id })} >Clear delay</button>}{role === "receptionist" && <><button disabled={busy || Boolean(pending) || !recoveryReady || !Number.isInteger(Number(minutes)) || Number(minutes) < 1 || Number(minutes) > 480} onClick={() => start(appointment, "delays", { minutes: Number(minutes), uncertain: false, expectedId: estimate.id })}>Update estimate</button><button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => start(appointment, "delays", { minutes: 0, uncertain: true, expectedId: estimate.id })}>Mark duration unknown</button><button disabled={busy || Boolean(pending) || !recoveryReady || !templateId} onClick={() => start(appointment, "message-drafts", { templateId: Number(templateId), delayId: estimate.id })}>Prepare delay message</button></>}</li>)}</ul> : <p>No unresolved delays.</p>}
       <h3>Contact follow-up</h3>
       {notices.length ? <ul>{notices.map(({ id, appointment, outcome }) => <li key={appointment.id}>{appointment.alias} · {appointment.service} · {outcome.replaceAll("_", " ")} · {appointment.status}{role === "receptionist" && <button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => { if (window.confirm(`Confirm contact was completed for ${appointment.alias}?`)) start(appointment, "notice-attempts", { outcome: "contacted", expectedId: id }); }}>Record contact</button>}</li>)}</ul> : <p>No contact retries.</p>}
-      {provider.trim() && <><h3>Affected visits</h3>{affected.some((item) => item.absenceId) && <p role="status">A clinician absence is declared for this provider on this date. Drafts are not sent.</p>}{role === "receptionist" && affected.some((item) => item.absenceId) && <label>Absence message template <select value={absenceTemplateId} onChange={(event) => setAbsenceTemplateId(event.target.value)}><option value="">Select a template</option>{templates.filter((template) => template.purpose === "absence").map((template) => <option key={template.id} value={template.id}>{template.body.slice(0, 60)}</option>)}</select></label>}{affected.length ? <ul>{affected.map((item) => <li key={item.id}>{item.alias} · {item.service} · {item.status}{item.absenceId ? " · clinician absent" : ""}{role === "receptionist" && item.absenceId && <button disabled={busy || Boolean(pending) || !recoveryReady || !absenceTemplateId} onClick={() => start(item, "message-drafts", { templateId: Number(absenceTemplateId), absenceId: item.absenceId ?? undefined })}>Draft absence notice</button>}{role === "receptionist" && item.status === "scheduled" && <Reschedule appointment={item} disabled={busy || Boolean(pending) || !recoveryReady} onExpired={onExpired} onMove={(target) => start(item, "reschedule", target)} />}{role === "receptionist" && <><button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => start(item, "delays", { minutes: 0, uncertain: true, expectedId: item.latestDelayId })}>Record unknown delay</button><button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => { if (window.confirm(`Record that contact needs retry for ${item.alias}?`)) start(item, "notice-attempts", { outcome: "retry", expectedId: item.latestNoticeId }); }}>Record contact retry</button></>}</li>)}</ul> : <p>No affected visits.</p>}</>}
+      {provider.trim() && <><h3>Affected visits</h3>{affected.some((item) => item.absenceId) && <p role="status">A clinician absence is declared for this provider on this date. Drafts are not sent.</p>}{role === "receptionist" && affected.some((item) => item.absenceId) && <label>Absence message template <select value={absenceTemplateId} onChange={(event) => setAbsenceTemplateId(event.target.value)}><option value="">Select a template</option>{templates.filter((template) => template.purpose === "absence").map((template) => <option key={template.id} value={template.id}>{template.body.slice(0, 60)}</option>)}</select></label>}{role === "receptionist" && affected.some((item) => item.absenceId) && <button disabled={busy || Boolean(pending) || !recoveryReady || !absenceTemplateId} onClick={() => void draftAll()}>Draft absence notices for all {affected.filter((item) => item.absenceId).length} affected visits</button>}{bulk && <section aria-label="Bulk draft result" role="status"><p>{bulk.drafted} drafted, {bulk.already} already drafted, {bulk.failed.length} failed. Nothing has been sent.</p>{bulk.text && <p>{bulk.text}</p>}{bulk.failed.length > 0 && <ul>{bulk.failed.map((line) => <li key={line}>{line}</li>)}</ul>}</section>}{affected.length ? <ul>{affected.map((item) => <li key={item.id}>{item.alias} · {item.service} · {item.status}{item.absenceId ? " · clinician absent" : ""}{role === "receptionist" && item.absenceId && <button disabled={busy || Boolean(pending) || !recoveryReady || !absenceTemplateId} onClick={() => start(item, "message-drafts", { templateId: Number(absenceTemplateId), absenceId: item.absenceId ?? undefined })}>Draft absence notice</button>}{role === "receptionist" && item.status === "scheduled" && <Reschedule appointment={item} disabled={busy || Boolean(pending) || !recoveryReady} onExpired={onExpired} onMove={(target) => start(item, "reschedule", target)} />}{role === "receptionist" && <><button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => start(item, "delays", { minutes: 0, uncertain: true, expectedId: item.latestDelayId })}>Record unknown delay</button><button disabled={busy || Boolean(pending) || !recoveryReady} onClick={() => { if (window.confirm(`Record that contact needs retry for ${item.alias}?`)) start(item, "notice-attempts", { outcome: "retry", expectedId: item.latestNoticeId }); }}>Record contact retry</button></>}</li>)}</ul> : <p>No affected visits.</p>}</>}
     </>}
   </section>;
 }

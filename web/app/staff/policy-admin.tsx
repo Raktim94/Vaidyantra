@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AbsenceList } from "./absence-list";
 
 type Intent = { actor: string; instance: string; key: string; path: "queue-policy" | "message-templates" | "cancellation-review-policy" | "provider-absences"; body: { allowExpedited: boolean; reason: string } | { purpose: string; body: string } | { provider: string; date: string; reason: string } | { dueMinutes: number; reason: string; escalationStaffId?: string } };
 const recoveryKey = "vaidyantra.staff.policy.pending.v1";
@@ -62,6 +63,7 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
     <label>Facility date <input type="date" value={absenceDate} onChange={(event) => setAbsenceDate(event.target.value)} /></label>
     <label>Reason <select value={absenceReason} onChange={(event) => setAbsenceReason(event.target.value)}><option value="sick">Sick</option><option value="leave">Leave</option><option value="training">Training</option><option value="other">Other</option></select></label>
     <button disabled={!ready || busy || Boolean(pending) || !absenceProvider.trim() || !absenceDate} onClick={() => void start("provider-absences", { provider: absenceProvider.trim(), date: absenceDate, reason: absenceReason })}>Declare absence</button>
+    <AbsenceList csrf={csrf} instance={instance} onExpired={onExpired} />
     <h3>Message template</h3><label>Purpose <select value={purpose} onChange={(event) => setPurpose(event.target.value)}><option value="delay">Delay</option><option value="preparation">Preparation</option><option value="absence">Clinician absence</option></select></label>
     <label>Template text <textarea value={body} maxLength={1000} onChange={(event) => setBody(event.target.value)} /></label><p>Delay templates require the placeholder {"{{delay}}"}. Preparation text must be approved by the facility.</p>
     <button disabled={!ready || busy || Boolean(pending) || !body.trim()} onClick={() => void start("message-templates", { purpose, body: body.trim() })}>Publish template</button>

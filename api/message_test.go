@@ -173,4 +173,49 @@ func checkProviderAbsence(t *testing.T, ctx context.Context, db *pgxpool.Pool, s
 	if _, err := db.Exec(ctx, `UPDATE provider_absences SET reason='other' WHERE id=$1`, absence.ID); err == nil {
 		t.Fatal("declared absences must be immutable")
 	}
+
+	// Withdrawing or ending an absence is one immutable event; the declaration stays.
+	res := func(id int64) string { return fmt.Sprintf("/api/provider-absences/%d/resolution", id) }
+	call("POST", res(absence.ID), `{"kind":"withdrawn","note":"wrong clinician"}`, reception, "res-denied", 403)
+	call("POST", res(absence.ID), `{"kind":"cancelled","note":"x"}`, admin, "res-kind", 400)
+	call("POST", res(absence.ID), `{"kind":"withdrawn","note":"  "}`, admin, "res-note", 400)
+	call("POST", res(absence.ID+1000), `{"kind":"withdrawn","note":"x"}`, admin, "res-missing", 404)
+	call("POST", res(absence.ID), `{"kind":"returned","note":"back early"}`, admin, "res-early", 409)
+	done := call("POST", res(absence.ID), `{"kind":"withdrawn","note":"wrong clinician"}`, admin, "res-1", 201)
+	if !strings.Contains(done, `"status":"withdrawn"`) || !strings.Contains(done, `"note":"wrong clinician"`) {
+		t.Fatalf("withdrawal not shown: %s", done)
+	}
+	if replay := call("POST", res(absence.ID), `{"kind":"withdrawn","note":"wrong clinician"}`, admin, "res-1", 200); replay != done {
+		t.Fatal("withdrawal replay changed")
+	}
+	call("POST", res(absence.ID), `{"kind":"withdrawn","note":"other note"}`, admin, "res-1", 409)
+	call("POST", res(absence.ID), `{"kind":"withdrawn","note":"again"}`, admin, "res-2", 409)
+	if rows := call("GET", "/api/appointments/affected?date=2031-02-01&provider=general", "", reception, "", 200); strings.Contains(rows, `"absenceId":`+fmt.Sprint(absence.ID)) {
+		t.Fatalf("withdrawn absence still marks visits: %s", rows)
+	}
+	call("POST", path, with, reception, "absence-draft-after-withdrawal", 409)
+	if replay := call("POST", path, with, reception, "absence-draft", 200); replay != created {
+		t.Fatal("an existing draft must survive withdrawal")
+	}
+	// A corrected declaration can now be made; the first stays on record as withdrawn.
+	call("POST", "/api/provider-absences", `{"provider":"general","date":"2031-02-01","reason":"leave"}`, admin, "absence-redeclared", 201)
+	listed := call("GET", "/api/provider-absences?date=2031-02-01", "", reception, "", 200)
+	if !strings.Contains(listed, `"status":"withdrawn"`) || !strings.Contains(listed, `"status":"active"`) {
+		t.Fatalf("list should show both declarations: %s", listed)
+	}
+	call("POST", "/api/provider-absences", `{"provider":"general","date":"2031-02-01","reason":"sick"}`, admin, "absence-twice", 409)
+	if _, err := db.Exec(ctx, `UPDATE provider_absence_events SET note='edited' WHERE absence_id=$1`, absence.ID); err == nil {
+		t.Fatal("absence events must be immutable")
+	}
+	if _, err := db.Exec(ctx, `DELETE FROM provider_absence_events WHERE absence_id=$1`, absence.ID); err == nil {
+		t.Fatal("absence events must not be deletable")
+	}
+	// A started absence can end early with the clinician's return.
+	var past providerAbsence
+	if err := json.Unmarshal([]byte(call("POST", "/api/provider-absences", `{"provider":"general","date":"2020-01-06","reason":"sick"}`, admin, "absence-past", 201)), &past); err != nil {
+		t.Fatal(err)
+	}
+	if back := call("POST", res(past.ID), `{"kind":"returned","note":"back at noon"}`, admin, "res-return", 201); !strings.Contains(back, `"status":"returned"`) {
+		t.Fatalf("return not shown: %s", back)
+	}
 }
