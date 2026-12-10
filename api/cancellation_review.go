@@ -192,6 +192,10 @@ func (a app) changeCancellationReview(w http.ResponseWriter, r *http.Request) {
 			problem(w, 403, "Only the current owner can offer this review to another staff member.")
 			return
 		}
+		if receiver != nil {
+			problem(w, 409, "Resolve the pending offer before offering this review again.")
+			return
+		}
 		var eligible bool
 		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM staff_accounts a JOIN staff_grants g ON g.staff_id=a.id JOIN staff_facility f ON f.id=g.facility_id WHERE a.id::text=$1 AND a.enabled AND g.role='receptionist' AND f.singleton)`, *input.ReceiverID).Scan(&eligible)
 		if err != nil {
