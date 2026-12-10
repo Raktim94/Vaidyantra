@@ -54,7 +54,7 @@ func (a app) reconcilePatient(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(ctx)
-	if !checkDemoInstance(w, r, tx, instance) || !a.authorizeStaffWrite(w, r, tx, receptionWrite) {
+	if !checkDemoInstance(w, r, tx, instance) || !a.authorizeStaffWrite(w, r, tx, identityResolve) {
 		return
 	}
 	// Lock both charts in id order so opposing reconciliations cannot deadlock or form a cycle.

@@ -95,3 +95,9 @@
 - Go vet and race tests passed on the LOQ against fresh embedded PostgreSQL 18. The integration test covers role checks, validation, replay and key reuse, stale versions, non-owner and wrong-receiver denials, an unavailable receiver (owner stays accountable, escalation notifies the contact, the disabled receiver's session is rejected), withdraw and re-offer, accept and decline, failed, repeated and out-of-order delivery reports that never close or move a task, retry bound and requeue, recipient-only acknowledgement, completion needing evidence, closed tasks refusing changes, the exact event sequence, immutability, and audit rows.
 - The notification tables are named `task_notifications` because `notification_intents` already belongs to cancellation-review escalation.
 - Not covered: a delivery worker and channel, timers, due policies, attachments and browser UI. #5 stays open.
+
+## 10 December 2026 — identity steward role (#6, #54)
+
+- Added the `identity_steward` grant role and `identity.resolve` permission. Temporary-chart reconciliation, clearing the sensitive flag and reinstating a suspended caregiver grant now require it; the permission is rechecked in the write transaction.
+- Go vet and race tests passed on the LOQ against fresh embedded PostgreSQL 18. Existing reconciliation, proxy-access and task tests were updated: a receptionist now receives 403 for each steward action, a steward succeeds, and suspending and revoking still work for receptionists.
+- Not covered: assigning the role through any interface (grants are database rows today), separation of duties between the person who flags and the person who resolves, and steward screens. #6 and #54 stay open.

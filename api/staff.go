@@ -24,6 +24,7 @@ const (
 	scheduleRead    permission = "schedule.read"
 	schedulePublish permission = "schedule.publish"
 	staffSelf       permission = "staff.self"
+	identityResolve permission = "identity.resolve"
 )
 
 type staffPrincipal struct {
@@ -47,6 +48,9 @@ func (p staffPrincipal) allows(required permission) bool {
 		return required == receptionRead || required == receptionWrite || required == scheduleRead || required == staffSelf
 	case "reception_viewer":
 		return required == receptionRead || required == scheduleRead || required == staffSelf
+	case "identity_steward":
+		// Everything a receptionist can do, plus identity decisions a receptionist cannot make.
+		return required == receptionRead || required == receptionWrite || required == scheduleRead || required == staffSelf || required == identityResolve
 	case "scheduling_admin":
 		return required == scheduleRead || required == schedulePublish || required == staffSelf
 	default:
