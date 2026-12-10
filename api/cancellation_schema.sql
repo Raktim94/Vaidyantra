@@ -81,3 +81,14 @@ INSERT INTO cancellation_escalation_work(review_id,contact_id,due_at)
  FROM cancellation_reviews c JOIN cancellation_review_policies p ON p.version=c.policy_version
  WHERE p.escalation_staff_id IS NOT NULL
  ON CONFLICT(review_id) DO NOTHING;
+
+-- Acknowledgment records contact awareness, not delivery or review completion.
+DO $$ BEGIN
+ IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='cancellation_review_events'::regclass
+   AND conname='cancellation_review_events_action_check'
+   AND position('escalation_acknowledged' in pg_get_constraintdef(oid)) = 0) THEN
+  ALTER TABLE cancellation_review_events DROP CONSTRAINT cancellation_review_events_action_check;
+  ALTER TABLE cancellation_review_events ADD CONSTRAINT cancellation_review_events_action_check
+   CHECK (action IN ('opened','offered','declined','unavailable','accepted','resolved','escalation_noted','escalation_acknowledged'));
+ END IF;
+END $$;
