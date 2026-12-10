@@ -64,6 +64,22 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     await row.getByRole("button", { name: "Draft absence notice" }).click();
     await page.getByText("Your clinician is away that day.").waitFor();
     await page.getByText("This draft has not been sent.").waitFor();
+
+    // A second booking that day; one click drafts a notice for every affected visit, and a repeat writes none.
+    const second = await (await api.post(`${baseURL}/api/patients`, { headers: { ...headers, "Idempotency-Key": "e2e-patient-2" }, data: { code: "7732" } })).json();
+    const secondBooking = await api.post(`${baseURL}/api/appointments`, { headers: { ...headers, "Idempotency-Key": "e2e-booking-2" }, data: { patientId: second.id, service: "general", localTime: `${date}T10:00` } });
+    assert.equal(secondBooking.status(), 201, await secondBooking.text());
+    await page.reload();
+    await page.getByRole("button", { name: "Sign out" }).waitFor();
+    await page.getByLabel("Facility date").first().fill(date);
+    await page.getByLabel("Provider ID for affected visits").fill("general");
+    await page.getByRole("button", { name: "Load follow-up" }).click();
+    await page.getByLabel("Absence message template").selectOption({ index: 1 });
+    const all = page.getByRole("button", { name: "Draft absence notices for all 2 affected visits" });
+    await all.click();
+    await page.getByText("2 drafted, 0 already drafted, 0 failed. Nothing has been sent.").waitFor();
+    await all.click();
+    await page.getByText("0 drafted, 2 already drafted, 0 failed. Nothing has been sent.").waitFor();
     await signOut(page);
   } finally {
     await browser.close();
@@ -227,6 +243,51 @@ test("registration stops at a near match and the receptionist reviews it", { tim
     await fill("7742", "Meera Nair", "2011-09-09");
     await register.getByRole("button", { name: /different person/ }).click();
     await page.getByText("Registered Demo Patient 7742.").waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
+test("an administrator withdraws a mistaken absence and records an early return", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(10_000);
+    await signIn(page, "Demo scheduling administrator");
+    const declare = async (date, reason) => {
+      await page.getByLabel("Provider ID", { exact: true }).fill("general");
+      await page.getByLabel("Facility date", { exact: true }).fill(date);
+      await page.locator("select").filter({ has: page.locator("option[value=training]") }).first().selectOption(reason);
+      await page.getByRole("button", { name: "Declare absence" }).click();
+      await page.getByText("Published.").waitFor();
+    };
+    const list = page.getByRole("region", { name: "Declared absences" });
+    const show = async (date) => {
+      await list.getByLabel("Show absences on").fill(date);
+      await list.getByRole("button", { name: "Show absences" }).click();
+    };
+
+    // A future declaration made in error is withdrawn; a corrected one can follow.
+    await declare("2031-05-05", "sick");
+    await show("2031-05-05");
+    await list.getByText("in effect").waitFor();
+    assert.equal(await list.getByRole("button", { name: /Record general return/ }).count(), 0);
+    await list.getByLabel("Note for general").fill("Wrong clinician");
+    await list.getByRole("button", { name: "Withdraw general absence" }).click();
+    await page.getByText(/Absence withdrawn/).waitFor();
+    await list.getByText("withdrawn (Wrong clinician)").waitFor();
+    await declare("2031-05-05", "leave");
+    await show("2031-05-05");
+    await list.getByText("in effect").waitFor();
+
+    // A started absence can end early.
+    await declare("2020-01-06", "sick");
+    await show("2020-01-06");
+    await list.getByText("2020-01-06 · sick").waitFor();
+    await list.getByLabel("Note for general").fill("Back at noon");
+    await list.getByRole("button", { name: "Record general return" }).click();
+    await page.getByText("Return recorded.").waitFor();
+    await list.getByText("returned (Back at noon)").waitFor();
   } finally {
     await browser.close();
   }
