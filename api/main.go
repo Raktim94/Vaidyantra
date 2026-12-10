@@ -88,6 +88,8 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("POST /api/patients/{id}/contacts", a.requireStaff(receptionWrite, a.addPatientContact))
 		mux.HandleFunc("GET /api/patients/{id}/contacts", a.requireStaff(receptionRead, a.patientContacts))
 		mux.HandleFunc("GET /api/contacts/lookup", a.requireStaff(receptionRead, a.lookupByPhone))
+		mux.HandleFunc("POST /api/patients/{id}/reconcile", a.requireStaff(receptionWrite, a.reconcilePatient))
+		mux.HandleFunc("GET /api/patients/{id}/reconciliation", a.requireStaff(receptionRead, a.patientReconciliation))
 		mux.HandleFunc("GET /api/patients/{id}/amendments", a.requireStaff(receptionRead, a.patientAmendments))
 		mux.HandleFunc("POST /api/message-templates", a.requireStaff(schedulePublish, a.publishMessageTemplate))
 		mux.HandleFunc("GET /api/message-templates", a.requireStaff(scheduleRead, a.messageTemplates))

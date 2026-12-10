@@ -173,3 +173,16 @@ Staff mode only. A contact reaches a person. It does not identify a patient or g
 - Several patients can share one number. Each keeps its own contact row, and `GET /api/patients/{id}/contacts` lists only that patient's numbers.
 - `GET /api/contacts/lookup?phone=` returns every patient with the number as `id` and `alias` only, with `shared: true` when more than one matches. It never picks a chart for the caller and returns no appointment or clinical data, so staff confirm the person with another identifier.
 - Contact rows cannot be edited or deleted. Removing or superseding a number is not implemented yet.
+
+## Temporary charts and reconciliation
+
+Staff mode only. `POST /api/patients` accepts `temporary: true` to register a temporary chart, for example for an unidentified arrival.
+
+`POST /api/patients/{id}/reconcile` takes `targetPatientId` and a `reason` of 1–500 bytes, plus `Idempotency-Key`, `Demo-Instance` and `reception.write`. It links a temporary chart to a permanent one after a person has confirmed they are the same patient.
+
+- The source must be a temporary chart and the target a permanent one. A chart can be reconciled once, and a temporary chart cannot be the target of another. Anything else returns 409.
+- It records a link with the reason and session actor. Appointments, events and contacts are **not** moved or rewritten, so past orders stay on the record they were made on, and capacity and overlap rules are unaffected. Links cannot be edited or deleted.
+- Once linked, new bookings and holds on the temporary chart are refused with 409. Use the permanent chart.
+- `GET /api/patients/{id}/reconciliation` lists links where the chart is the source or the target.
+
+Screens and lists do not yet follow the link to show a combined history, and the receptionist role can reconcile because no identity steward role exists yet.

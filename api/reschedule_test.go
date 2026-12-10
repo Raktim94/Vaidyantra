@@ -160,5 +160,6 @@ func checkReschedule(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff 
 	checkPatientAmendments(t, ctx, db, staff, reception, admin, instance)
 	checkNearMatchRegistration(t, ctx, db, staff, reception, instance)
 	checkSharedPhoneContacts(t, ctx, db, staff, reception, admin, instance)
+	checkTemporaryReconciliation(t, ctx, db, staff, reception, admin, instance)
 
 }

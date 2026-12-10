@@ -44,6 +44,9 @@ func databaseError(w http.ResponseWriter, err error) {
 		case "VH001":
 			problem(w, 409, "This hold expired or is unavailable. Refresh and select a time.")
 			return
+		case "VH002":
+			problem(w, 409, "This temporary chart was reconciled into another patient. Use the current chart.")
+			return
 		case "23505":
 			problem(w, 409, "That patient code or appointment slot is already in use.")
 			return
