@@ -6,20 +6,36 @@ export class ApiError extends Error {
   constructor(message: string, public uncertain = false) { super(message); }
 }
 
+// Staff mode requires the session's CSRF token on writes. The token endpoint
+// does not exist in anonymous demo mode, so its absence simply means no token.
+let csrf: string | undefined;
+async function csrfHeader(signal?: AbortSignal): Promise<Record<string, string>> {
+  if (!csrf) {
+    try {
+      const response = await fetch("/api/staff/session", { signal, cache: "no-store" });
+      if (response.ok) csrf = (await response.json()).csrfToken;
+    } catch { /* a failed lookup leaves the write to be rejected by the server */ }
+  }
+  return csrf ? { "X-CSRF-Token": csrf } : {};
+}
+
 export async function api<T>(path: string, signal?: AbortSignal, change?: { method: string; data: object; key?: string; instance?: string }): Promise<T> {
   let response: Response;
+  const extra = change ? await csrfHeader(signal) : {};
   try {
     response = await fetch("/api/" + path, {
       signal, cache: "no-store",
-      ...(change ? { method: change.method, headers: { "Content-Type": "application/json", ...(change.key ? { "Idempotency-Key": change.key } : {}), ...(change.instance ? { "Demo-Instance": change.instance } : {}) }, body: JSON.stringify(change.data) } : {}),
+      ...(change ? { method: change.method, headers: { "Content-Type": "application/json", ...extra, ...(change.key ? { "Idempotency-Key": change.key } : {}), ...(change.instance ? { "Demo-Instance": change.instance } : {}) }, body: JSON.stringify(change.data) } : {}),
     });
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new ApiError("Connection lost. The server result is unknown.", true);
   }
   if (!response.ok) {
+    if (response.status === 401 || response.status === 403) csrf = undefined;
     const issue = await response.json().catch(() => null);
-    throw new ApiError(issue?.error ?? "The front desk service is unavailable.", response.status >= 500);
+    const hint = response.status === 401 ? " Sign in on the staff workspace." : "";
+    throw new ApiError((issue?.error ?? "The front desk service is unavailable.") + hint, response.status >= 500);
   }
   try { return await response.json(); }
   catch { throw new ApiError("The server response could not be read. The result is unknown.", true); }
