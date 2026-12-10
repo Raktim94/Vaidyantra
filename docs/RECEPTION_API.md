@@ -219,6 +219,10 @@ Staff mode only; all calls need `reception.read` or `reception.write` and, for w
 
 Not covered yet: a real delivery channel and scheduler, automatic due-time and escalation timers, due policies by task type, evidence attachments, and screens. Notification text and recipient preferences are not modelled.
 
+## Staff directory
+
+`GET /api/staff/directory` (any staff role) lists the enabled accounts with a grant in the caller's facility as `staffId`, `displayName` and `role`, sorted by name. An account with no display name appears as `Staff` plus the start of its ID. It exposes no sign-in subject. The staff workspace uses it so handoff receivers, escalation contacts and review receivers are chosen by name. Appearing in the list grants nothing: the task and review endpoints still check that a receiver is an enabled receptionist, and a disabled account drops out of the list. Display names come from provisioning; the demo accounts use their sign-in labels, and a real identity provider's name claim is not mapped yet.
+
 ## Identity steward role
 
 `identity_steward` is a staff grant role that can do everything a receptionist can, plus decisions that change who a record or a caregiver's authority belongs to. It carries the `identity.resolve` permission, checked again inside each write transaction like other staff permissions.

@@ -30,7 +30,7 @@ var demoStaffAccounts = []demoStaffAccount{
 
 func seedDemoStaff(ctx context.Context, a app) error {
 	for _, account := range demoStaffAccounts {
-		if _, err := a.db.Exec(ctx, `INSERT INTO staff_accounts(issuer,subject) VALUES($1,$2) ON CONFLICT DO NOTHING`, demoStaffIssuer, account.Subject); err != nil {
+		if _, err := a.db.Exec(ctx, `INSERT INTO staff_accounts(issuer,subject,display_name) VALUES($1,$2,$3) ON CONFLICT (issuer,subject) DO UPDATE SET display_name=EXCLUDED.display_name`, demoStaffIssuer, account.Subject, account.Label); err != nil {
 			return err
 		}
 		if _, err := a.db.Exec(ctx, `INSERT INTO staff_grants(staff_id,facility_id,role)

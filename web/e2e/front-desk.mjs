@@ -645,6 +645,7 @@ test("staff can record an escalation note without transferring ownership", { tim
     const review = { id: 9, instance: "instance", alias: "Demo Patient 0009", reason: "Review", ownerId: "owner", receiverId: "receiver", status: "open", revision: 2, lastEscalation: null };
     await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf", instance: "instance" } }));
     await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [review] }));
+    await page.route("**/api/staff/directory", route => route.fulfill({ json: [{ staffId: "owner", displayName: "Owner", role: "receptionist" }, { staffId: "receiver-1", displayName: "Receiver One", role: "receptionist" }, { staffId: "viewer-1", displayName: "A Viewer", role: "reception_viewer" }] }));
     let submitted;
     await page.route("**/api/cancellation-reviews/9/actions", route => {
       submitted = route.request().postDataJSON();
@@ -696,11 +697,13 @@ test("staff can offer a review and recover from a rejected receiver", { timeout:
     let submitted;
     await page.route("**/api/cancellation-reviews/9/actions", async route => { submitted = route.request().postDataJSON(); await route.fulfill({ status: 400, json: { error: "Choose an enabled reception staff member." } }); });
     await page.goto(baseURL + "/staff/#reviews");
-    await page.getByLabel("Receiver staff ID").fill("invalid");
+    const receivers = await page.getByLabel("Receiver", { exact: true }).locator("option").allTextContents();
+    assert.deepEqual(receivers, ["Choose a colleague", "Receiver One"]);
+    await page.getByLabel("Receiver", { exact: true }).selectOption({ label: "Receiver One" });
     await page.getByLabel("Action reason or evidence").fill("Please review");
     await page.getByRole("button", { name: "Offer to receiver" }).click();
     await page.getByText("Choose an enabled reception staff member.").waitFor();
-    assert.equal(submitted.receiverId, "invalid");
+    assert.equal(submitted.receiverId, "receiver-1");
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Clear checked request" }).click();
     await page.getByRole("region", { name: "Unconfirmed review action" }).waitFor({ state: "hidden" });
