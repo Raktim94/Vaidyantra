@@ -28,3 +28,7 @@ CREATE TABLE IF NOT EXISTS cancellation_review_events (
 );
 CREATE OR REPLACE TRIGGER immutable_cancellation_review_events BEFORE UPDATE OR DELETE ON cancellation_review_events
  FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
+
+-- Existing reviews start at revision 1; old events retain a NULL precondition for replay.
+ALTER TABLE cancellation_reviews ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0);
+ALTER TABLE cancellation_review_events ADD COLUMN IF NOT EXISTS expected_revision bigint CHECK (expected_revision > 0);

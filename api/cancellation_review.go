@@ -123,9 +123,10 @@ func (a app) changeCancellationReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Action     string
-		ReceiverID *string
-		Detail     string
+		Action           string
+		ReceiverID       *string
+		Detail           string
+		ExpectedRevision *int64
 	}
 	if !decode(w, r, &input) {
 		return
@@ -157,7 +158,8 @@ func (a app) changeCancellationReview(w http.ResponseWriter, r *http.Request) {
 	}
 	var owner, status string
 	var receiver *string
-	err = tx.QueryRow(ctx, `SELECT owner_id::text,receiver_id::text,status FROM cancellation_reviews WHERE id=$1 AND instance_id=$2::text::uuid FOR UPDATE`, id, instance).Scan(&owner, &receiver, &status)
+	var revision int64
+	err = tx.QueryRow(ctx, `SELECT owner_id::text,receiver_id::text,status,revision FROM cancellation_reviews WHERE id=$1 AND instance_id=$2::text::uuid FOR UPDATE`, id, instance).Scan(&owner, &receiver, &status, &revision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 404, "Review not found.")
 		return
@@ -168,10 +170,12 @@ func (a app) changeCancellationReview(w http.ResponseWriter, r *http.Request) {
 	}
 	actor := requestStaffPrincipal(r).StaffID
 	var saved cancellationAction
-	err = tx.QueryRow(ctx, `SELECT id,review_id,action,receiver_id::text,detail,recorded_at FROM cancellation_review_events WHERE instance_id=$1::text::uuid AND actor_id=$2::text::uuid AND request_key=$3`, instance, actor, key).Scan(&saved.ID, &saved.ReviewID, &saved.Action, &saved.ReceiverID, &saved.Detail, &saved.RecordedAt)
+	var savedRevision *int64
+	err = tx.QueryRow(ctx, `SELECT id,review_id,action,receiver_id::text,detail,recorded_at,expected_revision FROM cancellation_review_events WHERE instance_id=$1::text::uuid AND actor_id=$2::text::uuid AND request_key=$3`, instance, actor, key).Scan(&saved.ID, &saved.ReviewID, &saved.Action, &saved.ReceiverID, &saved.Detail, &saved.RecordedAt, &savedRevision)
 	if err == nil {
 		sameReceiver := (saved.ReceiverID == nil && input.ReceiverID == nil) || (saved.ReceiverID != nil && input.ReceiverID != nil && *saved.ReceiverID == *input.ReceiverID)
-		if saved.ReviewID != id || saved.Action != input.Action || saved.Detail != input.Detail || !sameReceiver {
+		sameRevision := (savedRevision == nil && input.ExpectedRevision == nil) || (savedRevision != nil && input.ExpectedRevision != nil && *savedRevision == *input.ExpectedRevision)
+		if saved.ReviewID != id || saved.Action != input.Action || saved.Detail != input.Detail || !sameReceiver || !sameRevision {
 			problem(w, 409, "This review key was already used for different details.")
 			return
 		}
@@ -180,6 +184,14 @@ func (a app) changeCancellationReview(w http.ResponseWriter, r *http.Request) {
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		databaseError(w, err)
+		return
+	}
+	if input.ExpectedRevision == nil || *input.ExpectedRevision < 1 {
+		problem(w, 400, "Provide the displayed review revision. Refresh the worklist.")
+		return
+	}
+	if *input.ExpectedRevision != revision {
+		problem(w, 409, "This review changed. Refresh the worklist before taking action.")
 		return
 	}
 	if status == "resolved" {
@@ -234,9 +246,13 @@ func (a app) changeCancellationReview(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO cancellation_review_events(review_id,action,actor_id,receiver_id,detail,request_key,instance_id)
- VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5,$6,$7::text::uuid) ON CONFLICT(instance_id,actor_id,request_key) DO NOTHING
- RETURNING id,review_id,action,receiver_id::text,detail,recorded_at`, id, input.Action, actor, input.ReceiverID, input.Detail, key, instance).Scan(&saved.ID, &saved.ReviewID, &saved.Action, &saved.ReceiverID, &saved.Detail, &saved.RecordedAt)
+	if _, err = tx.Exec(ctx, `UPDATE cancellation_reviews SET revision=revision+1 WHERE id=$1`, id); err != nil {
+		databaseError(w, err)
+		return
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO cancellation_review_events(review_id,action,actor_id,receiver_id,detail,request_key,instance_id,expected_revision)
+ VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5,$6,$7::text::uuid,$8) ON CONFLICT(instance_id,actor_id,request_key) DO NOTHING
+ RETURNING id,review_id,action,receiver_id::text,detail,recorded_at`, id, input.Action, actor, input.ReceiverID, input.Detail, key, instance, input.ExpectedRevision).Scan(&saved.ID, &saved.ReviewID, &saved.Action, &saved.ReceiverID, &saved.Detail, &saved.RecordedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 409, "This review key was already used. Retry the original request.")
 		return
@@ -263,12 +279,13 @@ type cancellationWorkItem struct {
 	OwnerID        string    `json:"ownerId"`
 	ReceiverID     *string   `json:"receiverId"`
 	Status         string    `json:"status"`
+	Revision       int64     `json:"revision"`
 	CreatedAt      time.Time `json:"createdAt"`
 }
 
 func (a app) cancellationWorklist(w http.ResponseWriter, r *http.Request) {
 	rows, err := a.db.Query(r.Context(), `SELECT c.id,c.appointment_id,c.instance_id::text,p.alias,c.original_status,c.reason,
- c.requester_id::text,c.owner_id::text,c.receiver_id::text,c.status,c.created_at
+ c.requester_id::text,c.owner_id::text,c.receiver_id::text,c.status,c.revision,c.created_at
  FROM cancellation_reviews c JOIN appointments a ON a.id=c.appointment_id JOIN patients p ON p.id=a.patient_id
  JOIN demo_instance d ON d.id=c.instance_id WHERE c.status<>'resolved' ORDER BY c.created_at,c.id`)
 	if err != nil {
