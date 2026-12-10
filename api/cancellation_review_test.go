@@ -66,6 +66,15 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Exercise the upgrade from the previous action constraint with existing events.
+	_, err = db.Exec(ctx, `ALTER TABLE cancellation_review_events DROP CONSTRAINT cancellation_review_events_action_check;
+ ALTER TABLE cancellation_review_events ADD CONSTRAINT cancellation_review_events_action_check CHECK (action IN ('opened','offered','declined','unavailable','accepted','resolved'))`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(ctx, cancellationSchema); err != nil {
+		t.Fatalf("upgrade cancellation schema: %v", err)
+	}
 	legacy := `{"action":"unavailable","detail":"Legacy result"}`
 	call("POST", action, legacy, reception, "legacy-action", 200)
 	call("POST", action, legacy, reception, "new-without-revision", 400)
@@ -91,13 +100,22 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 		t.Fatal("old offer did not replay")
 	}
 	call("POST", action, offer2, reception, "offer-1", 409)
-	accepted := call("POST", action, `{"action":"accepted","detail":"Accepted","expectedRevision":4}`, receiver, "accept", 201)
-	call("POST", action, `{"action":"resolved","detail":"Reviewed","expectedRevision":5}`, reception, "bad-resolve", 403)
+	note := `{"action":"escalation_noted","detail":"Contacted duty lead by phone","expectedRevision":4}`
+	call("POST", action, note, receiver, "bad-note", 403)
+	recorded := call("POST", action, note, reception, "note", 201)
+	if replay := call("POST", action, note, reception, "note", 200); replay != recorded {
+		t.Fatal("escalation note replay changed")
+	}
+	if list := call("GET", "/api/cancellation-reviews", "", reception, "", 200); !strings.Contains(list, `"lastEscalation":"Contacted duty lead by phone"`) || !strings.Contains(list, `"ownerId":"`+receipt.RequesterID+`"`) || !strings.Contains(list, `"receiverId":"`+receiverID+`"`) {
+		t.Fatalf("escalation did not retain ownership and offer: %s", list)
+	}
+	accepted := call("POST", action, `{"action":"accepted","detail":"Accepted","expectedRevision":5}`, receiver, "accept", 201)
+	call("POST", action, `{"action":"resolved","detail":"Reviewed","expectedRevision":6}`, reception, "bad-resolve", 403)
 	// Two decisions from the same view must not both commit.
 	results := make(chan int, 2)
 	for _, key := range []string{"resolve-a", "resolve-b"} {
 		go func(key string) {
-			r := httptest.NewRequest("POST", action, strings.NewReader(`{"action":"resolved","detail":"Downstream review complete","expectedRevision":5}`)).WithContext(ctx)
+			r := httptest.NewRequest("POST", action, strings.NewReader(`{"action":"resolved","detail":"Downstream review complete","expectedRevision":6}`)).WithContext(ctx)
 			r.Header.Set("Content-Type", "application/json")
 			r.Header.Set("Demo-Instance", instance)
 			r.Header.Set("Idempotency-Key", key)
@@ -112,7 +130,7 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 	if !((firstCode == 201 && secondCode == 409) || (firstCode == 409 && secondCode == 201)) {
 		t.Fatalf("concurrent actions returned %d and %d", firstCode, secondCode)
 	}
-	if replay := call("POST", action, `{"action":"accepted","detail":"Accepted","expectedRevision":4}`, receiver, "accept", 200); replay != accepted {
+	if replay := call("POST", action, `{"action":"accepted","detail":"Accepted","expectedRevision":5}`, receiver, "accept", 200); replay != accepted {
 		t.Fatal("action receipt changed after resolution")
 	}
 	if list := call("GET", "/api/cancellation-reviews", "", reception, "", 200); strings.Contains(list, fmt.Sprintf(`"id":%d`, receipt.ID)) {
