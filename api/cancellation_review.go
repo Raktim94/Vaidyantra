@@ -250,9 +250,13 @@ func (a app) changeCancellationReview(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO cancellation_review_events(review_id,action,actor_id,receiver_id,detail,request_key,instance_id,expected_revision)
- VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5,$6,$7::text::uuid,$8) ON CONFLICT(instance_id,actor_id,request_key) DO NOTHING
- RETURNING id,review_id,action,receiver_id::text,detail,recorded_at`, id, input.Action, actor, input.ReceiverID, input.Detail, key, instance, input.ExpectedRevision).Scan(&saved.ID, &saved.ReviewID, &saved.Action, &saved.ReceiverID, &saved.Detail, &saved.RecordedAt)
+	affectedReceiver := receiver
+	if input.Action == "offered" {
+		affectedReceiver = input.ReceiverID
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO cancellation_review_events(review_id,action,actor_id,receiver_id,detail,request_key,instance_id,expected_revision,affected_receiver_id)
+ VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5,$6,$7::text::uuid,$8,$9::text::uuid) ON CONFLICT(instance_id,actor_id,request_key) DO NOTHING
+ RETURNING id,review_id,action,receiver_id::text,detail,recorded_at`, id, input.Action, actor, input.ReceiverID, input.Detail, key, instance, input.ExpectedRevision, affectedReceiver).Scan(&saved.ID, &saved.ReviewID, &saved.Action, &saved.ReceiverID, &saved.Detail, &saved.RecordedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 409, "This review key was already used. Retry the original request.")
 		return
@@ -306,7 +310,7 @@ func (a app) cancellationHistory(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Select a review.")
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT e.id,e.review_id,e.action,e.receiver_id::text,e.detail,e.recorded_at,e.actor_id::text
+	rows, err := a.db.Query(r.Context(), `SELECT e.id,e.review_id,e.action,e.receiver_id::text,e.detail,e.recorded_at,e.actor_id::text,e.affected_receiver_id::text
  FROM cancellation_review_events e JOIN cancellation_reviews c ON c.id=e.review_id JOIN demo_instance d ON d.id=c.instance_id
  WHERE e.review_id=$1 ORDER BY e.id`, id)
 	if err != nil {
@@ -316,12 +320,13 @@ func (a app) cancellationHistory(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	type event struct {
 		cancellationAction
-		ActorID string `json:"actorId"`
+		ActorID            string  `json:"actorId"`
+		AffectedReceiverID *string `json:"affectedReceiverId"`
 	}
 	data := []event{}
 	for rows.Next() {
 		var x event
-		if err := rows.Scan(&x.ID, &x.ReviewID, &x.Action, &x.ReceiverID, &x.Detail, &x.RecordedAt, &x.ActorID); err != nil {
+		if err := rows.Scan(&x.ID, &x.ReviewID, &x.Action, &x.ReceiverID, &x.Detail, &x.RecordedAt, &x.ActorID, &x.AffectedReceiverID); err != nil {
 			databaseError(w, err)
 			return
 		}

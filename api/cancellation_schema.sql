@@ -32,3 +32,6 @@ CREATE OR REPLACE TRIGGER immutable_cancellation_review_events BEFORE UPDATE OR 
 -- Existing reviews start at revision 1; old events retain a NULL precondition for replay.
 ALTER TABLE cancellation_reviews ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0);
 ALTER TABLE cancellation_review_events ADD COLUMN IF NOT EXISTS expected_revision bigint CHECK (expected_revision > 0);
+-- Keep the affected offer separate from the request payload used for replay.
+-- Historical events remain NULL when the receiver was not recorded.
+ALTER TABLE cancellation_review_events ADD COLUMN IF NOT EXISTS affected_receiver_id uuid;
