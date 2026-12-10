@@ -30,7 +30,10 @@ var messageSchema string
 //go:embed identity_schema.sql
 var identitySchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema
+//go:embed proxy_schema.sql
+var proxySchema string
+
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -90,6 +93,14 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("GET /api/contacts/lookup", a.requireStaff(receptionRead, a.lookupByPhone))
 		mux.HandleFunc("POST /api/patients/{id}/reconcile", a.requireStaff(receptionWrite, a.reconcilePatient))
 		mux.HandleFunc("GET /api/patients/{id}/reconciliation", a.requireStaff(receptionRead, a.patientReconciliation))
+		mux.HandleFunc("POST /api/patients/{id}/proxy-grants", a.requireStaff(receptionWrite, a.createProxyGrant))
+		mux.HandleFunc("GET /api/patients/{id}/proxy-grants", a.requireStaff(receptionRead, a.proxyGrants))
+		mux.HandleFunc("POST /api/proxy-grants/{id}/actions", a.requireStaff(receptionWrite, a.changeProxyGrant))
+		mux.HandleFunc("GET /api/proxy-grants/{id}/events", a.requireStaff(receptionRead, a.proxyGrantEvents))
+		mux.HandleFunc("POST /api/proxy-grants/{id}/access-tokens", a.requireStaff(receptionWrite, a.issueProxyToken))
+		mux.HandleFunc("POST /api/appointments/{id}/sensitivity", a.requireStaff(receptionWrite, a.setAppointmentSensitivity))
+		mux.HandleFunc("GET /api/proxy-access/appointments", a.proxyAppointments)
+		mux.HandleFunc("GET /api/proxy-access/appointments/{id}/events", a.proxyAppointmentEvents)
 		mux.HandleFunc("GET /api/patients/{id}/amendments", a.requireStaff(receptionRead, a.patientAmendments))
 		mux.HandleFunc("POST /api/message-templates", a.requireStaff(schedulePublish, a.publishMessageTemplate))
 		mux.HandleFunc("GET /api/message-templates", a.requireStaff(scheduleRead, a.messageTemplates))

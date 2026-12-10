@@ -186,3 +186,18 @@ Staff mode only. `POST /api/patients` accepts `temporary: true` to register a te
 - `GET /api/patients/{id}/reconciliation` lists links where the chart is the source or the target.
 
 Screens and lists do not yet follow the link to show a combined history, and the receptionist role can reconcile because no identity steward role exists yet.
+
+## Caregiver (proxy) access
+
+Staff mode only. Authority comes from evidence a staff member verified, never from a phone number: a number shared by several patients (see shared phone contacts) grants nothing. All mutating calls need `reception.write`, `Demo-Instance` and, where noted, `Idempotency-Key`. The acting staff member comes from the session.
+
+- `POST /api/patients/{id}/proxy-grants` takes `caregiver` (`Demo Caregiver NNNN`), `relationship` (`parent`, `guardian`, `spouse`, `adult_child`, `other_authorised`), `scopes` (`appointments`, `appointment_events`), `verificationMethod` (`identity_document`, `court_order`, `signed_consent`, `facility_record`), a `verificationReference` of 1–200 bytes and an RFC 3339 `expiresAt` in the future and within one year. It returns the grant with `version` 1 and `status` `active`, and replays safely on the same key.
+- A temporary chart cannot receive a grant (409). Parent and guardian grants need a recorded birth date (409) and must expire before the patient's 18th birthday in the facility time zone (400). The rule is checked again on every read, so correcting a birth date to an adult age ends parent or guardian access at once.
+- One live grant exists per patient and caregiver (409 otherwise). Revoke it before granting again; the revoked grant stays in the record.
+- `POST /api/proxy-grants/{id}/actions` takes `action` (`suspend`, `reinstate`, `revoke`) and a `reason` of 1–500 bytes plus `Idempotency-Key`. Suspension records a disputed or doubtful authority; revocation is final. Each change increments the grant `version`. A change that does not fit the current state returns 409.
+- `GET /api/patients/{id}/proxy-grants` lists grants with a computed `status` (`active`, `suspended`, `expired`, `revoked`). `GET /api/proxy-grants/{id}/events` returns the append-only history with the version each step produced.
+- `POST /api/proxy-grants/{id}/access-tokens` takes one `scope` from the grant and returns a bearer `token` once. It lasts ten minutes or until the grant expires, binds to the grant version and stores only a hash. It returns 409 for a grant that is not active and 403 for a scope the grant does not include.
+- `GET /api/proxy-access/appointments` and `GET /api/proxy-access/appointments/{id}/events` take `Authorization: Bearer <token>` and no staff session. The patient comes only from the grant behind the token. A token works for its scope only. Every failure returns the same 401 so the response does not say why. Suspending, revoking, expiring or reinstating a grant stops every earlier token on its next use, and revocation deletes them.
+- `POST /api/appointments/{id}/sensitivity` takes `{"sensitive": true|false}`. A sensitive appointment and its history are never returned through a caregiver token. Today the flag is plain, and any receptionist can unmark it.
+
+Not covered yet: caregiver sign-in and account recovery (tokens are issued by staff), a patient-facing view of who has access, an identity steward role for disputes, record or download access beyond appointments (no such records exist yet), and a log of caregiver reads.
