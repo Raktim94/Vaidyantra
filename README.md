@@ -12,7 +12,7 @@
 [![Go](https://img.shields.io/badge/API-Go-00add8)](api/go.mod)
 [![PostgreSQL](https://img.shields.io/badge/data-PostgreSQL-4169e1)](api/schema.sql)
 
-[Run the demo](#run-the-hospital-reception-demo) · [Screenshots](#screenshots) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md)
+[Run the demo](#run-the-hospital-reception-demo) · [Screenshots](#screenshots) · [Tutorial](TUTORIAL.md) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 </div>
 
