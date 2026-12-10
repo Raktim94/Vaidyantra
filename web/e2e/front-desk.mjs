@@ -844,6 +844,7 @@ test("staff rescheduling retries the original destination after a lost response"
     await page.getByRole("region", { name: "Unconfirmed follow-up" }).waitFor({ state: "hidden" });
     assert.equal(calls.length, 2); assert.equal(calls[0].body, calls[1].body);
     assert.equal(calls[0].headers["demo-instance"], "instance"); assert.equal(calls[0].headers["x-csrf-token"], "csrf");
+
     assert.deepEqual(JSON.parse(calls[0].body), { localTime: "2031-02-02T10:00", policyVersion: 2 });
   } finally { await browser.close(); }
 });
@@ -887,5 +888,16 @@ test("scheduling admin publishes a policy with recoverable session-bound retry",
     assert.equal(calls.length, 2); assert.equal(calls[0].body, calls[1].body);
     assert.equal(calls[0].headers["idempotency-key"], calls[1].headers["idempotency-key"]);
     assert.equal(calls[0].headers["demo-instance"], "instance"); assert.equal(calls[0].headers["x-csrf-token"], "csrf");
+    const targetCalls = [];
+    await page.route("**/api/cancellation-review-policy", async route => { targetCalls.push({ headers: route.request().headers(), body: route.request().postData() }); if (targetCalls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { version: 1 } }); });
+    await page.getByLabel("Response target in minutes").fill("60");
+    await page.getByLabel("Response target reason").fill("Synthetic target");
+    await page.getByRole("button", { name: "Publish response target" }).click();
+    await page.getByRole("button", { name: "Retry policy action" }).click();
+    await page.getByText("Published. Refresh the relevant workspace to use the new version.").waitFor();
+    assert.equal(targetCalls.length, 2); assert.equal(targetCalls[0].body, targetCalls[1].body);
+    assert.deepEqual(JSON.parse(targetCalls[0].body), { dueMinutes: 60, reason: "Synthetic target" });
+    assert.equal(targetCalls[0].headers["idempotency-key"], targetCalls[1].headers["idempotency-key"]);
+
   } finally { await browser.close(); }
 });
