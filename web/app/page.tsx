@@ -111,8 +111,8 @@ export default function FrontDesk() {
       <aside className="rail" aria-label="Workspace navigation">
         <a className="brand" href="#workspace"><span className="brand-mark" aria-hidden="true">V</span>Vaidyantra</a>
         <p className="eyebrow">Hospital workspace</p>
-        <nav><a href="#workspace" aria-current="page">Front desk</a><a href="#patient-register">Patient register</a><a href="#appointment-queue">Appointment queue</a></nav>
-        <div className="rail-note"><strong>Reception demo</strong><p>Synthetic records only.<br />Local demo · no staff sign-in.</p></div>
+        <nav><a href="#workspace" aria-current="page">Front desk</a><a href="#patient-register">Patient register</a><a href="#appointment-queue">Appointment queue</a><a href="/staff/">Staff workspace</a></nav>
+        <div className="rail-note"><strong>Reception demo</strong><p>Synthetic records only.<br />Local demo · staff workspace needs a staff-mode server.</p></div>
       </aside>
       <main id="workspace" aria-busy={busy}>
         <header className="page-header"><div><p className="eyebrow">Outpatient reception</p><h1>Front desk</h1><p>Find a patient, reserve a time, and manage arrivals.</p></div><span className="demo-label">Synthetic data demo</span></header>

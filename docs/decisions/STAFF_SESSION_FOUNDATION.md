@@ -3,8 +3,16 @@
 The loopback synthetic server can opt into staff API checks with
 `FRONT_DESK_ACCESS_MODE=staff`. The existing anonymous synthetic workflow uses
 the default `demo` mode. Both require `FRONT_DESK_DEMO=1` and remain loopback
-only. Staff mode is an integration foundation. It has no browser sign-in or
-public session creation endpoint.
+only. Staff mode is an integration foundation. It has no production browser
+sign-in or public session creation endpoint.
+
+`FRONT_DESK_DEMO_STAFF_LOGIN=1` (staff mode only) seeds four fixture accounts
+for the synthetic issuer `https://demo-staff.invalid` (receptionist, viewer,
+scheduling administrator, identity steward) and adds `GET /api/staff/demo-accounts`
+and `POST /api/staff/demo-login`. The browser sends only a fixture subject; the
+server owns the role and facility and issues the normal revocable session. This
+verifies no identity and is a development convenience, not authentication. Without
+the flag the routes do not exist.
 
 A future verified OIDC callback can issue a session for a provisioned
 issuer/subject pair with a grant at the installation's single synthetic

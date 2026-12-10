@@ -5,6 +5,7 @@ import { FollowUp } from "./follow-up";
 import { QueueWorkspace } from "./queue";
 import { PolicyAdmin } from "./policy-admin";
 import { ReviewHistory } from "./review-history";
+import { DemoSignIn, SignOut } from "./sign-in";
 
 type Session = { staffId: string; role: string; csrfToken: string; instance: string };
 type Review = { id: number; instance: string; alias: string; reason: string; ownerId: string; receiverId: string | null; status: string; revision: number; lastEscalation: string | null; policyVersion?: number | null; dueAt?: string | null; overdue?: boolean | null; escalationStaffId?: string | null; escalationEligible?: boolean | null; escalationWorkId?: number | null; escalationWorkState?: string | null; notificationIntentStatus?: string | null };
@@ -81,8 +82,11 @@ export default function StaffWorkspace() {
   }
   return <main id="staff-workspace">
     <h1>Staff reception</h1>
-    <p>Access requires a current staff session. Session issuance depends on the selected identity integration.</p>
+    <p><a href="/">Back to the front desk</a></p>
+    <p>Access requires a current staff session. Production sign-in depends on the selected identity integration.</p>
     <button onClick={() => void refresh()} disabled={loading}>Refresh</button>
+    {session && <SignOut csrf={session.csrfToken} onSignedOut={() => { setSession(null); setReviews([]); void refresh(); }} />}
+    {!session && !loading && <DemoSignIn onSignedIn={() => void refresh()} />}
     {loading && <p role="status">Checking staff access…</p>}
     {error && <p role="alert">{error}</p>}
     {storageError && <p role="alert">{storageError}</p>}
