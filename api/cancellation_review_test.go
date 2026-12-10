@@ -122,6 +122,29 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 	if !strings.Contains(history, `"action":"unavailable"`) || !strings.Contains(history, `"action":"resolved"`) {
 		t.Fatalf("missing history: %s", history)
 	}
+	var events []struct {
+		Action             string  `json:"action"`
+		Detail             string  `json:"detail"`
+		AffectedReceiverID *string `json:"affectedReceiverId"`
+	}
+	if err := json.Unmarshal([]byte(history), &events); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, event := range events {
+		if event.Detail == "Legacy result" && event.AffectedReceiverID != nil {
+			t.Fatal("legacy receiver must remain unknown")
+		}
+		if event.Action == "offered" || event.Detail == "Not available" || event.Action == "accepted" {
+			if event.AffectedReceiverID == nil || *event.AffectedReceiverID != receiverID {
+				t.Fatalf("missing affected receiver: %+v", event)
+			}
+			seen[event.Action] = true
+		}
+	}
+	if !seen["offered"] || !seen["unavailable"] || !seen["accepted"] {
+		t.Fatalf("missing offer history: %s", history)
+	}
 	call("GET", "/api/cancellation-reviews", "", "", "", 401)
 	var status string
 	if err = db.QueryRow(ctx, `SELECT status FROM appointments WHERE id=$1`, appointmentID).Scan(&status); err != nil || status != "handed_off" {
