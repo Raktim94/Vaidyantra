@@ -58,7 +58,7 @@ Browser recovery stores only the synthetic patient ID, service, local time, requ
 
 ### Staff workflows in the synthetic API
 
-The staff-mode API and workspace include authorized rescheduling, affected-appointment and follow-up lists, delay and notice-attempt records, outpatient queue policy, and cancellation reviews with ownership, offers, response targets and escalation work. Some administrative functions require a staff session provisioned for integration testing; browser sign-in remains pending. See the [reception API](docs/RECEPTION_API.md) and [staff session decision](docs/decisions/STAFF_SESSION_FOUNDATION.md).
+The staff-mode API and workspace include authorized rescheduling, affected-appointment and follow-up lists, delay and notice-attempt records, outpatient queue policy, and cancellation reviews with ownership, offers, response targets and escalation work. Some administrative functions require a staff session provisioned for integration testing; browser sign-in is available only through the synthetic demo option below; production sign-in remains pending. See the [reception API](docs/RECEPTION_API.md) and [staff session decision](docs/decisions/STAFF_SESSION_FOUNDATION.md).
 
 Cancellation review creates an internal notification intent when escalation is configured. It does not send a message: delivery processing, a provider and failure-review handling remain open. Message drafts and recorded contact attempts likewise do not imply delivery. Clinical, pharmacy, finance, patient portal and native client capabilities remain proposals in the design documents.
 
@@ -81,6 +81,16 @@ FRONT_DESK_DEMO=1 FRONT_DESK_WEB_DIR=../web/out go run .
 ```
 
 Open [localhost:8080](http://127.0.0.1:8080). Register code `0042`, choose the date, and book a slot. Use the queue to check the patient in and hand off the appointment.
+
+### Try the staff workspace
+
+Start the same server with staff sessions and the synthetic sign-in:
+
+```bash
+FRONT_DESK_DEMO=1 FRONT_DESK_ACCESS_MODE=staff FRONT_DESK_DEMO_STAFF_LOGIN=1 FRONT_DESK_WEB_DIR=../web/out go run .
+```
+
+Open [localhost:8080/staff](http://127.0.0.1:8080/staff/) and choose a synthetic account. A scheduling administrator publishes queue policy, message templates and clinician absences. A receptionist manages the queue, delays, contact attempts, affected visits, rescheduling and message drafts. This sign-in does not verify identity and exists only on the loopback demo; OIDC remains open (#3). Without the flag the server has no sign-in route.
 
 For staff API integration tests, `FRONT_DESK_ACCESS_MODE=staff` enables session
 and permission checks on the loopback server. Browser sign-in is pending. See

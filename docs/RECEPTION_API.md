@@ -228,3 +228,9 @@ Not covered yet: a real delivery channel and scheduler, automatic due-time and e
 - Birth-date corrections and near-match review stay with receptionists; every correction is kept in history.
 
 A steward is not an eligible receiver for task handoffs or cancellation reviews, which stay with receptionists.
+
+## Clinician absences
+
+A `scheduling_admin` declares an absence with `POST /api/provider-absences`, the current `Demo-Instance`, CSRF token, fresh `Idempotency-Key` and JSON such as `{"provider":"general","date":"2031-02-01","reason":"sick"}`. Reasons are `sick`, `leave`, `training` and `other`. A declaration is immutable and attributed; exact retries return the original record (200), and a second declaration for the same provider and date returns 409. It does not cancel, move or notify anyone. Reception roles read `GET /api/provider-absences?date=2031-02-01`.
+
+`GET /api/appointments/affected` adds `absenceId` to each row when that provider has a declared absence on the date. Publish a message template with purpose `absence` (no placeholders), then send `POST /api/appointments/{id}/message-drafts` with `{"templateId":1,"absenceId":1}`. The draft is refused (409) unless the absence covers the booking's original provider and facility date. Drafts are not sent.

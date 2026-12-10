@@ -39,3 +39,23 @@ if [[ -z "$ready" ]]; then
   exit 1
 fi
 npm run e2e
+
+# Staff workspace: restart the same synthetic server with staff sessions and the
+# demo-only sign-in, then exercise the signed-in browser workflow.
+kill "$server_pid" 2>/dev/null || true
+wait "$server_pid" 2>/dev/null || true
+FRONT_DESK_DEMO=1 FRONT_DESK_ACCESS_MODE=staff FRONT_DESK_DEMO_STAFF_LOGIN=1 FRONT_DESK_WEB_DIR="$root/web/out" "$scratch/front-desk" > "$scratch/staff-server.log" 2>&1 &
+server_pid=$!
+ready=
+for attempt in {1..40}; do
+  if curl -fsS http://127.0.0.1:8080/api/staff/demo-accounts >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep .25
+done
+if [[ -z "$ready" ]]; then
+  cat "$scratch/staff-server.log" >&2
+  exit 1
+fi
+node --test e2e/staff-workspace.mjs
