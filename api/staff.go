@@ -194,7 +194,8 @@ func (a app) currentStaff(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, struct {
 		staffPrincipal
 		CSRFToken string `json:"csrfToken"`
-	}{principal, csrfToken(token)})
+		Instance  string `json:"instance"`
+	}{principal, csrfToken(token), principal.instanceID})
 }
 
 func (a app) logoutStaff(w http.ResponseWriter, r *http.Request) {
