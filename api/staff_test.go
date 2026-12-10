@@ -280,3 +280,52 @@ func TestReceptionStaffSessions(t *testing.T) {
 	session(issue("demo-viewer"), "receptionist")
 
 }
+
+func TestDemoStaffSignIn(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("DATABASE_URL is required")
+	}
+	ctx := context.Background()
+	db, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(ctx, schema); err != nil {
+		t.Fatal(err)
+	}
+	zone, _ := time.LoadLocation("Asia/Kolkata")
+	off := app{db: db, zone: zone, staffAccess: true}
+	if r := httptest.NewRecorder(); func() bool { off.routes().ServeHTTP(r, httptest.NewRequest("POST", "/api/staff/demo-login", strings.NewReader(`{"subject":"demo-admin"}`))); return r.Code != 404 && r.Code != 405 }() {
+		t.Fatalf("sign-in route exists without the flag: %d", r.Code)
+	}
+	on := app{db: db, zone: zone, staffAccess: true, demoSignIn: true}
+	if err := seedDemoStaff(ctx, on); err != nil {
+		t.Fatal(err)
+	}
+	handler := on.routes()
+	post := func(body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("POST", "/api/staff/demo-login", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	if w := post(`{"subject":"someone-else"}`); w.Code != 400 {
+		t.Fatalf("unknown subject got %d", w.Code)
+	}
+	for _, account := range demoStaffAccounts {
+		w := post(`{"subject":"` + account.Subject + `"}`)
+		if w.Code != 204 || len(w.Result().Cookies()) != 1 {
+			t.Fatalf("%s sign-in got %d", account.Subject, w.Code)
+		}
+		r := httptest.NewRequest("GET", "/api/staff/session", nil)
+		r.AddCookie(w.Result().Cookies()[0])
+		s := httptest.NewRecorder()
+		handler.ServeHTTP(s, r)
+		if s.Code != 200 || !strings.Contains(s.Body.String(), `"role":"`+account.Role+`"`) {
+			t.Fatalf("%s session %d: %s", account.Subject, s.Code, s.Body)
+		}
+	}
+}
