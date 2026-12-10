@@ -46,3 +46,18 @@ DO $$ BEGIN
    CHECK (action IN ('opened','offered','declined','unavailable','accepted','resolved','escalation_noted'));
  END IF;
 END $$;
+
+-- A published response target applies only to reviews opened afterwards.
+CREATE TABLE IF NOT EXISTS cancellation_review_policies (
+ version integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ due_minutes integer NOT NULL CHECK (due_minutes BETWEEN 1 AND 10080),
+ reason text NOT NULL CHECK (length(reason) BETWEEN 1 AND 200),
+ staff_id uuid NOT NULL,
+ instance_id uuid NOT NULL,
+ request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+ published_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(instance_id,staff_id,request_key)
+);
+CREATE OR REPLACE TRIGGER immutable_cancellation_review_policies BEFORE UPDATE OR DELETE ON cancellation_review_policies
+ FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
+ALTER TABLE cancellation_reviews ADD COLUMN IF NOT EXISTS policy_version integer REFERENCES cancellation_review_policies(version);

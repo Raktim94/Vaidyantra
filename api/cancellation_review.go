@@ -43,7 +43,16 @@ func (a app) openCancellationReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(ctx)
-	if !checkDemoInstance(w, r, tx, instance) || !a.authorizeStaffWrite(w, r, tx, receptionWrite) {
+	if !checkDemoInstance(w, r, tx, instance) {
+		return
+	}
+	// Serialize policy selection with publication before taking the staff lock.
+	var singleton bool
+	if err = tx.QueryRow(ctx, "SELECT singleton FROM staff_facility WHERE singleton FOR UPDATE").Scan(&singleton); err != nil {
+		databaseError(w, err)
+		return
+	}
+	if !a.authorizeStaffWrite(w, r, tx, receptionWrite) {
 		return
 	}
 	var status string
@@ -77,8 +86,8 @@ func (a app) openCancellationReview(w http.ResponseWriter, r *http.Request) {
 		problem(w, 409, "Review requires a checked-in or handed-off appointment.")
 		return
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO cancellation_reviews(appointment_id,original_status,reason,requester_id,owner_id,instance_id,request_key)
- VALUES($1,$2,$3,$4::text::uuid,$4::text::uuid,$5::text::uuid,$6)
+	err = tx.QueryRow(ctx, `INSERT INTO cancellation_reviews(appointment_id,original_status,reason,requester_id,owner_id,instance_id,request_key,policy_version)
+ VALUES($1,$2,$3,$4::text::uuid,$4::text::uuid,$5::text::uuid,$6,(SELECT version FROM cancellation_review_policies ORDER BY version DESC LIMIT 1))
  ON CONFLICT DO NOTHING RETURNING id,appointment_id,original_status,reason,requester_id::text,created_at`, id, status, input.Reason, actor, instance, key).
 		Scan(&saved.ID, &saved.AppointmentID, &saved.OriginalStatus, &saved.Reason, &saved.RequesterID, &saved.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -281,26 +290,31 @@ func (a app) changeCancellationReview(w http.ResponseWriter, r *http.Request) {
 }
 
 type cancellationWorkItem struct {
-	ID             int64     `json:"id"`
-	AppointmentID  int       `json:"appointmentId"`
-	Instance       string    `json:"instance"`
-	Alias          string    `json:"alias"`
-	OriginalStatus string    `json:"originalStatus"`
-	Reason         string    `json:"reason"`
-	RequesterID    string    `json:"requesterId"`
-	OwnerID        string    `json:"ownerId"`
-	ReceiverID     *string   `json:"receiverId"`
-	Status         string    `json:"status"`
-	Revision       int64     `json:"revision"`
-	CreatedAt      time.Time `json:"createdAt"`
-	LastEscalation *string   `json:"lastEscalation"`
+	ID             int64      `json:"id"`
+	AppointmentID  int        `json:"appointmentId"`
+	Instance       string     `json:"instance"`
+	Alias          string     `json:"alias"`
+	OriginalStatus string     `json:"originalStatus"`
+	Reason         string     `json:"reason"`
+	RequesterID    string     `json:"requesterId"`
+	OwnerID        string     `json:"ownerId"`
+	ReceiverID     *string    `json:"receiverId"`
+	Status         string     `json:"status"`
+	Revision       int64      `json:"revision"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	LastEscalation *string    `json:"lastEscalation"`
+	PolicyVersion  *int       `json:"policyVersion"`
+	DueAt          *time.Time `json:"dueAt"`
+	Overdue        *bool      `json:"overdue"`
 }
 
 func (a app) cancellationWorklist(w http.ResponseWriter, r *http.Request) {
 	rows, err := a.db.Query(r.Context(), `SELECT c.id,c.appointment_id,c.instance_id::text,p.alias,c.original_status,c.reason,
  c.requester_id::text,c.owner_id::text,c.receiver_id::text,c.status,c.revision,c.created_at,
- (SELECT e.detail FROM cancellation_review_events e WHERE e.review_id=c.id AND e.action='escalation_noted' ORDER BY e.id DESC LIMIT 1)
- FROM cancellation_reviews c JOIN appointments a ON a.id=c.appointment_id JOIN patients p ON p.id=a.patient_id
+ (SELECT e.detail FROM cancellation_review_events e WHERE e.review_id=c.id AND e.action='escalation_noted' ORDER BY e.id DESC LIMIT 1),
+ c.policy_version, c.created_at + pcy.due_minutes * interval '1 minute',
+ CASE WHEN pcy.version IS NULL THEN NULL ELSE clock_timestamp() >= c.created_at + pcy.due_minutes * interval '1 minute' END
+ FROM cancellation_reviews c LEFT JOIN cancellation_review_policies pcy ON pcy.version=c.policy_version JOIN appointments a ON a.id=c.appointment_id JOIN patients p ON p.id=a.patient_id
  JOIN demo_instance d ON d.id=c.instance_id WHERE c.status<>'resolved' ORDER BY c.created_at,c.id`)
 	if err != nil {
 		databaseError(w, err)
