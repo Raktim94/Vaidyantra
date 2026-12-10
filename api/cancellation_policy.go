@@ -10,15 +10,16 @@ import (
 )
 
 type cancellationPolicy struct {
-	Version     int       `json:"version"`
-	DueMinutes  int       `json:"dueMinutes"`
-	Reason      string    `json:"reason"`
-	PublishedAt time.Time `json:"publishedAt"`
+	Version           int       `json:"version"`
+	DueMinutes        int       `json:"dueMinutes"`
+	Reason            string    `json:"reason"`
+	EscalationStaffID *string   `json:"escalationStaffId"`
+	PublishedAt       time.Time `json:"publishedAt"`
 }
 
 func (a app) cancellationPolicy(w http.ResponseWriter, r *http.Request) {
 	var p cancellationPolicy
-	err := a.db.QueryRow(r.Context(), `SELECT version,due_minutes,reason,published_at FROM cancellation_review_policies ORDER BY version DESC LIMIT 1`).Scan(&p.Version, &p.DueMinutes, &p.Reason, &p.PublishedAt)
+	err := a.db.QueryRow(r.Context(), `SELECT version,due_minutes,reason,published_at,escalation_staff_id::text FROM cancellation_review_policies ORDER BY version DESC LIMIT 1`).Scan(&p.Version, &p.DueMinutes, &p.Reason, &p.PublishedAt, &p.EscalationStaffID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		respond(w, 200, map[string]any{"version": 0})
 		return
@@ -32,8 +33,9 @@ func (a app) cancellationPolicy(w http.ResponseWriter, r *http.Request) {
 
 func (a app) publishCancellationPolicy(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		DueMinutes int
-		Reason     string
+		DueMinutes        int
+		Reason            string
+		EscalationStaffID *string
 	}
 	if !decode(w, r, &input) {
 		return
@@ -64,9 +66,10 @@ func (a app) publishCancellationPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	actor := requestStaffPrincipal(r).StaffID
 	var p cancellationPolicy
-	err = tx.QueryRow(ctx, `SELECT version,due_minutes,reason,published_at FROM cancellation_review_policies WHERE instance_id=$1::text::uuid AND staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).Scan(&p.Version, &p.DueMinutes, &p.Reason, &p.PublishedAt)
+	err = tx.QueryRow(ctx, `SELECT version,due_minutes,reason,published_at,escalation_staff_id::text FROM cancellation_review_policies WHERE instance_id=$1::text::uuid AND staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).Scan(&p.Version, &p.DueMinutes, &p.Reason, &p.PublishedAt, &p.EscalationStaffID)
 	if err == nil {
-		if p.DueMinutes != input.DueMinutes || p.Reason != input.Reason {
+		sameContact := (p.EscalationStaffID == nil && input.EscalationStaffID == nil) || (p.EscalationStaffID != nil && input.EscalationStaffID != nil && *p.EscalationStaffID == *input.EscalationStaffID)
+		if p.DueMinutes != input.DueMinutes || p.Reason != input.Reason || !sameContact {
 			problem(w, 409, "This policy key was already used for different details.")
 			return
 		}
@@ -77,7 +80,19 @@ func (a app) publishCancellationPolicy(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO cancellation_review_policies(due_minutes,reason,staff_id,instance_id,request_key) VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5) RETURNING version,due_minutes,reason,published_at`, input.DueMinutes, input.Reason, actor, instance, key).Scan(&p.Version, &p.DueMinutes, &p.Reason, &p.PublishedAt)
+	if input.EscalationStaffID != nil {
+		var eligible bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM staff_accounts a JOIN staff_grants g ON g.staff_id=a.id JOIN staff_facility f ON f.id=g.facility_id WHERE a.id::text=$1 AND a.enabled AND g.role='receptionist' AND f.singleton)`, *input.EscalationStaffID).Scan(&eligible)
+		if err != nil {
+			databaseError(w, err)
+			return
+		}
+		if !eligible {
+			problem(w, 400, "Choose an enabled reception staff member for escalation.")
+			return
+		}
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO cancellation_review_policies(due_minutes,reason,staff_id,instance_id,request_key,escalation_staff_id) VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5,$6::text::uuid) RETURNING version,due_minutes,reason,published_at,escalation_staff_id::text`, input.DueMinutes, input.Reason, actor, instance, key, input.EscalationStaffID).Scan(&p.Version, &p.DueMinutes, &p.Reason, &p.PublishedAt, &p.EscalationStaffID)
 	if err != nil {
 		databaseError(w, err)
 		return
