@@ -1,0 +1,142 @@
+"use client";
+
+import { useRef, useState, type FormEvent } from "react";
+
+type Patient = { id: number; alias: string; instance: string };
+type Amendment = { id: number; field: string; priorValue: string | null; newValue: string; reason: string; recordedAt: string };
+type Contact = { id: number; value: string; relationship: string; recordedAt: string };
+type Link = { id: number; temporaryPatientId: number; targetPatientId: number; reason: string; recordedAt: string };
+type Grant = { id: number; caregiver: string; relationship: string; scopes: string[]; verificationMethod: string; expiresAt: string; status: string; version: number };
+
+const relationships = ["parent", "guardian", "spouse", "adult_child", "other_authorised"];
+const verifications = ["identity_document", "court_order", "signed_consent", "facility_record"];
+const phoneRelationships = ["self", "parent", "guardian", "spouse", "child", "other"];
+const words = (value: string) => value.replaceAll("_", " ");
+
+// Patient identity and caregiver access. The server rechecks every permission, so
+// hiding a control here is only guidance. A retried identical request reuses its
+// key and so cannot apply twice.
+export function PatientRecords({ role, csrf, onExpired }: { role: string; csrf: string; onExpired: () => void }) {
+  const canWrite = role === "receptionist" || role === "identity_steward";
+  const steward = role === "identity_steward";
+  const keys = useRef(new Map<string, string>());
+  const [code, setCode] = useState("");
+  const [patients, setPatients] = useState<Patient[]>([]);
+  const [patient, setPatient] = useState<Patient | null>(null);
+  const [amendments, setAmendments] = useState<Amendment[]>([]);
+  const [recordedBirth, setRecordedBirth] = useState<string | null>(null);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [links, setLinks] = useState<Link[]>([]);
+  const [grants, setGrants] = useState<Grant[]>([]);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [birthDate, setBirthDate] = useState("");
+  const [birthReason, setBirthReason] = useState("");
+  const [phone, setPhone] = useState("");
+  const [phoneKind, setPhoneKind] = useState("self");
+  const [target, setTarget] = useState("");
+  const [linkReason, setLinkReason] = useState("");
+  const [caregiver, setCaregiver] = useState("");
+  const [relationship, setRelationship] = useState("parent");
+  const [method, setMethod] = useState("identity_document");
+  const [reference, setReference] = useState("");
+  const [expires, setExpires] = useState("");
+  const [scopes, setScopes] = useState<string[]>(["appointments"]);
+  const [grantReason, setGrantReason] = useState("");
+
+  async function read<T>(path: string): Promise<T> {
+    const response = await fetch(path, { cache: "no-store" });
+    if (response.status === 401) { onExpired(); throw new Error("Your staff session expired."); }
+    if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? "Could not load records.");
+    return response.json();
+  }
+  async function load(current: Patient) {
+    const [a, c, l, g] = await Promise.all([
+      read<{ birthDate: string | null; amendments: Amendment[] }>(`/api/patients/${current.id}/amendments`), read<Contact[]>(`/api/patients/${current.id}/contacts`),
+      read<Link[]>(`/api/patients/${current.id}/reconciliation`), read<Grant[]>(`/api/patients/${current.id}/proxy-grants`),
+    ]);
+    setAmendments(a.amendments ?? []); setRecordedBirth(a.birthDate); setContacts(c); setLinks(l); setGrants(g);
+  }
+  async function find(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError(""); setMessage(""); setPatient(null);
+    try { setPatients(await read<Patient[]>(`/api/patients?code=${encodeURIComponent(code)}`)); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : "Could not find patients."); }
+    finally { setBusy(false); }
+  }
+  async function choose(current: Patient) {
+    setBusy(true); setError(""); setMessage("");
+    try { setPatient(current); await load(current); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : "Could not load the patient."); }
+    finally { setBusy(false); }
+  }
+  async function submit(path: string, body: object, success: string, reset: () => void, method = "POST") {
+    if (!patient || busy) return;
+    const signature = `${method} ${path} ${JSON.stringify(body)}`;
+    const key = keys.current.get(signature) ?? crypto.randomUUID();
+    keys.current.set(signature, key);
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const response = await fetch(path, { method, headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": patient.instance, "Idempotency-Key": key }, body: JSON.stringify(body) });
+      if (response.status === 401) { onExpired(); return; }
+      if (!response.ok) {
+        if (response.status >= 400 && response.status < 500) keys.current.delete(signature);
+        throw new Error((await response.json().catch(() => null))?.error ?? "The result is unknown. Submit the same request again to confirm it.");
+      }
+      keys.current.delete(signature); reset(); setMessage(success); await load(patient);
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "The result is unknown. Submit the same request again."); }
+    finally { setBusy(false); }
+  }
+  const latestBirth = recordedBirth;
+  const toggleScope = (scope: string) => setScopes((current) => current.includes(scope) ? current.filter((item) => item !== scope) : [...current, scope]);
+
+  return <section aria-labelledby="records-heading"><h2 id="records-heading">Patient identity and caregiver access</h2>
+    <form onSubmit={(event) => void find(event)}>
+      <label>Patient code <input value={code} inputMode="numeric" maxLength={4} onChange={(event) => setCode(event.target.value)} /></label>
+      <button disabled={busy || !/^\d{4}$/.test(code)}>Find patient</button>
+    </form>
+    {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
+    {!patient && patients.length > 0 && <ul>{patients.map((item) => <li key={item.id}>{item.alias} <button className="secondary" disabled={busy} onClick={() => void choose(item)}>Open record</button></li>)}</ul>}
+    {patient && <>
+      <h3>{patient.alias}</h3>
+      <h4>Birth date</h4>
+      <p>{latestBirth ? `Recorded: ${latestBirth}` : "No birth date recorded."}</p>
+      {canWrite && <form onSubmit={(event) => { event.preventDefault(); void submit(`/api/patients/${patient.id}/birth-date`, { birthDate, reason: birthReason.trim(), expectedPrior: latestBirth }, "Birth date recorded.", () => { setBirthDate(""); setBirthReason(""); }); }}>
+        <label>Corrected birth date <input type="date" value={birthDate} onChange={(event) => setBirthDate(event.target.value)} required /></label>
+        <label>Reason <input value={birthReason} maxLength={500} onChange={(event) => setBirthReason(event.target.value)} required /></label>
+        <button disabled={busy || !birthDate || !birthReason.trim()}>Record correction</button></form>}
+      {amendments.length > 0 && <ul>{amendments.map((item) => <li key={item.id}>{item.priorValue ?? "none"} → {item.newValue} · {item.reason} · {new Date(item.recordedAt).toLocaleString()}</li>)}</ul>}
+
+      <h4>Phone numbers</h4>
+      <p>A shared number never identifies a single chart.</p>
+      {contacts.length > 0 ? <ul>{contacts.map((item) => <li key={item.id}>{item.value} · {words(item.relationship)}</li>)}</ul> : <p>No phone numbers recorded.</p>}
+      {canWrite && <form onSubmit={(event) => { event.preventDefault(); void submit(`/api/patients/${patient.id}/contacts`, { phone, relationship: phoneKind }, "Phone number recorded.", () => setPhone("")); }}>
+        <label>Phone number <input value={phone} inputMode="tel" onChange={(event) => setPhone(event.target.value)} required /></label>
+        <label>Belongs to <select value={phoneKind} onChange={(event) => setPhoneKind(event.target.value)}>{phoneRelationships.map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label>
+        <button disabled={busy || !phone.trim()}>Add phone number</button></form>}
+
+      <h4>Temporary chart reconciliation</h4>
+      {links.length > 0 ? <ul>{links.map((item) => <li key={item.id}>Temporary patient {item.temporaryPatientId} linked to patient {item.targetPatientId} · {item.reason}</li>)}</ul> : <p>No reconciliation recorded.</p>}
+      {steward ? <form onSubmit={(event) => { event.preventDefault(); void submit(`/api/patients/${patient.id}/reconcile`, { targetPatientId: Number(target), reason: linkReason.trim() }, "Charts linked. No record was rewritten.", () => { setTarget(""); setLinkReason(""); }); }}>
+        <label>Link this temporary chart to patient ID <input type="number" min={1} value={target} onChange={(event) => setTarget(event.target.value)} required /></label>
+        <label>Reason <input value={linkReason} maxLength={500} onChange={(event) => setLinkReason(event.target.value)} required /></label>
+        <button disabled={busy || !target || !linkReason.trim()}>Link charts</button></form> : <p>Only an identity steward can reconcile a temporary chart.</p>}
+
+      <h4>Caregiver access</h4>
+      {grants.length > 0 ? <ul>{grants.map((grant) => <li key={grant.id}><strong>{grant.caregiver}</strong> · {words(grant.relationship)} · {grant.scopes.map(words).join(", ")} · verified by {words(grant.verificationMethod)} · {grant.status} · expires {new Date(grant.expiresAt).toLocaleDateString()}
+        {canWrite && grant.status === "active" && <><button className="secondary" disabled={busy || !grantReason.trim()} onClick={() => void submit(`/api/proxy-grants/${grant.id}/actions`, { action: "suspend", reason: grantReason.trim() }, "Access suspended.", () => setGrantReason(""))}>Suspend</button><button className="secondary" disabled={busy || !grantReason.trim()} onClick={() => { if (window.confirm(`Revoke ${grant.caregiver}'s access permanently?`)) void submit(`/api/proxy-grants/${grant.id}/actions`, { action: "revoke", reason: grantReason.trim() }, "Access revoked.", () => setGrantReason("")); }}>Revoke</button></>}
+        {steward && grant.status === "suspended" && <button disabled={busy || !grantReason.trim()} onClick={() => void submit(`/api/proxy-grants/${grant.id}/actions`, { action: "reinstate", reason: grantReason.trim() }, "Access reinstated.", () => setGrantReason(""))}>Reinstate</button>}
+        {!steward && grant.status === "suspended" && <> · Only an identity steward can reinstate</>}
+      </li>)}</ul> : <p>No caregiver access granted.</p>}
+      {canWrite && <><label>Reason for suspend, revoke or reinstate <input value={grantReason} maxLength={500} onChange={(event) => setGrantReason(event.target.value)} /></label>
+        <form onSubmit={(event) => { event.preventDefault(); void submit(`/api/patients/${patient.id}/proxy-grants`, { caregiver: caregiver.trim(), relationship, verificationMethod: method, verificationReference: reference.trim(), expiresAt: new Date(expires).toISOString(), scopes }, "Caregiver access granted.", () => { setCaregiver(""); setReference(""); setExpires(""); }); }}>
+          <label>Caregiver (Demo Caregiver 0000) <input value={caregiver} onChange={(event) => setCaregiver(event.target.value)} required /></label>
+          <label>Relationship <select value={relationship} onChange={(event) => setRelationship(event.target.value)}>{relationships.map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label>
+          <label>Authority verified by <select value={method} onChange={(event) => setMethod(event.target.value)}>{verifications.map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label>
+          <label>Verification reference <input value={reference} maxLength={200} onChange={(event) => setReference(event.target.value)} required /></label>
+          <label>Access expires <input type="datetime-local" value={expires} onChange={(event) => setExpires(event.target.value)} required /></label>
+          <fieldset><legend>Caregiver may see</legend>{["appointments", "appointment_events"].map((scope) => <label key={scope}><input type="checkbox" checked={scopes.includes(scope)} onChange={() => toggleScope(scope)} /> {words(scope)}</label>)}</fieldset>
+          <button disabled={busy || !caregiver.trim() || !reference.trim() || !expires || scopes.length === 0}>Grant access</button></form></>}
+    </>}
+  </section>;
+}

@@ -94,3 +94,68 @@ test("a signed-in receptionist can use the front desk for the daily flow", { tim
     await browser.close();
   }
 });
+
+test("receptionist and identity steward split identity and caregiver decisions", { timeout: 90_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(10_000);
+    await signIn(page, "Demo receptionist");
+    const api = page.context().request;
+    const session = await (await api.get(`${baseURL}/api/staff/session`)).json();
+    const headers = { ...json, "X-CSRF-Token": session.csrfToken, "Demo-Instance": session.instance };
+    const create = async (data) => {
+      const response = await api.post(`${baseURL}/api/patients`, { headers: { ...headers, "Idempotency-Key": `e2e-reg-${data.code}` }, data });
+      assert.equal(response.status(), 201, await response.text());
+      return response.json();
+    };
+    const permanent = await create({ code: "6601" });
+    await create({ code: "6602", temporary: true });
+    const open = async (code) => {
+      await page.getByLabel("Patient code").fill(code);
+      await page.getByRole("button", { name: "Find patient" }).click();
+      await page.getByRole("button", { name: "Open record" }).click();
+    };
+
+    // Receptionist: correct a birth date, record a phone, grant and suspend access.
+    await open("6601");
+    await page.getByLabel("Corrected birth date").fill("1990-05-17");
+    await page.getByLabel("Reason", { exact: true }).first().fill("Checked against the registration form");
+    await page.getByRole("button", { name: "Record correction" }).click();
+    await page.getByText("Birth date recorded.").waitFor();
+    await page.getByText("Recorded: 1990-05-17").waitFor();
+    await page.getByLabel("Phone number").fill("+919800000001");
+    await page.getByRole("button", { name: "Add phone number" }).click();
+    await page.getByText("Phone number recorded.").waitFor();
+    await page.getByLabel("Caregiver (Demo Caregiver 0000)").fill("Demo Caregiver 0001");
+    await page.locator("label", { hasText: "Relationship" }).locator("select").selectOption("spouse");
+    await page.getByLabel("Verification reference").fill("Synthetic consent form 1");
+    const expiry = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 16);
+    await page.getByLabel("Access expires").fill(expiry);
+    await page.getByRole("button", { name: "Grant access" }).click();
+    await page.getByText("Caregiver access granted.").waitFor();
+    await page.getByLabel("Reason for suspend, revoke or reinstate").fill("Cutting access while we confirm");
+    await page.getByRole("button", { name: "Suspend" }).click();
+    await page.getByText("Access suspended.").waitFor();
+    await page.getByText(/Only an identity steward can reinstate/).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Link charts" }).count(), 0);
+    await page.getByText("Only an identity steward can reconcile a temporary chart.").waitFor();
+    await signOut(page);
+
+    // Steward: reinstate the grant, then link the temporary chart.
+    await signIn(page, "Demo identity steward");
+    await open("6601");
+    await page.getByLabel("Reason for suspend, revoke or reinstate").fill("Authority confirmed");
+    await page.getByRole("button", { name: "Reinstate" }).click();
+    await page.getByText("Access reinstated.").waitFor();
+    await page.getByLabel("Patient code").fill("6602");
+    await page.getByRole("button", { name: "Find patient" }).click();
+    await page.getByRole("button", { name: "Open record" }).click();
+    await page.getByLabel("Link this temporary chart to patient ID").fill(String(permanent.id));
+    await page.getByLabel("Reason", { exact: true }).last().fill("Same person confirmed at registration");
+    await page.getByRole("button", { name: "Link charts" }).click();
+    await page.getByText("Charts linked. No record was rewritten.").waitFor();
+  } finally {
+    await browser.close();
+  }
+});
