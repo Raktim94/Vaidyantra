@@ -69,3 +69,28 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     await browser.close();
   }
 });
+
+test("a signed-in receptionist can use the front desk for the daily flow", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(10_000);
+    await signIn(page, "Demo receptionist");
+    await page.goto(baseURL);
+    await page.getByLabel("New demo patient code").fill("5521");
+    await page.getByRole("button", { name: "Register patient" }).click();
+    await page.getByText("Patient registered.").waitFor();
+    await page.getByLabel("Find by patient code").fill("5521");
+    await page.getByRole("button", { name: "Find patients" }).click();
+    await page.getByLabel("Patient", { exact: true }).selectOption({ label: "Demo Patient 5521" });
+    await page.getByLabel("Booking and queue date").fill("2031-04-07");
+    await page.getByLabel("Time", { exact: true }).selectOption("08:00");
+    await page.getByRole("button", { name: "Book appointment" }).click();
+    const row = page.getByRole("row").filter({ hasText: "Demo Patient 5521" });
+    await row.getByRole("cell", { name: "Scheduled", exact: true }).waitFor();
+    await row.getByRole("button", { name: "Check in" }).click();
+    await row.getByRole("cell", { name: "Checked in", exact: true }).waitFor();
+  } finally {
+    await browser.close();
+  }
+});
