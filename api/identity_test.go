@@ -207,6 +207,66 @@ func checkSharedPhoneContacts(t *testing.T, ctx context.Context, db *pgxpool.Poo
 	if _, err := db.Exec(ctx, `DELETE FROM patient_contacts`); err == nil {
 		t.Fatal("contact history must be immutable")
 	}
+
+	// Remove or replace a number: one immutable event, nothing deleted.
+	var firstContact patientContact
+	if err := json.Unmarshal([]byte(first), &firstContact); err != nil {
+		t.Fatal(err)
+	}
+	retire := func(contact int64, patient int, body, key string, want int) string {
+		return call("POST", fmt.Sprintf("/api/patients/%d/contacts/%d/retire", patient, contact), body, reception, key, want)
+	}
+	retire(firstContact.ID, parent, `{"reason":""}`, "r-empty", 400)
+	retire(firstContact.ID, parent, `{"reason":"x","replacementPhone":"12","replacementRelationship":"self"}`, "r-short", 400)
+	retire(firstContact.ID, parent, `{"reason":"x","replacementPhone":"+919800000099","replacementRelationship":"pet"}`, "r-rel", 400)
+	retire(firstContact.ID, child, `{"reason":"wrong chart"}`, "r-wrong-patient", 404)
+	retire(firstContact.ID+9999, parent, `{"reason":"gone"}`, "r-missing", 404)
+	call("POST", fmt.Sprintf("/api/patients/%d/contacts/%d/retire", parent, firstContact.ID), `{"reason":"x"}`, admin, "r-admin", 403)
+	// A replacement equal to a number already current is refused and changes nothing.
+	add(parent, "+919800000077", "spouse", "c-3", 201)
+	retire(firstContact.ID, parent, `{"reason":"changed number","replacementPhone":"+91 98000-00077","replacementRelationship":"self"}`, "r-dup", 409)
+	done := retire(firstContact.ID, parent, `{"reason":"changed number","replacementPhone":"+91 98000-00088","replacementRelationship":"self"}`, "r-1", 201)
+	if !strings.Contains(done, `"status":"replaced"`) || !strings.Contains(done, `"phone":"+919800000088"`) || !strings.Contains(done, `"reason":"changed number"`) {
+		t.Fatalf("replacement not shown: %s", done)
+	}
+	if replay := retire(firstContact.ID, parent, `{"reason":"changed number","replacementPhone":"+919800000088","replacementRelationship":"self"}`, "r-1", 200); replay != done {
+		t.Fatal("retirement replay changed")
+	}
+	retire(firstContact.ID, parent, `{"reason":"other reason"}`, "r-1", 409)
+	retire(firstContact.ID, parent, `{"reason":"again"}`, "r-2", 409)
+	// The retired number no longer finds the chart; the shared relative's chart remains.
+	after := call("GET", "/api/contacts/lookup?phone=%2B919876543210", "", reception, "unused", 200)
+	if strings.Contains(after, fmt.Sprintf(`"id":%d,`, parent)) || !strings.Contains(after, fmt.Sprintf(`"id":%d,`, child)) || strings.Contains(after, `"shared":true`) {
+		t.Fatalf("retired number still identifies the chart: %s", after)
+	}
+	if found := call("GET", "/api/contacts/lookup?phone=%2B919800000088", "", reception, "unused", 200); !strings.Contains(found, fmt.Sprintf(`"id":%d,`, parent)) {
+		t.Fatalf("replacement not found: %s", found)
+	}
+	// The record keeps every number with its status.
+	history := call("GET", fmt.Sprintf("/api/patients/%d/contacts", parent), "", reception, "unused", 200)
+	if strings.Count(history, `"status":"current"`) != 2 || strings.Count(history, `"status":"replaced"`) != 1 {
+		t.Fatalf("history should keep the replaced number: %s", history)
+	}
+	// Removal without a replacement, then the same number can be recorded again.
+	var spouse patientContact
+	retire(firstContact.ID, parent, `{"reason":"x"}`, "r-3", 409)
+	list := call("GET", fmt.Sprintf("/api/patients/%d/contacts", parent), "", reception, "unused", 200)
+	var all []patientContact
+	if err := json.Unmarshal([]byte(list), &all); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range all {
+		if c.Phone == "+919800000077" {
+			spouse = c
+		}
+	}
+	if rm := retire(spouse.ID, parent, `{"reason":"number belongs to someone else"}`, "r-4", 201); !strings.Contains(rm, `"status":"removed"`) || !strings.Contains(rm, `"replacement":null`) {
+		t.Fatalf("removal not shown: %s", rm)
+	}
+	add(parent, "+919800000077", "spouse", "c-4", 201)
+	if _, err := db.Exec(ctx, `UPDATE patient_contact_events SET reason='edited' WHERE contact_id=$1`, firstContact.ID); err == nil {
+		t.Fatal("contact events must be immutable")
+	}
 }
 
 func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff app, reception, admin, instance string) {

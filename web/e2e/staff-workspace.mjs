@@ -150,6 +150,20 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByLabel("Phone number").fill("+919800000001");
     await page.getByRole("button", { name: "Add phone number" }).click();
     await page.getByText("Phone number recorded.").waitFor();
+    await page.getByText("+919800000001 · self").waitFor();
+
+    // Replace the number, then remove its replacement; both stay on record.
+    await page.getByLabel("Reason to remove or replace a number").fill("Number changed");
+    await page.getByLabel("Replacement number (for Replace)").fill("+919800000002");
+    await page.getByRole("button", { name: "Replace +919800000001" }).click();
+    await page.getByText("Phone number replaced.").waitFor();
+    await page.getByText("+919800000002 · self").waitFor();
+    await page.getByText("Earlier numbers kept on record").click();
+    await page.getByText(/\+919800000001 · self · replaced · Number changed/).waitFor();
+    await page.getByLabel("Reason to remove or replace a number").fill("Wrong person");
+    await page.getByRole("button", { name: "Remove +919800000002" }).click();
+    await page.getByText("Phone number removed.").waitFor();
+    await page.getByText("No current phone numbers.").waitFor();
     await page.getByLabel("Caregiver (Demo Caregiver 0000)").fill("Demo Caregiver 0001");
     await page.locator("label", { hasText: "Relationship" }).locator("select").selectOption("spouse");
     await page.getByLabel("Verification reference").fill("Synthetic consent form 1");
