@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
+import { Register } from "./register";
 
 type Patient = { id: number; alias: string; instance: string };
 type Amendment = { id: number; field: string; priorValue: string | null; newValue: string; reason: string; recordedAt: string };
@@ -58,9 +59,14 @@ export function PatientRecords({ role, csrf, onExpired }: { role: string; csrf: 
     ]);
     setAmendments(a.amendments ?? []); setRecordedBirth(a.birthDate); setContacts(c); setLinks(l); setGrants(g);
   }
-  async function find(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError(""); setMessage(""); setPatient(null);
-    try { setPatients(await read<Patient[]>(`/api/patients?code=${encodeURIComponent(code)}`)); }
+  async function find(event: FormEvent) { event.preventDefault(); await findCode(code); }
+  async function findCode(value: string, openOnly = false) {
+    setCode(value); setBusy(true); setError(""); setMessage(""); setPatient(null);
+    try {
+      const found = await read<Patient[]>(`/api/patients?code=${encodeURIComponent(value)}`);
+      setPatients(found);
+      if (openOnly && found.length === 1) { setPatient(found[0]); await load(found[0]); }
+    }
     catch (failure) { setError(failure instanceof Error ? failure.message : "Could not find patients."); }
     finally { setBusy(false); }
   }
@@ -91,6 +97,7 @@ export function PatientRecords({ role, csrf, onExpired }: { role: string; csrf: 
   const toggleScope = (scope: string) => setScopes((current) => current.includes(scope) ? current.filter((item) => item !== scope) : [...current, scope]);
 
   return <section aria-labelledby="records-heading"><h2 id="records-heading">Patient identity and caregiver access</h2>
+    {canWrite && <Register csrf={csrf} onExpired={onExpired} onOpenCode={(value) => void findCode(value, true)} onRegistered={(item) => { setPatients([item]); void choose(item); }} />}
     <form onSubmit={(event) => void find(event)}>
       <label>Patient code <input value={code} inputMode="numeric" maxLength={4} onChange={(event) => setCode(event.target.value)} /></label>
       <button disabled={busy || !/^\d{4}$/.test(code)}>Find patient</button>
