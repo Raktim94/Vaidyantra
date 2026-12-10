@@ -61,23 +61,58 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 		t.Fatal(err)
 	}
 	action := fmt.Sprintf("/api/cancellation-reviews/%d/actions", receipt.ID)
-	offer := fmt.Sprintf(`{"action":"offered","receiverId":%q,"detail":"Please review"}`, receiverID)
+	// A committed pre-upgrade action can still be replayed without a revision.
+	_, err = db.Exec(ctx, `INSERT INTO cancellation_review_events(review_id,action,actor_id,detail,request_key,instance_id) VALUES($1,'unavailable',$2::text::uuid,'Legacy result','legacy-action',$3::text::uuid)`, receipt.ID, receipt.RequesterID, instance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := `{"action":"unavailable","detail":"Legacy result"}`
+	call("POST", action, legacy, reception, "legacy-action", 200)
+	call("POST", action, legacy, reception, "new-without-revision", 400)
+	call("POST", action, `{"action":"unavailable","detail":"Legacy result","expectedRevision":1}`, reception, "legacy-action", 409)
+	offer := fmt.Sprintf(`{"action":"offered","receiverId":%q,"detail":"Please review","expectedRevision":1}`, receiverID)
 	call("POST", action, offer, reception, "offer-1", 201)
 	call("POST", action, offer, reception, "offer-replacement", 409)
+	call("POST", action, `{"action":"resolved","detail":"Stale resolve","expectedRevision":1}`, reception, "stale-resolve", 409)
 	if replay := call("POST", action, offer, reception, "offer-1", 200); !strings.Contains(replay, `"action":"offered"`) {
 		t.Fatalf("pending offer replay changed: %s", replay)
 	}
-	call("POST", action, `{"action":"accepted","detail":"Accepted"}`, reception, "bad-accept", 403)
-	call("POST", action, `{"action":"unavailable","detail":"Not available"}`, reception, "unavailable", 201)
+	call("POST", action, `{"action":"accepted","detail":"Accepted","expectedRevision":2}`, reception, "bad-accept", 403)
+	call("POST", action, `{"action":"unavailable","detail":"Not available","expectedRevision":2}`, reception, "unavailable", 201)
 	queue := call("GET", "/api/cancellation-reviews", "", reception, "", 200)
 	if !strings.Contains(queue, `"ownerId":"`+receipt.RequesterID+`"`) || !strings.Contains(queue, `"receiverId":null`) {
 		t.Fatalf("owner not retained: %s", queue)
 	}
-	call("POST", action, offer, reception, "offer-2", 201)
-	accepted := call("POST", action, `{"action":"accepted","detail":"Accepted"}`, receiver, "accept", 201)
-	call("POST", action, `{"action":"resolved","detail":"Reviewed"}`, reception, "bad-resolve", 403)
-	call("POST", action, `{"action":"resolved","detail":"Downstream review complete"}`, receiver, "resolve", 201)
-	if replay := call("POST", action, `{"action":"accepted","detail":"Accepted"}`, receiver, "accept", 200); replay != accepted {
+	call("POST", action, offer, reception, "stale-offer", 409)
+	offer2 := fmt.Sprintf(`{"action":"offered","receiverId":%q,"detail":"Please review","expectedRevision":3}`, receiverID)
+	call("POST", action, offer2, reception, "offer-2", 201)
+	call("POST", action, `{"action":"unavailable","detail":"Old view","expectedRevision":2}`, reception, "stale-unavailable", 409)
+	if replay := call("POST", action, offer, reception, "offer-1", 200); !strings.Contains(replay, `"action":"offered"`) {
+		t.Fatal("old offer did not replay")
+	}
+	call("POST", action, offer2, reception, "offer-1", 409)
+	accepted := call("POST", action, `{"action":"accepted","detail":"Accepted","expectedRevision":4}`, receiver, "accept", 201)
+	call("POST", action, `{"action":"resolved","detail":"Reviewed","expectedRevision":5}`, reception, "bad-resolve", 403)
+	// Two decisions from the same view must not both commit.
+	results := make(chan int, 2)
+	for _, key := range []string{"resolve-a", "resolve-b"} {
+		go func(key string) {
+			r := httptest.NewRequest("POST", action, strings.NewReader(`{"action":"resolved","detail":"Downstream review complete","expectedRevision":5}`)).WithContext(ctx)
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Demo-Instance", instance)
+			r.Header.Set("Idempotency-Key", key)
+			r.Header.Set("X-CSRF-Token", csrfToken(receiver))
+			r.AddCookie(staffSessionCookie(receiver))
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			results <- w.Code
+		}(key)
+	}
+	firstCode, secondCode := <-results, <-results
+	if !((firstCode == 201 && secondCode == 409) || (firstCode == 409 && secondCode == 201)) {
+		t.Fatalf("concurrent actions returned %d and %d", firstCode, secondCode)
+	}
+	if replay := call("POST", action, `{"action":"accepted","detail":"Accepted","expectedRevision":4}`, receiver, "accept", 200); replay != accepted {
 		t.Fatal("action receipt changed after resolution")
 	}
 	if list := call("GET", "/api/cancellation-reviews", "", reception, "", 200); strings.Contains(list, fmt.Sprintf(`"id":%d`, receipt.ID)) {

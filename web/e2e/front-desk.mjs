@@ -583,7 +583,7 @@ test("staff review retries the same action after a lost response", { timeout: 30
     const page = await browser.newPage();
     page.setDefaultTimeout(8_000);
     const session = { staffId: "staff-1", role: "receptionist", csrfToken: "csrf-fixture" };
-    const review = { id: 42, instance: "instance-fixture", alias: "Demo Patient 0042", reason: "Review", ownerId: "staff-2", receiverId: "staff-1", status: "open" };
+    const review = { id: 42, instance: "instance-fixture", alias: "Demo Patient 0042", reason: "Review", ownerId: "staff-2", receiverId: "staff-1", status: "open", revision: 3 };
     await page.route("**/api/staff/session", route => route.fulfill({ json: session }));
     await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [review] }));
     const calls = [];
@@ -605,6 +605,7 @@ test("staff review retries the same action after a lost response", { timeout: 30
     assert.equal(calls[0].headers["demo-instance"], "instance-fixture");
     assert.equal(calls[0].headers["x-csrf-token"], "csrf-fixture");
     assert.equal(calls[0].body, calls[1].body);
+    assert.equal(JSON.parse(calls[0].body).expectedRevision, 3);
   } finally { await browser.close(); }
 });
 
@@ -613,7 +614,7 @@ test("staff can offer a review and recover from a rejected receiver", { timeout:
   try {
     const page = await browser.newPage(); page.setDefaultTimeout(8_000);
     await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
-    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [{ id: 9, instance: "instance", alias: "Demo Patient 0009", reason: "Review", ownerId: "owner", receiverId: null, status: "open" }] }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [{ id: 9, instance: "instance", alias: "Demo Patient 0009", reason: "Review", ownerId: "owner", receiverId: null, status: "open", revision: 1 }] }));
     let submitted;
     await page.route("**/api/cancellation-reviews/9/actions", async route => { submitted = route.request().postDataJSON(); await route.fulfill({ status: 400, json: { error: "Choose an enabled reception staff member." } }); });
     await page.goto(baseURL + "/staff/");

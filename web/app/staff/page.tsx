@@ -6,8 +6,8 @@ import { QueueWorkspace } from "./queue";
 import { PolicyAdmin } from "./policy-admin";
 
 type Session = { staffId: string; role: string; csrfToken: string; instance: string };
-type Review = { id: number; instance: string; alias: string; reason: string; ownerId: string; receiverId: string | null; status: string };
-type Intent = { id: number; instance: string; actor: string; key: string; action: "accepted" | "declined" | "resolved" | "offered" | "unavailable"; detail: string; receiverId?: string };
+type Review = { id: number; instance: string; alias: string; reason: string; ownerId: string; receiverId: string | null; status: string; revision: number };
+type Intent = { id: number; instance: string; actor: string; key: string; action: "accepted" | "declined" | "resolved" | "offered" | "unavailable"; detail: string; receiverId?: string; expectedRevision?: number };
 const storageKey = "vaidyantra.staff.review.pending.v1";
 
 export default function StaffWorkspace() {
@@ -57,7 +57,7 @@ export default function StaffWorkspace() {
     try {
       const response = await fetch(`/api/cancellation-reviews/${intent.id}/actions`, {
         method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": session.csrfToken, "Demo-Instance": intent.instance, "Idempotency-Key": intent.key },
-        body: JSON.stringify({ action: intent.action, detail: intent.detail, ...(intent.action === "offered" ? { receiverId: intent.receiverId } : {}) }),
+        body: JSON.stringify({ action: intent.action, detail: intent.detail, ...(intent.expectedRevision !== undefined ? { expectedRevision: intent.expectedRevision } : {}), ...(intent.action === "offered" ? { receiverId: intent.receiverId } : {}) }),
       });
       if (!response.ok) {
         if (response.status === 401) { setSession(null); setReviews([]); }
@@ -72,9 +72,9 @@ export default function StaffWorkspace() {
     finally { setLoading(false); }
   }
   function start(review: Review, action: Intent["action"]) {
-    if (!session || !storageReady || pending || loading || !detail.trim()) return;
+    if (!session || !storageReady || pending || loading || !detail.trim() || !Number.isSafeInteger(review.revision) || review.revision < 1) return;
     if (action === "offered" && !receiverId.trim()) return;
-    const intent: Intent = { id: review.id, instance: review.instance, actor: session.staffId, key: crypto.randomUUID(), action, detail: detail.trim(), ...(action === "offered" ? { receiverId: receiverId.trim() } : {}) };
+    const intent: Intent = { id: review.id, instance: review.instance, actor: session.staffId, key: crypto.randomUUID(), action, detail: detail.trim(), expectedRevision: review.revision, ...(action === "offered" ? { receiverId: receiverId.trim() } : {}) };
     try { sessionStorage.setItem(storageKey, JSON.stringify(intent)); setPending(intent); void send(intent); }
     catch { setError("Could not save recovery information. No action was sent."); }
   }
