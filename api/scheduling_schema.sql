@@ -35,7 +35,7 @@ ALTER TABLE appointments ALTER COLUMN scheduling_policy_version DROP DEFAULT;
 ALTER TABLE staff_grants
     DROP CONSTRAINT IF EXISTS staff_grants_role_check,
     ADD CONSTRAINT staff_grants_role_check
-        CHECK (role IN ('receptionist', 'reception_viewer', 'scheduling_admin'));
+        CHECK (role IN ('receptionist', 'reception_viewer', 'scheduling_admin')) NOT VALID;
 
 CREATE TABLE IF NOT EXISTS scheduling_publications (
     version integer PRIMARY KEY REFERENCES facility_scheduling_policies(version),
@@ -70,7 +70,7 @@ ALTER TABLE staff_reception_audit DROP CONSTRAINT IF EXISTS staff_reception_audi
     ADD CONSTRAINT staff_reception_audit_action_check CHECK (action IN (
         'patient.register', 'appointment.book', 'appointment.hold', 'appointment.checked_in',
         'appointment.handed_off', 'appointment.cancelled', 'appointment.late', 'appointment.no_show'
-    ));
+    )) NOT VALID;
 
 -- Versioned assignments preserve the original one-place schedule on upgrade.
 ALTER TABLE facility_scheduling_policies ADD COLUMN IF NOT EXISTS capacity jsonb NOT NULL DEFAULT

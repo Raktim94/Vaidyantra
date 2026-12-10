@@ -48,6 +48,7 @@ type app struct {
 	db          *pgxpool.Pool
 	zone        *time.Location
 	staffAccess bool
+	demoSignIn  bool
 }
 
 func main() {
@@ -72,7 +73,16 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	a := app{db: db, zone: zone, staffAccess: mode == "staff"}
+	a := app{db: db, zone: zone, staffAccess: mode == "staff", demoSignIn: os.Getenv("FRONT_DESK_DEMO_STAFF_LOGIN") == "1"}
+	if a.demoSignIn {
+		if !a.staffAccess {
+			log.Fatal("FRONT_DESK_DEMO_STAFF_LOGIN=1 requires FRONT_DESK_ACCESS_MODE=staff")
+		}
+		if err := seedDemoStaff(ctx, a); err != nil {
+			log.Fatal(err)
+		}
+		log.Print("Synthetic demo staff sign-in is enabled. It does not verify identity; never use it with real data.")
+	}
 	mux := a.routes()
 	if root := os.Getenv("FRONT_DESK_WEB_DIR"); root != "" {
 		mux.Handle("/", http.FileServer(http.Dir(root)))
@@ -144,6 +154,10 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("POST /api/appointments/{id}/notice-attempts", a.requireStaff(receptionWrite, a.recordNoticeAttempt))
 		mux.HandleFunc("GET /api/appointments/affected", a.requireStaff(receptionRead, a.affectedAppointments))
 		mux.HandleFunc("POST /api/appointments/{id}/reschedule", a.requireStaff(receptionWrite, a.reschedule))
+		if a.demoSignIn {
+			mux.HandleFunc("GET /api/staff/demo-accounts", a.demoAccounts)
+			mux.HandleFunc("POST /api/staff/demo-login", a.demoLogin)
+		}
 		mux.HandleFunc("GET /api/staff/session", a.currentStaff)
 		mux.HandleFunc("DELETE /api/staff/session", a.requireStaff(staffSelf, a.logoutStaff))
 		mux.HandleFunc("GET /api/scheduling-policy/versions", a.requireStaff(schedulePublish, a.schedulingVersions))
