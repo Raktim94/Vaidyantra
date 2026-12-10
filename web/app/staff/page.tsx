@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { FollowUp } from "./follow-up";
 import { QueueWorkspace } from "./queue";
 import { PolicyAdmin } from "./policy-admin";
+import { ReviewHistory } from "./review-history";
 
 type Session = { staffId: string; role: string; csrfToken: string; instance: string };
 type Review = { id: number; instance: string; alias: string; reason: string; ownerId: string; receiverId: string | null; status: string; revision: number };
@@ -96,6 +97,8 @@ export default function StaffWorkspace() {
       <label>Action reason or evidence <input value={detail} maxLength={500} onChange={(event) => setDetail(event.target.value)} /></label>
       {reviews.length === 0 ? <p>No unresolved reviews.</p> : <ul>{reviews.map((review) => <li key={review.id}>
         <strong>{review.alias}</strong> · {review.reason} · {review.status} · owner {review.ownerId}
+        {review.receiverId && <> · offered to {review.receiverId}</>}
+        <ReviewHistory key={`${session.staffId}:${session.instance}:${review.id}`} reviewId={review.id} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} />
         {session.role === "receptionist" && review.receiverId === session.staffId && <><button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "accepted")}>Accept</button><button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "declined")}>Decline</button></>}
         {session.role === "receptionist" && review.ownerId === session.staffId && !review.receiverId && <button disabled={loading || !storageReady || Boolean(pending) || !detail.trim() || !receiverId.trim()} onClick={() => start(review, "offered")}>Offer to receiver</button>}
         {session.role === "receptionist" && review.ownerId === session.staffId && review.receiverId && <button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "unavailable")}>Mark receiver unavailable</button>}

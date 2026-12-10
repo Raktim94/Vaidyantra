@@ -609,6 +609,35 @@ test("staff review retries the same action after a lost response", { timeout: 30
   } finally { await browser.close(); }
 });
 
+test("staff can inspect handoff history without losing the current owner", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(8_000);
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf", instance: "instance" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [{ id: 9, instance: "instance", alias: "Demo Patient 0009", reason: "Review", ownerId: "owner", receiverId: null, status: "open", revision: 2 }] }));
+    let loads = 0;
+    await page.route("**/api/cancellation-reviews/9/events", route => {
+      loads++;
+      return route.fulfill({ json: [
+        { id: 1, action: "unavailable", detail: "No coverage", actorId: "owner", affectedReceiverId: "receiver", recordedAt: "2031-02-01T10:00:00Z" },
+        { id: 2, action: "declined", detail: "Old event", actorId: "other", affectedReceiverId: null, recordedAt: "2031-02-01T09:00:00Z" },
+        { id: 3, action: "offered", detail: "Old offer", actorId: "owner", receiverId: "legacy-receiver", affectedReceiverId: null, recordedAt: "2031-02-01T08:00:00Z" },
+      ] });
+    });
+    await page.goto(baseURL + "/staff/");
+    await page.getByText("Demo Patient 0009").waitFor();
+    assert.equal(loads, 0);
+    await page.getByRole("button", { name: "Load review history" }).click();
+    const history = page.getByRole("region", { name: "Review 9 history" });
+    await history.getByText(/No coverage.*receiver receiver/).waitFor();
+    await history.getByText(/Old event.*receiver not recorded/).waitFor();
+    await history.getByText(/Old offer.*receiver legacy-receiver/).waitFor();
+    await page.getByText(/owner owner/).waitFor();
+    await Promise.all([page.waitForResponse("**/api/cancellation-reviews/9/events"), page.getByRole("button", { name: "Refresh review history" }).click()]);
+    assert.equal(loads, 2);
+  } finally { await browser.close(); }
+});
+
 test("staff can offer a review and recover from a rejected receiver", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch();
   try {
