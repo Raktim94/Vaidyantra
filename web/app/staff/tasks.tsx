@@ -25,7 +25,7 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
   const [due, setDue] = useState("");
   const [appointmentId, setAppointmentId] = useState("");
   const [escalation, setEscalation] = useState("");
-  const { people, error: directoryError, nameOf } = useDirectory(onExpired);
+  const { people, error: directoryError, nameOf } = useDirectory();
   const [receiver, setReceiver] = useState("");
   const [note, setNote] = useState("");
 
