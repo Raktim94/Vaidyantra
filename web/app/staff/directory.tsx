@@ -5,21 +5,20 @@ import { useEffect, useState } from "react";
 export type Person = { staffId: string; displayName: string; role: string };
 
 // Colleagues in this facility, so a person is picked by name instead of a pasted ID.
-// Being listed grants nothing: the server still decides who may receive work.
-export function useDirectory(onExpired: () => void, enabled = true) {
+// Being listed grants nothing: the server still decides who may receive work. A failed
+// load only disables the pickers; expiry of the session is detected by the real actions.
+export function useDirectory(enabled = true) {
   const [people, setPeople] = useState<Person[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
     if (!enabled) return;
     let live = true;
     void fetch("/api/staff/directory", { cache: "no-store" }).then(async (response) => {
-      if (response.status === 401) { onExpired(); return; }
       if (!response.ok) throw new Error();
       const rows: Person[] = await response.json();
       if (live) setPeople(rows);
     }).catch(() => { if (live) setError("The staff list could not be loaded, so colleagues cannot be chosen."); });
     return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled]);
   const nameOf = (id: string | null | undefined) => (id ? people.find((person) => person.staffId === id)?.displayName ?? `Staff ${id.slice(0, 8)}` : "");
   return { people, error, nameOf };

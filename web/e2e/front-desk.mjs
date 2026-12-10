@@ -632,7 +632,7 @@ test("staff can inspect handoff history without losing the current owner", { tim
     await history.getByText(/No coverage.*receiver receiver/).waitFor();
     await history.getByText(/Old event.*receiver not recorded/).waitFor();
     await history.getByText(/Old offer.*receiver legacy-receiver/).waitFor();
-    await page.getByText(/owner owner/).waitFor();
+    await page.getByText(/owner Staff owner/).waitFor();
     await Promise.all([page.waitForResponse("**/api/cancellation-reviews/9/events"), page.getByRole("button", { name: "Refresh review history" }).click()]);
     assert.equal(loads, 2);
   } finally { await browser.close(); }
@@ -645,7 +645,6 @@ test("staff can record an escalation note without transferring ownership", { tim
     const review = { id: 9, instance: "instance", alias: "Demo Patient 0009", reason: "Review", ownerId: "owner", receiverId: "receiver", status: "open", revision: 2, lastEscalation: null };
     await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf", instance: "instance" } }));
     await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [review] }));
-    await page.route("**/api/staff/directory", route => route.fulfill({ json: [{ staffId: "owner", displayName: "Owner", role: "receptionist" }, { staffId: "receiver-1", displayName: "Receiver One", role: "receptionist" }, { staffId: "viewer-1", displayName: "A Viewer", role: "reception_viewer" }] }));
     let submitted;
     await page.route("**/api/cancellation-reviews/9/actions", route => {
       submitted = route.request().postDataJSON();
@@ -659,7 +658,7 @@ test("staff can record an escalation note without transferring ownership", { tim
     await page.getByText("Latest escalation note: Asked the duty lead for help").waitFor();
     assert.equal(submitted.action, "escalation_noted");
     assert.equal(submitted.expectedRevision, 2);
-    await page.getByText(/owner owner.*offered to receiver/).waitFor();
+    await page.getByText(/owner Staff owner.*offered to Staff receiver/).waitFor();
   } finally { await browser.close(); }
 });
 
@@ -684,7 +683,7 @@ test("escalation contact retries acknowledgment without transferring review owne
     await page.getByText(/Escalation work #3: acknowledged/).waitFor();
     assert.deepEqual(calls[0], calls[1]);
     assert.equal(JSON.parse(calls[0].body).action, "escalation_acknowledged");
-    await page.getByText(/owner owner.*offered to receiver/).waitFor();
+    await page.getByText(/owner Staff owner.*offered to Staff receiver/).waitFor();
   } finally { await browser.close(); }
 });
 
@@ -694,12 +693,14 @@ test("staff can offer a review and recover from a rejected receiver", { timeout:
     const page = await browser.newPage(); page.setDefaultTimeout(8_000);
     await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
     await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [{ id: 9, instance: "instance", alias: "Demo Patient 0009", reason: "Review", ownerId: "owner", receiverId: null, status: "open", revision: 1 }] }));
+    await page.route("**/api/staff/directory", route => route.fulfill({ json: [{ staffId: "owner", displayName: "Owner", role: "receptionist" }, { staffId: "receiver-1", displayName: "Receiver One", role: "receptionist" }, { staffId: "viewer-1", displayName: "A Viewer", role: "reception_viewer" }] }));
     let submitted;
     await page.route("**/api/cancellation-reviews/9/actions", async route => { submitted = route.request().postDataJSON(); await route.fulfill({ status: 400, json: { error: "Choose an enabled reception staff member." } }); });
     await page.goto(baseURL + "/staff/#reviews");
-    const receivers = await page.getByLabel("Receiver", { exact: true }).locator("option").allTextContents();
+    await page.getByRole("option", { name: "Receiver One" }).waitFor({ state: "attached" });
+    const receivers = await page.getByRole("tabpanel", { name: "Cancellation reviews" }).getByLabel("Receiver").locator("option").allTextContents();
     assert.deepEqual(receivers, ["Choose a colleague", "Receiver One"]);
-    await page.getByLabel("Receiver", { exact: true }).selectOption({ label: "Receiver One" });
+    await page.getByRole("tabpanel", { name: "Cancellation reviews" }).getByLabel("Receiver").selectOption({ label: "Receiver One" });
     await page.getByLabel("Action reason or evidence").fill("Please review");
     await page.getByRole("button", { name: "Offer to receiver" }).click();
     await page.getByText("Choose an enabled reception staff member.").waitFor();

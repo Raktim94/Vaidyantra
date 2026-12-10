@@ -28,7 +28,7 @@ export default function StaffWorkspace() {
   const [storageError, setStorageError] = useState("");
   const [rejected, setRejected] = useState(false);
   const [tab, setTab] = useState("");
-  const { people, nameOf } = useDirectory(() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }, Boolean(session));
+  const { people, nameOf } = useDirectory(Boolean(session));
   const tabs: Tab[] = !session ? [] : session.role === "scheduling_admin" ? [{ id: "policy", label: "Policy and absences" }] : [
     { id: "queue", label: "Queue" }, { id: "follow-up", label: "Follow-up" }, { id: "patients", label: "Patients" },
     ...(session.role === "receptionist" || session.role === "identity_steward" ? [{ id: "tasks", label: "Tasks" }] : []),

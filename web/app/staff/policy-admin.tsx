@@ -19,7 +19,7 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
   const [reviewMinutes, setReviewMinutes] = useState("");
   const [reviewReason, setReviewReason] = useState("");
   const [escalationStaffId, setEscalationStaffId] = useState("");
-  const { people } = useDirectory(onExpired);
+  const { people } = useDirectory();
   const [purpose, setPurpose] = useState("delay");
   const [body, setBody] = useState("");
   const [absenceProvider, setAbsenceProvider] = useState("");
