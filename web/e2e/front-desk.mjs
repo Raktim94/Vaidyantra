@@ -662,6 +662,31 @@ test("staff can record an escalation note without transferring ownership", { tim
   } finally { await browser.close(); }
 });
 
+test("escalation contact retries acknowledgment without transferring review ownership", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(8_000);
+    const review = { id: 9, instance: "instance", alias: "Demo Patient 0009", reason: "Review", ownerId: "owner", receiverId: "receiver", status: "open", revision: 2, escalationStaffId: "contact", escalationEligible: true, escalationWorkId: 3, escalationWorkState: "actionable" };
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "contact", role: "receptionist", csrfToken: "csrf", instance: "instance" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [review] }));
+    const calls = [];
+    await page.route("**/api/cancellation-reviews/9/actions", route => {
+      calls.push({ body: route.request().postData(), key: route.request().headers()["idempotency-key"] });
+      if (calls.length === 1) return route.abort("connectionfailed");
+      review.escalationWorkState = "acknowledged"; review.revision++;
+      return route.fulfill({ json: { id: 1 } });
+    });
+    await page.goto(baseURL + "/staff/");
+    await page.getByLabel("Action reason or evidence").fill("I will review it");
+    await page.getByRole("button", { name: "Acknowledge escalation work" }).click();
+    await page.getByRole("button", { name: "Retry original action" }).click();
+    await page.getByText(/Escalation work #3: acknowledged/).waitFor();
+    assert.deepEqual(calls[0], calls[1]);
+    assert.equal(JSON.parse(calls[0].body).action, "escalation_acknowledged");
+    await page.getByText(/owner owner.*offered to receiver/).waitFor();
+  } finally { await browser.close(); }
+});
+
 test("staff can offer a review and recover from a rejected receiver", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch();
   try {

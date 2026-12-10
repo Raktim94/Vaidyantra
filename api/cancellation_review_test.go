@@ -116,6 +116,13 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 		t.Fatal(err)
 	}
 	action := fmt.Sprintf("/api/cancellation-reviews/%d/actions", receipt.ID)
+	if _, err = db.Exec(ctx, `UPDATE cancellation_escalation_work SET due_at=clock_timestamp() + interval '1 hour' WHERE review_id=$1`, receipt.ID); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", action, `{"action":"escalation_acknowledged","detail":"Too early","expectedRevision":1}`, receiver, "early-ack", 409)
+	if _, err = db.Exec(ctx, `UPDATE cancellation_escalation_work SET due_at=clock_timestamp() - interval '1 minute' WHERE review_id=$1`, receipt.ID); err != nil {
+		t.Fatal(err)
+	}
 	// A committed pre-upgrade action can still be replayed without a revision.
 	_, err = db.Exec(ctx, `INSERT INTO cancellation_review_events(review_id,action,actor_id,detail,request_key,instance_id) VALUES($1,'unavailable',$2::text::uuid,'Legacy result','legacy-action',$3::text::uuid)`, receipt.ID, receipt.RequesterID, instance)
 	if err != nil {
@@ -164,13 +171,23 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 	if list := call("GET", "/api/cancellation-reviews", "", reception, "", 200); !strings.Contains(list, `"lastEscalation":"Contacted duty lead by phone"`) || !strings.Contains(list, `"ownerId":"`+receipt.RequesterID+`"`) || !strings.Contains(list, `"receiverId":"`+receiverID+`"`) {
 		t.Fatalf("escalation did not retain ownership and offer: %s", list)
 	}
-	accepted := call("POST", action, `{"action":"accepted","detail":"Accepted","expectedRevision":5}`, receiver, "accept", 201)
-	call("POST", action, `{"action":"resolved","detail":"Reviewed","expectedRevision":6}`, reception, "bad-resolve", 403)
+	ack := `{"action":"escalation_acknowledged","detail":"I will review the escalation","expectedRevision":5}`
+	call("POST", action, ack, reception, "ack-wrong-actor", 403)
+	acknowledged := call("POST", action, ack, receiver, "ack", 201)
+	if replay := call("POST", action, ack, receiver, "ack", 200); replay != acknowledged {
+		t.Fatal("acknowledgment replay changed")
+	}
+	call("POST", action, `{"action":"escalation_acknowledged","detail":"Again","expectedRevision":6}`, receiver, "ack-again", 409)
+	if list := call("GET", "/api/cancellation-reviews", "", reception, "", 200); !strings.Contains(list, `"escalationWorkState":"acknowledged"`) || !strings.Contains(list, `"ownerId":"`+receipt.RequesterID+`"`) || !strings.Contains(list, `"receiverId":"`+receiverID+`"`) {
+		t.Fatalf("acknowledgment changed ownership or offer: %s", list)
+	}
+	accepted := call("POST", action, `{"action":"accepted","detail":"Accepted","expectedRevision":6}`, receiver, "accept", 201)
+	call("POST", action, `{"action":"resolved","detail":"Reviewed","expectedRevision":7}`, reception, "bad-resolve", 403)
 	// Two decisions from the same view must not both commit.
 	results := make(chan int, 2)
 	for _, key := range []string{"resolve-a", "resolve-b"} {
 		go func(key string) {
-			r := httptest.NewRequest("POST", action, strings.NewReader(`{"action":"resolved","detail":"Downstream review complete","expectedRevision":6}`)).WithContext(ctx)
+			r := httptest.NewRequest("POST", action, strings.NewReader(`{"action":"resolved","detail":"Downstream review complete","expectedRevision":7}`)).WithContext(ctx)
 			r.Header.Set("Content-Type", "application/json")
 			r.Header.Set("Demo-Instance", instance)
 			r.Header.Set("Idempotency-Key", key)
@@ -185,7 +202,7 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 	if !((firstCode == 201 && secondCode == 409) || (firstCode == 409 && secondCode == 201)) {
 		t.Fatalf("concurrent actions returned %d and %d", firstCode, secondCode)
 	}
-	if replay := call("POST", action, `{"action":"accepted","detail":"Accepted","expectedRevision":5}`, receiver, "accept", 200); replay != accepted {
+	if replay := call("POST", action, `{"action":"accepted","detail":"Accepted","expectedRevision":6}`, receiver, "accept", 200); replay != accepted {
 		t.Fatal("action receipt changed after resolution")
 	}
 	if err = db.QueryRow(ctx, `SELECT count(*) FROM cancellation_escalation_work WHERE review_id=$1`, receipt.ID).Scan(&workCount); err != nil || workCount != 1 {

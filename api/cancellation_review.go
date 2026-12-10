@@ -155,7 +155,7 @@ func (a app) changeCancellationReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch input.Action {
-	case "offered", "declined", "unavailable", "accepted", "resolved", "escalation_noted":
+	case "offered", "declined", "unavailable", "accepted", "resolved", "escalation_noted", "escalation_acknowledged":
 	default:
 		problem(w, 400, "Select a review action.")
 		return
@@ -259,6 +259,29 @@ func (a app) changeCancellationReview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, err = tx.Exec(ctx, `UPDATE cancellation_reviews SET status='resolved' WHERE id=$1`, id)
+	case "escalation_acknowledged":
+		var contact string
+		var due, acknowledged bool
+		err = tx.QueryRow(ctx, `SELECT ew.contact_id::text,clock_timestamp() >= ew.due_at,
+ EXISTS(SELECT FROM cancellation_review_events e WHERE e.review_id=ew.review_id AND e.action='escalation_acknowledged')
+ FROM cancellation_escalation_work ew WHERE ew.review_id=$1`, id).Scan(&contact, &due, &acknowledged)
+		if errors.Is(err, pgx.ErrNoRows) {
+			problem(w, 409, "This review has no escalation work.")
+			return
+		}
+		if err != nil {
+			databaseError(w, err)
+			return
+		}
+		if contact != actor {
+			problem(w, 403, "Only the configured contact can acknowledge escalation work.")
+			return
+		}
+		if !due || acknowledged {
+			problem(w, 409, "Escalation work is not due or has already been acknowledged.")
+			return
+		}
+		err = nil // Acknowledgment does not change ownership or the pending offer.
 	case "escalation_noted":
 		if owner != actor {
 			problem(w, 403, "Only the current owner can record an escalation note.")
@@ -328,7 +351,7 @@ func (a app) cancellationWorklist(w http.ResponseWriter, r *http.Request) {
  c.policy_version, c.created_at + pcy.due_minutes * interval '1 minute',
  CASE WHEN pcy.version IS NULL THEN NULL ELSE clock_timestamp() >= c.created_at + pcy.due_minutes * interval '1 minute' END,
  pcy.escalation_staff_id::text, CASE WHEN pcy.escalation_staff_id IS NULL THEN NULL ELSE EXISTS(SELECT FROM staff_accounts ea JOIN staff_grants eg ON eg.staff_id=ea.id JOIN staff_facility ef ON ef.id=eg.facility_id WHERE ea.id=pcy.escalation_staff_id AND ea.enabled AND eg.role='receptionist' AND ef.singleton) END,
- ew.id, CASE WHEN ew.id IS NULL THEN NULL WHEN clock_timestamp() >= ew.due_at THEN 'actionable' ELSE 'scheduled' END
+ ew.id, CASE WHEN ew.id IS NULL THEN NULL WHEN EXISTS(SELECT FROM cancellation_review_events ae WHERE ae.review_id=c.id AND ae.action='escalation_acknowledged') THEN 'acknowledged' WHEN clock_timestamp() >= ew.due_at THEN 'actionable' ELSE 'scheduled' END
  FROM cancellation_reviews c LEFT JOIN cancellation_escalation_work ew ON ew.review_id=c.id LEFT JOIN cancellation_review_policies pcy ON pcy.version=c.policy_version JOIN appointments a ON a.id=c.appointment_id JOIN patients p ON p.id=a.patient_id
  JOIN demo_instance d ON d.id=c.instance_id WHERE c.status<>'resolved' ORDER BY c.created_at,c.id`)
 	if err != nil {
