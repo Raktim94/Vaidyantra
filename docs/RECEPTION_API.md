@@ -154,7 +154,7 @@ Staff mode only. `POST /api/patients/{id}/birth-date` takes `birthDate` (`YYYY-M
 - Replaying the same key with the same details returns the original receipt (200). Reusing it for different details returns 409.
 - `GET /api/patients/{id}/amendments` returns the current birth date and the full correction history.
 
-A receptionist can correct a birth date today. A separate identity steward role and temporary-ID reconciliation remain open in #6.
+A receptionist can correct a birth date; every correction keeps its history. Steward-only decisions are listed under identity steward.
 
 ## Registration near-match review
 
@@ -185,7 +185,7 @@ Staff mode only. `POST /api/patients` accepts `temporary: true` to register a te
 - Once linked, new bookings and holds on the temporary chart are refused with 409. Use the permanent chart.
 - `GET /api/patients/{id}/reconciliation` lists links where the chart is the source or the target.
 
-Screens and lists do not yet follow the link to show a combined history, and the receptionist role can reconcile because no identity steward role exists yet.
+Screens and lists do not yet follow the link to show a combined history, and reconciliation needs the identity steward role (see below).
 
 ## Caregiver (proxy) access
 
@@ -198,7 +198,7 @@ Staff mode only. Authority comes from evidence a staff member verified, never fr
 - `GET /api/patients/{id}/proxy-grants` lists grants with a computed `status` (`active`, `suspended`, `expired`, `revoked`). `GET /api/proxy-grants/{id}/events` returns the append-only history with the version each step produced.
 - `POST /api/proxy-grants/{id}/access-tokens` takes one `scope` from the grant and returns a bearer `token` once. It lasts ten minutes or until the grant expires, binds to the grant version and stores only a hash. It returns 409 for a grant that is not active and 403 for a scope the grant does not include.
 - `GET /api/proxy-access/appointments` and `GET /api/proxy-access/appointments/{id}/events` take `Authorization: Bearer <token>` and no staff session. The patient comes only from the grant behind the token. A token works for its scope only. Every failure returns the same 401 so the response does not say why. Suspending, revoking, expiring or reinstating a grant stops every earlier token on its next use, and revocation deletes them.
-- `POST /api/appointments/{id}/sensitivity` takes `{"sensitive": true|false}`. A sensitive appointment and its history are never returned through a caregiver token. Today the flag is plain, and any receptionist can unmark it.
+- `POST /api/appointments/{id}/sensitivity` takes `{"sensitive": true|false}`. A sensitive appointment and its history are never returned through a caregiver token. Any receptionist can set the flag; clearing it needs an identity steward.
 
 Not covered yet: caregiver sign-in and account recovery (tokens are issued by staff), a patient-facing view of who has access, an identity steward role for disputes, record or download access beyond appointments (no such records exist yet), and a log of caregiver reads.
 
@@ -217,3 +217,14 @@ Staff mode only; all calls need `reception.read` or `reception.write` and, for w
 - No delivery outcome, acknowledgement or duplicate report changes a task. Accepting or declining an offer marks its notification `actioned`.
 
 Not covered yet: a real delivery channel and scheduler, automatic due-time and escalation timers, due policies by task type, evidence attachments, and screens. Notification text and recipient preferences are not modelled.
+
+## Identity steward role
+
+`identity_steward` is a staff grant role that can do everything a receptionist can, plus decisions that change who a record or a caregiver's authority belongs to. It carries the `identity.resolve` permission, checked again inside each write transaction like other staff permissions.
+
+- Reconciling a temporary chart (`POST /api/patients/{id}/reconcile`) requires a steward. A receptionist receives 403.
+- Clearing an appointment's sensitive flag requires a steward. Setting it does not.
+- Reinstating a suspended caregiver grant requires a steward, so a disputed authority is resolved by someone other than the desk. Suspending and revoking stay with receptionists so access can be cut off quickly.
+- Birth-date corrections and near-match review stay with receptionists; every correction is kept in history.
+
+A steward is not an eligible receiver for task handoffs or cancellation reviews, which stay with receptionists.
