@@ -6,8 +6,8 @@ the default `demo` mode. Both require `FRONT_DESK_DEMO=1` and remain loopback
 only. Staff mode is an integration foundation. It has no production browser
 sign-in or public session creation endpoint.
 
-`FRONT_DESK_DEMO_STAFF_LOGIN=1` (staff mode only) seeds four fixture accounts
-for the synthetic issuer `https://demo-staff.invalid` (receptionist, viewer,
+`FRONT_DESK_DEMO_STAFF_LOGIN=1` (staff mode only) seeds five fixture accounts
+for the synthetic issuer `https://demo-staff.invalid` (two receptionists, viewer,
 scheduling administrator, identity steward) and adds `GET /api/staff/demo-accounts`
 and `POST /api/staff/demo-login`. The browser sends only a fixture subject; the
 server owns the role and facility and issues the normal revocable session. This
