@@ -175,6 +175,10 @@ func (a app) createMessageDraft(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Preparation messages do not use a delay.")
 		return
 	}
+	if purpose == "preparation" && status != "scheduled" {
+		problem(w, 409, "The appointment is no longer scheduled. Refresh the visit list.")
+		return
+	}
 	if purpose == "delay" {
 		if input.DelayID == nil {
 			problem(w, 400, "Select the current delay estimate.")
