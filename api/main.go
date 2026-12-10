@@ -39,7 +39,10 @@ var taskSchema string
 //go:embed steward_schema.sql
 var stewardSchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema
+//go:embed absence_schema.sql
+var absenceSchema string
+
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -133,6 +136,8 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("POST /api/appointments/{id}/queue", a.requireStaff(receptionWrite, a.admitOutpatient))
 		mux.HandleFunc("GET /api/public-queue", a.publicOutpatientQueue)
 		mux.HandleFunc("GET /api/outpatient-queue", a.requireStaff(receptionRead, a.outpatientQueue))
+		mux.HandleFunc("POST /api/provider-absences", a.requireStaff(schedulePublish, a.declareAbsence))
+		mux.HandleFunc("GET /api/provider-absences", a.requireStaff(receptionRead, a.providerAbsences))
 		mux.HandleFunc("GET /api/appointments/delays", a.requireStaff(receptionRead, a.pendingDelays))
 		mux.HandleFunc("POST /api/appointments/{id}/delays", a.requireStaff(receptionWrite, a.recordDelay))
 		mux.HandleFunc("GET /api/appointments/notice-retries", a.requireStaff(receptionRead, a.pendingNotices))

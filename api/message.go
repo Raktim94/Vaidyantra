@@ -24,13 +24,13 @@ func validMessageTemplate(purpose, body string) bool {
 	if len(body) < 1 || len(body) > 1000 {
 		return false
 	}
-	if purpose != "preparation" && purpose != "delay" {
+	if purpose != "preparation" && purpose != "delay" && purpose != "absence" {
 		return false
 	}
 	if purpose == "delay" && strings.Count(body, "{{delay}}") != 1 {
 		return false
 	}
-	if purpose == "preparation" && strings.Contains(body, "{{delay}}") {
+	if purpose != "delay" && strings.Contains(body, "{{delay}}") {
 		return false
 	}
 	rest := strings.ReplaceAll(body, "{{delay}}", "")
@@ -107,6 +107,7 @@ type messageDraft struct {
 	AppointmentID int64     `json:"appointmentId"`
 	TemplateID    int64     `json:"templateId"`
 	DelayID       *int64    `json:"delayId"`
+	AbsenceID     *int64    `json:"absenceId"`
 	Content       string    `json:"content"`
 	CreatedAt     time.Time `json:"createdAt"`
 }
@@ -117,11 +118,12 @@ func (a app) createMessageDraft(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		TemplateID int64
 		DelayID    *int64
+		AbsenceID  *int64
 	}
 	if !decode(w, r, &input) {
 		return
 	}
-	if err != nil || id < 1 || instance == "" || !requestKey.MatchString(key) || input.TemplateID < 1 || (input.DelayID != nil && *input.DelayID < 1) {
+	if err != nil || id < 1 || instance == "" || !requestKey.MatchString(key) || input.TemplateID < 1 || (input.DelayID != nil && *input.DelayID < 1) || (input.AbsenceID != nil && *input.AbsenceID < 1) {
 		problem(w, 400, "Select the current appointment, template and request key.")
 		return
 	}
@@ -147,10 +149,10 @@ func (a app) createMessageDraft(w http.ResponseWriter, r *http.Request) {
 	}
 	actor := requestStaffPrincipal(r).StaffID
 	var saved messageDraft
-	err = tx.QueryRow(ctx, `SELECT id,appointment_id,template_id,delay_id,content,created_at FROM reception_message_drafts WHERE instance_id=$1::text::uuid AND staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).Scan(&saved.ID, &saved.AppointmentID, &saved.TemplateID, &saved.DelayID, &saved.Content, &saved.CreatedAt)
+	err = tx.QueryRow(ctx, `SELECT id,appointment_id,template_id,delay_id,absence_id,content,created_at FROM reception_message_drafts WHERE instance_id=$1::text::uuid AND staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).Scan(&saved.ID, &saved.AppointmentID, &saved.TemplateID, &saved.DelayID, &saved.AbsenceID, &saved.Content, &saved.CreatedAt)
 	if err == nil {
 		sameDelay := (saved.DelayID == nil && input.DelayID == nil) || (saved.DelayID != nil && input.DelayID != nil && *saved.DelayID == *input.DelayID)
-		if saved.AppointmentID != id || saved.TemplateID != input.TemplateID || !sameDelay {
+		if saved.AppointmentID != id || saved.TemplateID != input.TemplateID || !sameDelay || !sameExpected(saved.AbsenceID, input.AbsenceID) {
 			problem(w, 409, "This draft key was already used for different details.")
 			return
 		}
@@ -171,9 +173,35 @@ func (a app) createMessageDraft(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	if purpose == "preparation" && input.DelayID != nil {
-		problem(w, 400, "Preparation messages do not use a delay.")
+	if purpose != "delay" && input.DelayID != nil {
+		problem(w, 400, "Only delay messages use a delay estimate.")
 		return
+	}
+	if purpose != "absence" && input.AbsenceID != nil {
+		problem(w, 400, "Only absence messages use a declared absence.")
+		return
+	}
+	if purpose == "absence" {
+		if input.AbsenceID == nil {
+			problem(w, 400, "Select the declared absence.")
+			return
+		}
+		// The absence must cover this booking's original provider and facility date.
+		var covered bool
+		err = tx.QueryRow(ctx, `SELECT status IN ('scheduled','checked_in','late') AND EXISTS (
+ SELECT 1 FROM provider_absences pa, facility_scheduling_policies s
+ WHERE pa.id=$2 AND pa.instance_id=$3::text::uuid AND s.version=a.scheduling_policy_version
+  AND s.capacity->a.service->>'provider'=pa.provider
+  AND (a.starts_at AT TIME ZONE $4)::date=pa.absence_date)
+ FROM appointments a WHERE a.id=$1`, id, *input.AbsenceID, instance, a.zone.String()).Scan(&covered)
+		if err != nil {
+			databaseError(w, err)
+			return
+		}
+		if !covered {
+			problem(w, 409, "This booking is not affected by that absence. Refresh the affected list.")
+			return
+		}
 	}
 	if purpose == "preparation" && status != "scheduled" {
 		problem(w, 409, "The appointment is no longer scheduled. Refresh the visit list.")
@@ -206,9 +234,9 @@ func (a app) createMessageDraft(w http.ResponseWriter, r *http.Request) {
 		}
 		content = strings.ReplaceAll(content, "{{delay}}", estimate)
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO reception_message_drafts(appointment_id,template_id,delay_id,content,staff_id,instance_id,request_key)
- VALUES($1,$2,$3,$4,$5::text::uuid,$6::text::uuid,$7) ON CONFLICT(instance_id,staff_id,request_key) DO NOTHING
- RETURNING id,appointment_id,template_id,delay_id,content,created_at`, id, input.TemplateID, input.DelayID, content, actor, instance, key).Scan(&saved.ID, &saved.AppointmentID, &saved.TemplateID, &saved.DelayID, &saved.Content, &saved.CreatedAt)
+	err = tx.QueryRow(ctx, `INSERT INTO reception_message_drafts(appointment_id,template_id,delay_id,absence_id,content,staff_id,instance_id,request_key)
+ VALUES($1,$2,$3,$4,$5,$6::text::uuid,$7::text::uuid,$8) ON CONFLICT(instance_id,staff_id,request_key) DO NOTHING
+ RETURNING id,appointment_id,template_id,delay_id,absence_id,content,created_at`, id, input.TemplateID, input.DelayID, input.AbsenceID, content, actor, instance, key).Scan(&saved.ID, &saved.AppointmentID, &saved.TemplateID, &saved.DelayID, &saved.AbsenceID, &saved.Content, &saved.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 409, "This draft key was already used. Retry the original request.")
 		return
@@ -229,7 +257,7 @@ func (a app) messageDrafts(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Select an appointment.")
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT m.id,m.appointment_id,m.template_id,m.delay_id,m.content,m.created_at FROM reception_message_drafts m JOIN demo_instance d ON d.id=m.instance_id WHERE m.appointment_id=$1 ORDER BY m.id DESC LIMIT 100`, id)
+	rows, err := a.db.Query(r.Context(), `SELECT m.id,m.appointment_id,m.template_id,m.delay_id,m.absence_id,m.content,m.created_at FROM reception_message_drafts m JOIN demo_instance d ON d.id=m.instance_id WHERE m.appointment_id=$1 ORDER BY m.id DESC LIMIT 100`, id)
 	if err != nil {
 		databaseError(w, err)
 		return
