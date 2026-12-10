@@ -837,7 +837,7 @@ test("staff can prepare a preparation message with a safe retry", { timeout: 30_
     await page.route("**/api/appointments/52/message-drafts", async route => { calls.push({ headers: route.request().headers(), body: route.request().postData() }); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { content: "Please bring your documents." } }); });
     await page.goto(baseURL + "/staff/"); await page.getByLabel("Facility date").fill("2031-02-01"); await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByLabel("Preparation message template").selectOption("9"); await page.getByRole("button", { name: "Load scheduled visits" }).click();
-    assert.equal(await page.getByText("Cancelled", { exact: false }).count(), 0);
+    assert.equal(await page.getByRole("region", { name: "Preparation messages" }).getByText("Cancelled", { exact: false }).count(), 0);
     await page.getByRole("button", { name: "Prepare message", exact: true }).click(); await page.getByRole("button", { name: "Retry follow-up" }).click();
     await page.getByText("This draft has not been sent.").waitFor(); assert.equal(calls.length, 2); assert.equal(calls[0].body, calls[1].body);
     assert.equal(calls[0].headers["idempotency-key"], calls[1].headers["idempotency-key"]); assert.equal(calls[0].headers["demo-instance"], "instance");

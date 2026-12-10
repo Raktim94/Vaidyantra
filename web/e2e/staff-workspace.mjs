@@ -9,7 +9,7 @@ const json = { "Content-Type": "application/json" };
 
 async function signIn(page, label) {
   await page.goto(`${baseURL}/staff/`);
-  await page.getByRole("button", { name: label }).click();
+  await page.getByRole("button", { name: label, exact: true }).click();
   await page.getByRole("button", { name: "Sign out" }).waitFor();
 }
 async function signOut(page) {
@@ -30,7 +30,7 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     assert.equal(await page.getByRole("button", { name: "Sign out" }).count(), 0);
 
     // An administrator publishes an absence template and declares the absence.
-    await page.getByRole("button", { name: "Demo scheduling administrator" }).click();
+    await page.getByRole("button", { name: "Demo scheduling administrator", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
     await page.getByLabel("Purpose").selectOption("absence");
     await page.getByLabel("Template text").fill("Your clinician is away that day. Reception will help you rebook.");
@@ -43,7 +43,7 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     await signOut(page);
 
     // A receptionist books a visit for that day, then sees it as affected.
-    await page.getByRole("button", { name: "Demo receptionist" }).click();
+    await page.getByRole("button", { name: "Demo receptionist", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
     const api = page.context().request;
     const session = await (await api.get(`${baseURL}/api/staff/session`)).json();
@@ -155,6 +155,43 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByLabel("Reason", { exact: true }).last().fill("Same person confirmed at registration");
     await page.getByRole("button", { name: "Link charts" }).click();
     await page.getByText("Charts linked. No record was rewritten.").waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a task is offered, accepted by the receiver and completed with a note", { timeout: 90_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    page.setDefaultTimeout(10_000);
+    // The second receptionist's staff ID is what the first offers the task to.
+    const other = await browser.newContext();
+    const otherPage = await other.newPage();
+    await signIn(otherPage, "Second demo receptionist");
+    const receiverId = (await (await other.request.get(`${baseURL}/api/staff/session`)).json()).staffId;
+
+    await signIn(page, "Demo receptionist");
+    await page.getByLabel("Title").fill("Call the family about the rebooked visit");
+    await page.getByLabel("Due", { exact: true }).fill(new Date(Date.now() + 86_400_000).toISOString().slice(0, 16));
+    await page.getByRole("button", { name: "Create task" }).click();
+    await page.getByText("Task created.").waitFor();
+    await page.getByRole("button", { name: "Load tasks" }).click();
+    const task = page.getByRole("listitem").filter({ hasText: "Call the family about the rebooked visit" });
+    await task.waitFor();
+    await page.getByLabel("Receiver staff ID for a handoff offer").fill(receiverId);
+    await task.getByRole("button", { name: "Offer handoff" }).click();
+    await page.getByText(/You stay accountable until it is accepted/).waitFor();
+    await task.getByText("owner you").waitFor();
+
+    await otherPage.getByRole("button", { name: "Load tasks" }).click();
+    const offered = otherPage.getByRole("listitem").filter({ hasText: "Call the family about the rebooked visit" });
+    await offered.getByText(/offered to you/).waitFor();
+    await offered.getByRole("button", { name: "Accept" }).click();
+    await otherPage.getByText(/You are now accountable/).waitFor();
+    await otherPage.getByLabel("Note (required to complete or cancel)").fill("Family reached by phone");
+    await offered.getByRole("button", { name: "Complete" }).click();
+    await otherPage.getByText("Task completed.").waitFor();
   } finally {
     await browser.close();
   }
