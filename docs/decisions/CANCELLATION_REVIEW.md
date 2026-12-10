@@ -35,3 +35,14 @@ retry after state changes, ownership retained on decline, acceptance before
 transfer, resolution evidence, and absence of unintended appointment or clinical
 state changes. Batch these checks with the implementation in one isolated LOQ run
 before publishing.
+
+## Review action revisions
+
+The worklist includes a persisted `revision`. Each new action must provide the
+displayed value as `expectedRevision`; stale actions receive a conflict and
+require a refreshed worklist. A committed request is replayed before the current
+revision is checked, and its original precondition is part of the idempotency
+key's payload. Existing reviews migrate to revision 1. Pre-upgrade committed
+actions have a null precondition and can still be replayed without the field;
+new actions without it are rejected. Clients must refresh and send the revision
+before creating new actions, while keeping old pending requests intact for replay.
