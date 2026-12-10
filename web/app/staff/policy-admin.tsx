@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-type Intent = { actor: string; instance: string; key: string; path: "queue-policy" | "message-templates" | "cancellation-review-policy"; body: { allowExpedited: boolean; reason: string } | { purpose: string; body: string } | { dueMinutes: number; reason: string } };
+type Intent = { actor: string; instance: string; key: string; path: "queue-policy" | "message-templates" | "cancellation-review-policy"; body: { allowExpedited: boolean; reason: string } | { purpose: string; body: string } | { dueMinutes: number; reason: string; escalationStaffId?: string } };
 const recoveryKey = "vaidyantra.staff.policy.pending.v1";
 
 export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: string; csrf: string; instance: string; onExpired: () => void }) {
@@ -16,6 +16,7 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
   const [expedited, setExpedited] = useState(false);
   const [reviewMinutes, setReviewMinutes] = useState("");
   const [reviewReason, setReviewReason] = useState("");
+  const [escalationStaffId, setEscalationStaffId] = useState("");
   const [purpose, setPurpose] = useState("delay");
   const [body, setBody] = useState("");
   useEffect(() => { try { const raw = sessionStorage.getItem(recoveryKey); if (raw) { const item = JSON.parse(raw) as Intent; if (!item.actor || !item.instance || !item.key || !item.body || !["queue-policy", "message-templates", "cancellation-review-policy"].includes(item.path)) throw new Error(); setPending(item); } setReady(true); } catch { setError("Saved policy recovery is unreadable. Keep this tab and contact support."); } }, []);
@@ -49,8 +50,9 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
     <h3>Cancellation review response target</h3>
     <p>Applies to newly opened reviews. Existing reviews retain their original target, if any. This does not send an escalation.</p>
     <label>Response target in minutes <input type="number" min={1} max={10080} step={1} value={reviewMinutes} onChange={(event) => setReviewMinutes(event.target.value)} /></label>
+    <label>Escalation staff ID (optional) <input value={escalationStaffId} onChange={(event) => setEscalationStaffId(event.target.value)} /></label>
     <label>Response target reason <input value={reviewReason} maxLength={200} onChange={(event) => setReviewReason(event.target.value)} /></label>
-    <button disabled={!ready || busy || Boolean(pending) || !reviewReason.trim() || !Number.isInteger(Number(reviewMinutes)) || Number(reviewMinutes) < 1 || Number(reviewMinutes) > 10080} onClick={() => void start("cancellation-review-policy", { dueMinutes: Number(reviewMinutes), reason: reviewReason.trim() })}>Publish response target</button>
+    <button disabled={!ready || busy || Boolean(pending) || !reviewReason.trim() || !Number.isInteger(Number(reviewMinutes)) || Number(reviewMinutes) < 1 || Number(reviewMinutes) > 10080} onClick={() => void start("cancellation-review-policy", { dueMinutes: Number(reviewMinutes), reason: reviewReason.trim(), ...(escalationStaffId.trim() ? { escalationStaffId: escalationStaffId.trim() } : {}) })}>Publish response target</button>
     <h3>Message template</h3><label>Purpose <select value={purpose} onChange={(event) => setPurpose(event.target.value)}><option value="delay">Delay</option><option value="preparation">Preparation</option></select></label>
     <label>Template text <textarea value={body} maxLength={1000} onChange={(event) => setBody(event.target.value)} /></label><p>Delay templates require the placeholder {"{{delay}}"}. Preparation text must be approved by the facility.</p>
     <button disabled={!ready || busy || Boolean(pending) || !body.trim()} onClick={() => void start("message-templates", { purpose, body: body.trim() })}>Publish template</button>

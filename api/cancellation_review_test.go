@@ -49,13 +49,14 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 	if got := call("GET", policyPath, "", admin, "", 200); !strings.Contains(got, `"version":0`) {
 		t.Fatalf("unexpected initial policy: %s", got)
 	}
-	policy := `{"dueMinutes":60,"reason":"Synthetic response target"}`
+	policy := fmt.Sprintf(`{"dueMinutes":60,"reason":"Synthetic response target","escalationStaffId":%q}`, receiverID)
+	call("POST", policyPath, `{"dueMinutes":60,"reason":"Invalid contact","escalationStaffId":"not-a-staff-id"}`, admin, "invalid-contact", 400)
 	call("POST", policyPath, policy, reception, "review-policy", 403)
 	firstPolicy := call("POST", policyPath, policy, admin, "review-policy", 201)
 	if replay := call("POST", policyPath, policy, admin, "review-policy", 200); replay != firstPolicy {
 		t.Fatal("policy replay changed")
 	}
-	call("POST", policyPath, `{"dueMinutes":30,"reason":"Changed"}`, admin, "review-policy", 409)
+	call("POST", policyPath, `{"dueMinutes":60,"reason":"Synthetic response target"}`, admin, "review-policy", 409)
 	call("POST", policyPath, `{"dueMinutes":0,"reason":"Invalid"}`, admin, "invalid-policy", 400)
 	var appointmentID int
 	if err = db.QueryRow(ctx, `SELECT id FROM appointments WHERE status='handed_off' ORDER BY id LIMIT 1`).Scan(&appointmentID); err != nil {
@@ -81,6 +82,25 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 	}
 	if list := call("GET", "/api/cancellation-reviews", "", reception, "", 200); !strings.Contains(list, `"policyVersion":1`) || !strings.Contains(list, `"overdue":false`) {
 		t.Fatalf("missing due policy: %s", list)
+	}
+	if list := call("GET", "/api/cancellation-reviews", "", reception, "", 200); !strings.Contains(list, `"escalationStaffId":"`+receiverID+`"`) || !strings.Contains(list, `"escalationEligible":true`) {
+		t.Fatalf("missing configured contact: %s", list)
+	}
+	if _, err = db.Exec(ctx, `UPDATE staff_accounts SET enabled=false WHERE id=$1::text::uuid`, receiverID); err != nil {
+		t.Fatal(err)
+	}
+	if replay := call("POST", policyPath, policy, admin, "review-policy", 200); replay != firstPolicy {
+		t.Fatal("policy replay changed after contact disabled")
+	}
+	if list := call("GET", "/api/cancellation-reviews", "", reception, "", 200); !strings.Contains(list, `"escalationEligible":false`) || !strings.Contains(list, `"ownerId":"`+receipt.RequesterID+`"`) {
+		t.Fatalf("unavailable contact lost visibility or owner: %s", list)
+	}
+	if _, err = db.Exec(ctx, `UPDATE staff_accounts SET enabled=true WHERE id=$1::text::uuid`, receiverID); err != nil {
+		t.Fatal(err)
+	}
+	receiver, err = staff.createStaffSession(ctx, "https://schedule-fixture.invalid", "receiver")
+	if err != nil {
+		t.Fatal(err)
 	}
 	action := fmt.Sprintf("/api/cancellation-reviews/%d/actions", receipt.ID)
 	// A committed pre-upgrade action can still be replayed without a revision.
