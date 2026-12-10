@@ -92,3 +92,19 @@ DO $$ BEGIN
    CHECK (action IN ('opened','offered','declined','unavailable','accepted','resolved','escalation_noted','escalation_acknowledged'));
  END IF;
 END $$;
+
+-- Delivery is not implemented. The intent is a durable internal record only.
+CREATE TABLE IF NOT EXISTS notification_intents (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ escalation_work_id bigint NOT NULL UNIQUE REFERENCES cancellation_escalation_work(id),
+ recipient_id uuid NOT NULL REFERENCES staff_accounts(id),
+ due_at timestamptz NOT NULL,
+ status text NOT NULL CHECK (status IN ('queued','cancelled')),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+-- Preserve old work without leaving obsolete notifications queued.
+INSERT INTO notification_intents(escalation_work_id,recipient_id,due_at,status)
+ SELECT ew.id,ew.contact_id,ew.due_at,
+ CASE WHEN c.status='resolved' OR EXISTS(SELECT FROM cancellation_review_events e WHERE e.review_id=c.id AND e.action='escalation_acknowledged') THEN 'cancelled' ELSE 'queued' END
+ FROM cancellation_escalation_work ew JOIN cancellation_reviews c ON c.id=ew.review_id
+ ON CONFLICT(escalation_work_id) DO NOTHING;

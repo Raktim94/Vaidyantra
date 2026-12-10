@@ -107,6 +107,13 @@ func (a app) openCancellationReview(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
+	// Persist intent with the work, without initiating any external delivery.
+	_, err = tx.Exec(ctx, `INSERT INTO notification_intents(escalation_work_id,recipient_id,due_at,status)
+ SELECT id,contact_id,due_at,'queued' FROM cancellation_escalation_work WHERE review_id=$1`, saved.ID)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
 	tag, err := tx.Exec(ctx, `INSERT INTO cancellation_review_events(review_id,action,actor_id,detail,request_key,instance_id)
  VALUES($1,'opened',$2::text::uuid,$3,$4,$5::text::uuid) ON CONFLICT(instance_id,actor_id,request_key) DO NOTHING`, saved.ID, actor, input.Reason, key, instance)
 	if err != nil {
@@ -293,6 +300,12 @@ func (a app) changeCancellationReview(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
+	if input.Action == "resolved" || input.Action == "escalation_acknowledged" {
+		if _, err = tx.Exec(ctx, `UPDATE notification_intents SET status='cancelled' WHERE escalation_work_id=(SELECT id FROM cancellation_escalation_work WHERE review_id=$1) AND status='queued'`, id); err != nil {
+			databaseError(w, err)
+			return
+		}
+	}
 	if _, err = tx.Exec(ctx, `UPDATE cancellation_reviews SET revision=revision+1 WHERE id=$1`, id); err != nil {
 		databaseError(w, err)
 		return
@@ -322,26 +335,27 @@ func (a app) changeCancellationReview(w http.ResponseWriter, r *http.Request) {
 }
 
 type cancellationWorkItem struct {
-	ID                  int64      `json:"id"`
-	AppointmentID       int        `json:"appointmentId"`
-	Instance            string     `json:"instance"`
-	Alias               string     `json:"alias"`
-	OriginalStatus      string     `json:"originalStatus"`
-	Reason              string     `json:"reason"`
-	RequesterID         string     `json:"requesterId"`
-	OwnerID             string     `json:"ownerId"`
-	ReceiverID          *string    `json:"receiverId"`
-	Status              string     `json:"status"`
-	Revision            int64      `json:"revision"`
-	CreatedAt           time.Time  `json:"createdAt"`
-	LastEscalation      *string    `json:"lastEscalation"`
-	PolicyVersion       *int       `json:"policyVersion"`
-	DueAt               *time.Time `json:"dueAt"`
-	Overdue             *bool      `json:"overdue"`
-	EscalationStaffID   *string    `json:"escalationStaffId"`
-	EscalationEligible  *bool      `json:"escalationEligible"`
-	EscalationWorkID    *int64     `json:"escalationWorkId"`
-	EscalationWorkState *string    `json:"escalationWorkState"`
+	ID                       int64      `json:"id"`
+	AppointmentID            int        `json:"appointmentId"`
+	Instance                 string     `json:"instance"`
+	Alias                    string     `json:"alias"`
+	OriginalStatus           string     `json:"originalStatus"`
+	Reason                   string     `json:"reason"`
+	RequesterID              string     `json:"requesterId"`
+	OwnerID                  string     `json:"ownerId"`
+	ReceiverID               *string    `json:"receiverId"`
+	Status                   string     `json:"status"`
+	Revision                 int64      `json:"revision"`
+	CreatedAt                time.Time  `json:"createdAt"`
+	LastEscalation           *string    `json:"lastEscalation"`
+	PolicyVersion            *int       `json:"policyVersion"`
+	DueAt                    *time.Time `json:"dueAt"`
+	Overdue                  *bool      `json:"overdue"`
+	EscalationStaffID        *string    `json:"escalationStaffId"`
+	EscalationEligible       *bool      `json:"escalationEligible"`
+	EscalationWorkID         *int64     `json:"escalationWorkId"`
+	EscalationWorkState      *string    `json:"escalationWorkState"`
+	NotificationIntentStatus *string    `json:"notificationIntentStatus"`
 }
 
 func (a app) cancellationWorklist(w http.ResponseWriter, r *http.Request) {
@@ -351,8 +365,8 @@ func (a app) cancellationWorklist(w http.ResponseWriter, r *http.Request) {
  c.policy_version, c.created_at + pcy.due_minutes * interval '1 minute',
  CASE WHEN pcy.version IS NULL THEN NULL ELSE clock_timestamp() >= c.created_at + pcy.due_minutes * interval '1 minute' END,
  pcy.escalation_staff_id::text, CASE WHEN pcy.escalation_staff_id IS NULL THEN NULL ELSE EXISTS(SELECT FROM staff_accounts ea JOIN staff_grants eg ON eg.staff_id=ea.id JOIN staff_facility ef ON ef.id=eg.facility_id WHERE ea.id=pcy.escalation_staff_id AND ea.enabled AND eg.role='receptionist' AND ef.singleton) END,
- ew.id, CASE WHEN ew.id IS NULL THEN NULL WHEN EXISTS(SELECT FROM cancellation_review_events ae WHERE ae.review_id=c.id AND ae.action='escalation_acknowledged') THEN 'acknowledged' WHEN clock_timestamp() >= ew.due_at THEN 'actionable' ELSE 'scheduled' END
- FROM cancellation_reviews c LEFT JOIN cancellation_escalation_work ew ON ew.review_id=c.id LEFT JOIN cancellation_review_policies pcy ON pcy.version=c.policy_version JOIN appointments a ON a.id=c.appointment_id JOIN patients p ON p.id=a.patient_id
+ ew.id, CASE WHEN ew.id IS NULL THEN NULL WHEN EXISTS(SELECT FROM cancellation_review_events ae WHERE ae.review_id=c.id AND ae.action='escalation_acknowledged') THEN 'acknowledged' WHEN clock_timestamp() >= ew.due_at THEN 'actionable' ELSE 'scheduled' END, ni.status
+ FROM cancellation_reviews c LEFT JOIN cancellation_escalation_work ew ON ew.review_id=c.id LEFT JOIN notification_intents ni ON ni.escalation_work_id=ew.id LEFT JOIN cancellation_review_policies pcy ON pcy.version=c.policy_version JOIN appointments a ON a.id=c.appointment_id JOIN patients p ON p.id=a.patient_id
  JOIN demo_instance d ON d.id=c.instance_id WHERE c.status<>'resolved' ORDER BY c.created_at,c.id`)
 	if err != nil {
 		databaseError(w, err)
