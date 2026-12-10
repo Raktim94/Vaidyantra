@@ -19,3 +19,5 @@ ALTER TABLE staff_reception_audit DROP CONSTRAINT IF EXISTS staff_reception_audi
   'patient.register', 'patient.amend_birth_date', 'appointment.book', 'appointment.hold', 'appointment.checked_in',
   'appointment.handed_off', 'appointment.cancelled', 'appointment.late', 'appointment.no_show'
  ));
+ALTER TABLE patients ADD COLUMN IF NOT EXISTS full_name text CHECK (full_name IS NULL OR length(full_name) BETWEEN 1 AND 120);
+CREATE INDEX IF NOT EXISTS patients_by_normalized_name ON patients ((lower(regexp_replace(btrim(full_name),'\s+',' ','g')))) WHERE full_name IS NOT NULL;
