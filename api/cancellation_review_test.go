@@ -63,6 +63,10 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 	action := fmt.Sprintf("/api/cancellation-reviews/%d/actions", receipt.ID)
 	offer := fmt.Sprintf(`{"action":"offered","receiverId":%q,"detail":"Please review"}`, receiverID)
 	call("POST", action, offer, reception, "offer-1", 201)
+	call("POST", action, offer, reception, "offer-replacement", 409)
+	if replay := call("POST", action, offer, reception, "offer-1", 200); !strings.Contains(replay, `"action":"offered"`) {
+		t.Fatalf("pending offer replay changed: %s", replay)
+	}
 	call("POST", action, `{"action":"accepted","detail":"Accepted"}`, reception, "bad-accept", 403)
 	call("POST", action, `{"action":"unavailable","detail":"Not available"}`, reception, "unavailable", 201)
 	queue := call("GET", "/api/cancellation-reviews", "", reception, "", 200)
