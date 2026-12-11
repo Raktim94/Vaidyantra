@@ -373,5 +373,33 @@ test("stores catalogue records an item without creating stock", { timeout: 60_00
     await page.getByRole("listitem").filter({ hasText: "Synthetic gauze" }).waitFor();
     await page.reload();
     await page.getByRole("listitem").filter({ hasText: "Synthetic gauze" }).waitFor();
+    await page.getByLabel("Receipt item").selectOption({ label: "Synthetic gauze (pad)" });
+    await page.getByLabel("Supplier").fill("Synthetic supplier");
+    await page.getByLabel("Delivery reference").fill("DEL-001");
+    await page.getByLabel("Lot", { exact: true }).fill("LOT-001");
+    await page.getByLabel("Expiry").fill("2030-12-31");
+    await page.getByLabel("Received quantity").fill("12");
+    let receiptAttempts = 0;
+    await page.route("**/api/inventory/receipts", async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      receiptAttempts++;
+      if (receiptAttempts === 1) { await route.fetch(); return route.abort(); }
+      if (receiptAttempts === 2) return route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "Session expired" }) });
+      return route.continue();
+    });
+    await page.getByRole("button", { name: "Record receipt" }).click();
+    await page.getByRole("button", { name: "Retry receipt request" }).click();
+    await page.getByRole("alert").filter({ hasText: "Could not confirm" }).waitFor();
+    await page.getByRole("button", { name: "Retry receipt request" }).click();
+    const line = page.getByRole("listitem").filter({ hasText: "DEL-001" });
+    await line.filter({ hasText: "awaiting inspection" }).waitFor();
+    await line.getByRole("button", { name: "Approve Synthetic gauze" }).click();
+    await line.filter({ hasText: "item approved" }).waitFor();
+    await line.getByRole("button", { name: /Inspect receipt/ }).click();
+    await page.getByLabel("Accepted", { exact: true }).fill("10");
+    await page.getByLabel("Quarantined", { exact: true }).fill("2");
+    await page.getByLabel("Inspection note").fill("Synthetic inspection");
+    await page.getByRole("button", { name: "Save inspection" }).click();
+    await line.filter({ hasText: "accepted 10, quarantined 2, rejected 0" }).waitFor();
   } finally { await browser.close(); }
 });
