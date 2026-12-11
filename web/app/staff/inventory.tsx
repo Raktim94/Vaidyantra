@@ -6,7 +6,7 @@ import { InventoryTransfers } from "./inventory-transfers";
 type Item = { id: number; name: string; form: string; strength: string; baseUnit: string };
 type Pending = { actor: string; instance: string; key: string; item: Omit<Item, "id"> };
 const storageKey = "vaidyantra.inventory.item.pending.v1";
-export function Inventory({ actor, instance, csrf }: { actor: string; instance: string; csrf: string }) {
+export function Inventory({ actor, instance, csrf, canWrite }: { actor: string; instance: string; csrf: string; canWrite: boolean }) {
   const [items, setItems] = useState<Item[]>([]), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null), [ready, setReady] = useState(false);
   const [name, setName] = useState(""), [form, setForm] = useState(""), [strength, setStrength] = useState(""), [unit, setUnit] = useState("");
@@ -23,16 +23,16 @@ export function Inventory({ actor, instance, csrf }: { actor: string; instance: 
   function create() { if (!ready || pending || busy) return; const p: Pending = { actor, instance, key: crypto.randomUUID(), item: { name: name.trim(), form: form.trim(), strength: strength.trim(), baseUnit: unit.trim() } }; try { sessionStorage.setItem(storageKey, JSON.stringify(p)); setPending(p); void send(p); } catch { setError("Could not save recovery information. No request was sent."); } }
   return <section><h2>Synthetic inventory catalogue</h2><p>Catalogue entries identify items; approval and physical inspection are separate stores actions. This synthetic workflow is not clinical validation.</p>
     {error && <p role="alert">{error}</p>}
-    {pending && <div><p>An item request needs confirmation.</p><button disabled={busy} onClick={() => void send(pending)}>Retry original request</button></div>}
-    <form onSubmit={e => { e.preventDefault(); create(); }}>
+    {canWrite && pending && <div><p>An item request needs confirmation.</p><button disabled={busy} onClick={() => void send(pending)}>Retry original request</button></div>}
+    {canWrite && <form onSubmit={e => { e.preventDefault(); create(); }}>
       <label>Name <input required maxLength={160} value={name} onChange={e => setName(e.target.value)} /></label>
       <label>Form <input required maxLength={80} value={form} onChange={e => setForm(e.target.value)} /></label>
       <label>Strength <input required maxLength={80} value={strength} onChange={e => setStrength(e.target.value)} /></label>
       <label>Base unit <input required maxLength={40} value={unit} onChange={e => setUnit(e.target.value)} /></label>
       <button disabled={!ready || busy || !!pending || !name.trim() || !form.trim() || !strength.trim() || !unit.trim()}>Add item</button>
-    </form>
+    </form>}
     <ul>{items.map(i => <li key={i.id}>{i.name} · {i.strength} · {i.form} · {i.baseUnit}</li>)}</ul>
-    <InventoryReceipts actor={actor} instance={instance} csrf={csrf} items={items} />
-    <InventoryTransfers actor={actor} instance={instance} csrf={csrf} />
+    <InventoryReceipts actor={actor} instance={instance} csrf={csrf} items={items} canWrite={canWrite} />
+    <InventoryTransfers actor={actor} instance={instance} csrf={csrf} canWrite={canWrite} />
   </section>;
 }

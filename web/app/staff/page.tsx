@@ -21,6 +21,7 @@ const roleSummary: Record<string, string> = {
   reception_viewer: "View reception work. Changes require an authorized staff member.",
   scheduling_admin: "Publish reception policies and record clinician absences.",
   stores_manager: "Manage the item catalogue, receipts and transfers.",
+  stores_viewer: "View the item catalogue, receipts, stock and transfers.",
 };
 const storageKey = "vaidyantra.staff.review.pending.v1";
 
@@ -37,7 +38,7 @@ export default function StaffWorkspace() {
   const [rejected, setRejected] = useState(false);
   const [tab, setTab] = useState("");
   const { people, nameOf } = useDirectory(Boolean(session));
-  const tabs: Tab[] = !session ? [] : session.role === "scheduling_admin" ? [{ id: "policy", label: "Policy and absences" }] : session.role === "stores_manager" ? [{ id: "inventory", label: "Inventory" }] : [
+  const tabs: Tab[] = !session ? [] : session.role === "scheduling_admin" ? [{ id: "policy", label: "Policy and absences" }] : (session.role === "stores_manager" || session.role === "stores_viewer") ? [{ id: "inventory", label: "Inventory" }] : [
     { id: "queue", label: "Queue" }, { id: "follow-up", label: "Follow-up" }, { id: "patients", label: "Patients" },
     ...(session.role === "receptionist" || session.role === "identity_steward" ? [{ id: "tasks", label: "Tasks" }] : []),
     { id: "reviews", label: "Cancellation reviews" },
@@ -110,20 +111,20 @@ export default function StaffWorkspace() {
       <div className="staff-session-actions"><button className="secondary" onClick={() => void refresh()} disabled={loading}>Refresh workspace</button>
         {session && <SignOut csrf={session.csrfToken} onSignedOut={() => { setSession(null); setReviews([]); void refresh(); }} />}</div>
     </header>
-    {session && <div className="staff-role-summary"><div><span className="eyebrow">Your role</span><p><strong>{session.role.replaceAll("_", " ")}</strong></p></div><p>{roleSummary[session.role] ?? "No workspace has been configured for this role."}</p></div>}
+    {session && <div className="staff-role-summary"><div><span className="eyebrow">Your role · single synthetic facility</span><p><strong>{session.role.replaceAll("_", " ")}</strong></p></div><p>{roleSummary[session.role] ?? "No workspace has been configured for this role."}</p></div>}
     {!session && !loading && <DemoSignIn onSignedIn={() => void refresh()} />}
     {loading && <p role="status">Checking staff access…</p>}
     {error && <p role="alert">{error}</p>}
     {storageError && <p role="alert">{storageError}</p>}
     {pending && <section aria-label="Unconfirmed review action"><h2>Confirm review action</h2><p>Retry the original action to confirm its result. Keep this tab open until it is resolved.</p><button disabled={loading || !session} onClick={() => void send(pending)}>Retry original action</button>{rejected && <><p>Check the <a href={`/api/cancellation-reviews/${pending.id}/events`} target="_blank" rel="noreferrer">review history</a> before clearing this request: an earlier attempt may have succeeded.</p><button disabled={loading} onClick={() => { if (!window.confirm("Have you checked the review history and want to clear this saved request?")) return; try { sessionStorage.removeItem(storageKey); setPending(null); setRejected(false); } catch { setError("Could not clear saved recovery information."); } }}>Clear checked request</button></>}</section>}
     {session && <TabList tabs={tabs} active={active} onSelect={select} />}
-    {session?.role === "stores_manager" && <TabPanel id="inventory" active={active}><Inventory actor={session.staffId} instance={session.instance} csrf={session.csrfToken} /></TabPanel>}
+    {session && (session.role === "stores_manager" || session.role === "stores_viewer") && <TabPanel id="inventory" active={active}><Inventory actor={session.staffId} instance={session.instance} csrf={session.csrfToken} canWrite={session.role === "stores_manager"} /></TabPanel>}
     {session?.role === "scheduling_admin" && <TabPanel id="policy" active={active}><PolicyAdmin actor={session.staffId} csrf={session.csrfToken} instance={session.instance} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && (session.role === "receptionist" || session.role === "identity_steward") && <TabPanel id="tasks" active={active}><Tasks staffId={session.staffId} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
-    {session && session.role !== "scheduling_admin" && session.role !== "stores_manager" && <TabPanel id="patients" active={active}><PatientRecords role={session.role} actor={session.staffId} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
-    {session && session.role !== "scheduling_admin" && session.role !== "stores_manager" && <TabPanel id="queue" active={active}><QueueWorkspace actor={session.staffId} role={session.role} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
-    {session && session.role !== "scheduling_admin" && session.role !== "stores_manager" && <TabPanel id="follow-up" active={active}><FollowUp actor={session.staffId} role={session.role} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
-    {session && session.role !== "scheduling_admin" && session.role !== "stores_manager" && <TabPanel id="reviews" active={active}><section aria-labelledby="review-heading">
+    {session && session.role !== "scheduling_admin" && session.role !== "stores_manager" && session.role !== "stores_viewer" && <TabPanel id="patients" active={active}><PatientRecords role={session.role} actor={session.staffId} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
+    {session && session.role !== "scheduling_admin" && session.role !== "stores_manager" && session.role !== "stores_viewer" && <TabPanel id="queue" active={active}><QueueWorkspace actor={session.staffId} role={session.role} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
+    {session && session.role !== "scheduling_admin" && session.role !== "stores_manager" && session.role !== "stores_viewer" && <TabPanel id="follow-up" active={active}><FollowUp actor={session.staffId} role={session.role} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
+    {session && session.role !== "scheduling_admin" && session.role !== "stores_manager" && session.role !== "stores_viewer" && <TabPanel id="reviews" active={active}><section aria-labelledby="review-heading">
       <p>Signed in as {session.role.replaceAll("_", " ")}.</p>
       <h2 id="review-heading">Cancellation reviews</h2>
       <p>Escalation notes record staff-entered details; they do not send notifications or change ownership.</p>

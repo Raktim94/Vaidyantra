@@ -469,6 +469,17 @@ test("stores catalogue records an item without creating stock", { timeout: 60_00
     page.setDefaultTimeout(10_000);
     await signIn(page, "Demo stores manager", "Inventory");
     assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Inventory"]);
+    await signOut(page);
+    await page.getByRole("button", { name: "Demo stores viewer", exact: true }).click();
+    await page.getByRole("button", { name: "Sign out" }).waitFor();
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Inventory"]);
+    await page.getByRole("heading", { name: "Stock and transfers" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Add item" }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Record receipt" }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Dispatch stock" }).count(), 0);
+    await signOut(page);
+    await page.getByRole("button", { name: "Demo stores manager", exact: true }).click();
+    await page.getByRole("button", { name: "Sign out" }).waitFor();
     await page.getByLabel("Name", { exact: true }).fill("Synthetic gauze");
     await page.getByLabel("Form", { exact: true }).fill("pad");
     await page.getByLabel("Strength", { exact: true }).fill("not applicable");

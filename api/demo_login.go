@@ -27,6 +27,7 @@ var demoStaffAccounts = []demoStaffAccount{
 	{"demo-admin", "Demo scheduling administrator", "scheduling_admin"},
 	{"demo-steward", "Demo identity steward", "identity_steward"},
 	{"demo-stores", "Demo stores manager", "stores_manager"},
+	{"demo-stores-viewer", "Demo stores viewer", "stores_viewer"},
 }
 
 func seedDemoStaff(ctx context.Context, a app) error {

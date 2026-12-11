@@ -55,6 +55,8 @@ func (p staffPrincipal) allows(required permission) bool {
 		return required == receptionRead || required == receptionWrite || required == scheduleRead || required == staffSelf || required == identityResolve
 	case "stores_manager":
 		return required == inventoryRead || required == inventoryWrite || required == staffSelf
+	case "stores_viewer":
+		return required == inventoryRead || required == staffSelf
 	case "scheduling_admin":
 		return required == scheduleRead || required == schedulePublish || required == staffSelf
 	default:

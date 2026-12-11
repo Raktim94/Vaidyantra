@@ -6,7 +6,7 @@ type Line = { receiptId: number; itemId: number; itemName: string; baseUnit: str
 type Pending = { actor: string; instance: string; key: string; path: string; body: Record<string, string | number> };
 const storageKey = "vaidyantra.inventory.receipt.pending.v1";
 const paths = ["/api/inventory/receipts", "/api/inventory/approvals", "/api/inventory/inspections"];
-export function InventoryReceipts({ actor, instance, csrf, items }: { actor: string; instance: string; csrf: string; items: Item[] }) {
+export function InventoryReceipts({ actor, instance, csrf, items, canWrite }: { actor: string; instance: string; csrf: string; items: Item[]; canWrite: boolean }) {
   const [lines, setLines] = useState<Line[]>([]), [error, setError] = useState(""), [busy, setBusy] = useState(false), [ready, setReady] = useState(false), [pending, setPending] = useState<Pending | null>(null);
   const [item, setItem] = useState(""), [supplier, setSupplier] = useState(""), [ref, setRef] = useState(""), [lot, setLot] = useState(""), [expiry, setExpiry] = useState(""), [quantity, setQuantity] = useState(""), [condition, setCondition] = useState("intact");
   const [selected, setSelected] = useState(""), [accepted, setAccepted] = useState("0"), [quarantined, setQuarantined] = useState("0"), [rejected, setRejected] = useState("0"), [note, setNote] = useState("");
@@ -27,8 +27,8 @@ export function InventoryReceipts({ actor, instance, csrf, items }: { actor: str
   function submit(path: string, body: Record<string, string | number>) { if (!ready || busy || pending) return; const p = { actor, instance, key: crypto.randomUUID(), path, body }; try { sessionStorage.setItem(storageKey, JSON.stringify(p)); setPending(p); void send(p); } catch { setError("Could not save recovery information. No request was sent."); } }
   const locked = !ready || busy || !!pending;
   return <section><h3>Supplier receipts and inspection</h3><p>Quantities are whole base units. Intake enters inspection; inspection outcomes are historical and are not a current stock balance.</p>
-    {error && <p role="alert">{error}</p>}{pending && <div><p>A receipt request needs confirmation.</p><button disabled={busy} onClick={() => void send(pending)}>Retry receipt request</button></div>}
-    <form onSubmit={e => { e.preventDefault(); submit(paths[0], { itemId: Number(item), supplier: supplier.trim(), deliveryRef: ref.trim(), lot: lot.trim(), expiry, quantity: Number(quantity), condition }); }}>
+    {error && <p role="alert">{error}</p>}{canWrite && pending && <div><p>A receipt request needs confirmation.</p><button disabled={busy} onClick={() => void send(pending)}>Retry receipt request</button></div>}
+    {canWrite && <form onSubmit={e => { e.preventDefault(); submit(paths[0], { itemId: Number(item), supplier: supplier.trim(), deliveryRef: ref.trim(), lot: lot.trim(), expiry, quantity: Number(quantity), condition }); }}>
       <label>Receipt item <select required value={item} onChange={e => setItem(e.target.value)}><option value="">Choose item</option>{items.map(i => <option key={i.id} value={i.id}>{i.name} ({i.baseUnit})</option>)}</select></label>
       <label>Supplier <input required maxLength={120} value={supplier} onChange={e => setSupplier(e.target.value)} /></label>
       <label>Delivery reference <input required maxLength={120} value={ref} onChange={e => setRef(e.target.value)} /></label>
@@ -37,11 +37,11 @@ export function InventoryReceipts({ actor, instance, csrf, items }: { actor: str
       <label>Received quantity <input required type="number" min="1" max="1000000000" step="1" value={quantity} onChange={e => setQuantity(e.target.value)} /></label>
       <label>Condition <select value={condition} onChange={e => setCondition(e.target.value)}><option value="intact">Intact</option><option value="damaged">Damaged</option><option value="unknown">Unknown</option></select></label>
       <button disabled={locked}>Record receipt</button>
-    </form>
+    </form>}
     <ul>{lines.map(l => <li key={l.receiptId}>{l.itemName} · {l.supplier} · {l.deliveryRef} · lot {l.lot} · expiry {l.expiry} · {l.quantity} {l.baseUnit} · {l.condition} · {l.approved ? "item approved" : "item unapproved"} · {l.accepted === null ? "awaiting inspection" : `accepted ${l.accepted}, quarantined ${l.quarantined}, rejected ${l.rejected}`}
-      {!l.approved && <button disabled={locked} onClick={() => submit(paths[1], { itemId: l.itemId })}>Approve {l.itemName}</button>}
-      {l.accepted === null && <button disabled={locked} onClick={() => { setSelected(String(l.receiptId)); setAccepted("0"); setQuarantined("0"); setRejected("0"); setNote(""); }}>Inspect receipt {l.receiptId}</button>}</li>)}</ul>
-    {selected && <form onSubmit={e => { e.preventDefault(); submit(paths[2], { receiptId: Number(selected), accepted: Number(accepted), quarantined: Number(quarantined), rejected: Number(rejected), note: note.trim() }); }}><h4>Inspect receipt {selected}</h4>
+      {canWrite && !l.approved && <button disabled={locked} onClick={() => submit(paths[1], { itemId: l.itemId })}>Approve {l.itemName}</button>}
+      {canWrite && l.accepted === null && <button disabled={locked} onClick={() => { setSelected(String(l.receiptId)); setAccepted("0"); setQuarantined("0"); setRejected("0"); setNote(""); }}>Inspect receipt {l.receiptId}</button>}</li>)}</ul>
+    {canWrite && selected && <form onSubmit={e => { e.preventDefault(); submit(paths[2], { receiptId: Number(selected), accepted: Number(accepted), quarantined: Number(quarantined), rejected: Number(rejected), note: note.trim() }); }}><h4>Inspect receipt {selected}</h4>
       <label>Accepted <input required type="number" min="0" max="1000000000" step="1" value={accepted} onChange={e => setAccepted(e.target.value)} /></label>
       <label>Quarantined <input required type="number" min="0" max="1000000000" step="1" value={quarantined} onChange={e => setQuarantined(e.target.value)} /></label>
       <label>Rejected <input required type="number" min="0" max="1000000000" step="1" value={rejected} onChange={e => setRejected(e.target.value)} /></label>
