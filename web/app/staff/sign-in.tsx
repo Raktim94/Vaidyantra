@@ -35,9 +35,15 @@ export function DemoSignIn({ onSignedIn }: { onSignedIn: () => void }) {
 
 export function SignOut({ csrf, onSignedOut }: { csrf: string; onSignedOut: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   async function signOut() {
-    setBusy(true);
-    try { await fetch("/api/staff/session", { method: "DELETE", headers: { "X-CSRF-Token": csrf } }); } finally { setBusy(false); onSignedOut(); }
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/staff/session", { method: "DELETE", headers: { "X-CSRF-Token": csrf } });
+      if (!response.ok && response.status !== 401) throw new Error();
+      onSignedOut();
+    } catch { setError("Sign-out could not be confirmed. Try again."); }
+    finally { setBusy(false); }
   }
-  return <button className="secondary" disabled={busy} onClick={() => void signOut()}>Sign out</button>;
+  return <div><button className="secondary" disabled={busy} onClick={() => void signOut()}>Sign out</button>{error && <p role="alert">{error}</p>}</div>;
 }

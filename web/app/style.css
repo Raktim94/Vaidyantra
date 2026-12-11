@@ -150,3 +150,17 @@ footer { color: var(--muted); font-size: 12px; padding-top: 24px; }
 @media (prefers-reduced-motion: reduce) {
  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Staff workspace header and role context */
+.staff-header { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 20px; margin-bottom: 24px; }
+.staff-header .eyebrow { margin-bottom: 6px; }
+.staff-header a { display: inline-block; margin-top: 8px; }
+.staff-header p:not(.eyebrow) { color: var(--secondary); }
+.staff-session-actions { display: flex; align-items: start; flex-wrap: wrap; gap: 8px; }
+.staff-role-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 32px; padding: 16px 20px; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--surface); }
+.staff-role-summary strong { text-transform: capitalize; }
+.staff-role-summary > p { color: var(--secondary); }
+#staff-workspace [role="tabpanel"] > section > p { margin: 8px 0 12px; }
+#staff-workspace [role="tabpanel"] > section > form { margin: 16px 0; }
+#staff-workspace [role="tabpanel"] li { margin: 12px 0; }
+#staff-workspace [role="tabpanel"] li button { margin: 4px; }
