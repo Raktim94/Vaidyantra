@@ -187,3 +187,29 @@ func (a app) listInventoryStock(w http.ResponseWriter, r *http.Request) {
 	}
 	respond(w, 200, append([]inventoryStockLine{}, lines...))
 }
+
+type inventoryTransferLine struct {
+	DispatchID  int64  `json:"dispatchId"`
+	ReceiptID   int64  `json:"receiptId"`
+	ItemName    string `json:"itemName"`
+	BaseUnit    string `json:"baseUnit"`
+	Lot         string `json:"lot"`
+	Destination string `json:"destination"`
+	Dispatched  int64  `json:"dispatched"`
+	Received    *int64 `json:"received"`
+	Missing     *int64 `json:"missing"`
+}
+
+func (a app) listInventoryTransfers(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.db.Query(r.Context(), `SELECT d.id,d.receipt_id,i.name,i.base_unit,r.lot,d.destination,d.quantity,t.quantity,CASE WHEN t.id IS NULL THEN NULL ELSE d.quantity-t.quantity END FROM inventory_dispatches d JOIN demo_instance x ON x.id=d.instance_id JOIN inventory_receipts r ON r.id=d.receipt_id JOIN inventory_items i ON i.id=r.item_id LEFT JOIN inventory_transfer_receipts t ON t.dispatch_id=d.id ORDER BY d.id DESC LIMIT 200`)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	lines, err := pgx.CollectRows(rows, pgx.RowToStructByPos[inventoryTransferLine])
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	respond(w, 200, append([]inventoryTransferLine{}, lines...))
+}

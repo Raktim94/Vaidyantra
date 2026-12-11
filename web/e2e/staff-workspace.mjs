@@ -401,5 +401,16 @@ test("stores catalogue records an item without creating stock", { timeout: 60_00
     await page.getByLabel("Inspection note").fill("Synthetic inspection");
     await page.getByRole("button", { name: "Save inspection" }).click();
     await line.filter({ hasText: "accepted 10, quarantined 2, rejected 0" }).waitFor();
+    await page.getByRole("button", { name: "Refresh stock and transfers" }).click();
+    await page.getByLabel("Dispatch from central").selectOption({ label: "Synthetic gauze · LOT-001 · 10 pad" });
+    await page.getByLabel("Destination").fill("Ward A");
+    await page.getByLabel("Dispatch quantity").fill("8");
+    await page.getByRole("button", { name: "Dispatch stock" }).click();
+    const transfer = page.getByRole("listitem").filter({ hasText: "dispatched 8 pad" });
+    await transfer.filter({ hasText: "in transit" }).waitFor();
+    await transfer.getByRole("button", { name: /Receive transfer/ }).click();
+    await page.getByLabel("Actually received").fill("5");
+    await page.getByRole("button", { name: "Record transfer receipt" }).click();
+    await transfer.filter({ hasText: "received 5, missing 3" }).waitFor();
   } finally { await browser.close(); }
 });

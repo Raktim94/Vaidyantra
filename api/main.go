@@ -122,6 +122,7 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("POST /api/inventory/dispatches", a.requireStaff(inventoryWrite, a.dispatchInventory))
 		mux.HandleFunc("POST /api/inventory/transfer-receipts", a.requireStaff(inventoryWrite, a.receiveInventoryTransfer))
 		mux.HandleFunc("GET /api/inventory/stock", a.requireStaff(inventoryRead, a.listInventoryStock))
+		mux.HandleFunc("GET /api/inventory/transfers", a.requireStaff(inventoryRead, a.listInventoryTransfers))
 		mux.HandleFunc("POST /api/patients/{id}/birth-date", a.requireStaff(receptionWrite, a.amendBirthDate))
 		mux.HandleFunc("POST /api/patients/{id}/contacts", a.requireStaff(receptionWrite, a.addPatientContact))
 		mux.HandleFunc("GET /api/patients/{id}/contacts", a.requireStaff(receptionRead, a.patientContacts))
