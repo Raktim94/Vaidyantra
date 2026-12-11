@@ -124,12 +124,21 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 	}
 	// Same first name and birth date (a possible twin or typo) is flagged too.
 	post(`{"code":"7702","fullName":"Asha Rau","birthDate":"2015-06-01"}`, 409)
-	// A reviewer can confirm a distinct person: two charts, never merged.
-	post(`{"code":"7702","fullName":"asha rao","confirmDistinct":true}`, 201)
-	// A bounded result must never imply that all possible matches were reviewed.
+	// A reviewer can confirm the exact reviewed set: two charts, never merged.
+	var firstReview struct {
+		Candidates []struct {
+			ID int `json:"id"`
+		} `json:"candidates"`
+		ReviewToken string `json:"reviewToken"`
+	}
+	if err := json.Unmarshal([]byte(review), &firstReview); err != nil {
+		t.Fatal(err)
+	}
+	post(fmt.Sprintf(`{"code":"7702","fullName":"asha rao","confirmDistinct":true,"reviewToken":%q,"reviewAfter":%d}`, firstReview.ReviewToken, firstReview.Candidates[len(firstReview.Candidates)-1].ID), 201)
+	// Pages are complete before confirmation; a changed match set restarts review.
 	func() {
 		defer func() {
-			if _, err := db.Exec(ctx, `DELETE FROM patients WHERE full_name = 'Common Test Name'`); err != nil {
+			if _, err := db.Exec(ctx, `DELETE FROM patients WHERE full_name = 'Common Test Name' AND alias <> 'Demo Patient 7815'`); err != nil {
 				t.Errorf("remove synthetic match fixtures: %v", err)
 			}
 		}()
@@ -139,13 +148,53 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 			}
 		}
 		fixtureCount := count()
-		for _, body := range []string{`{"code":"7815","fullName":"Common Test Name"}`, `{"code":"7815","fullName":"Common Test Name","confirmDistinct":true}`} {
-			review = post(body, 409)
-			if !strings.Contains(review, `"moreMatches":true`) || count() != fixtureCount {
-				t.Fatalf("truncated candidates allowed registration: %s", review)
-			}
+		type page struct {
+			Candidates []struct {
+				ID int `json:"id"`
+			} `json:"candidates"`
+			ReviewToken string `json:"reviewToken"`
+			More        bool   `json:"moreMatches"`
+			Restarted   bool   `json:"restarted"`
 		}
+		parse := func(body string) (p page) {
+			t.Helper()
+			if err := json.Unmarshal([]byte(body), &p); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		first := parse(post(`{"code":"7815","fullName":"Common Test Name"}`, 409))
+		if !first.More || len(first.Candidates) != 10 || count() != fixtureCount {
+			t.Fatal("first page incomplete or chart created")
+		}
+		cursor := first.Candidates[len(first.Candidates)-1].ID
+		premature := fmt.Sprintf(`{"code":"7815","fullName":"Common Test Name","confirmDistinct":true,"reviewToken":%q,"reviewAfter":%d}`, first.ReviewToken, cursor)
+		second := parse(post(premature, 409))
+		if second.More || len(second.Candidates) != 1 {
+			t.Fatal("last page not returned")
+		}
+		last := second.Candidates[0].ID
+		skipped := parse(post(fmt.Sprintf(`{"code":"7815","fullName":"Common Test Name","confirmDistinct":true,"reviewToken":%q,"reviewAfter":%d}`, first.ReviewToken, last), 409))
+		if !skipped.Restarted {
+			t.Fatal("first-page token accepted for a later cursor")
+		}
+		if _, err := db.Exec(ctx, `INSERT INTO patients(alias, full_name) VALUES ('Demo Patient 7811', 'Common Test Name')`); err != nil {
+			t.Fatal(err)
+		}
+		stale := fmt.Sprintf(`{"code":"7815","fullName":"Common Test Name","confirmDistinct":true,"reviewToken":%q,"reviewAfter":%d}`, second.ReviewToken, last)
+		restarted := parse(post(stale, 409))
+		if !restarted.Restarted || !restarted.More || len(restarted.Candidates) != 10 {
+			t.Fatal("changed set did not restart")
+		}
+		cursor = restarted.Candidates[len(restarted.Candidates)-1].ID
+		second = parse(post(fmt.Sprintf(`{"code":"7815","fullName":"Common Test Name","reviewToken":%q,"reviewAfter":%d}`, restarted.ReviewToken, cursor), 409))
+		if second.More || len(second.Candidates) != 2 {
+			t.Fatal("last page incomplete")
+		}
+		last = second.Candidates[len(second.Candidates)-1].ID
+		post(fmt.Sprintf(`{"code":"7815","fullName":"Common Test Name","confirmDistinct":true,"reviewToken":%q,"reviewAfter":%d}`, second.ReviewToken, last), 201)
 	}()
+
 	// Unrelated people and legacy code-only registration are unaffected.
 	post(`{"code":"7703","fullName":"Imran Qureshi","birthDate":"2015-06-01"}`, 201)
 	post(`{"code":"7704"}`, 201)
@@ -181,7 +230,7 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 		t.Fatal("registration replay changed")
 	}
 	keyed(`{"code":"7707","fullName":"Retry Test"}`, 409)
-	if count() != before+4 {
+	if count() != before+5 {
 		t.Fatalf("unexpected patient count %d", count())
 	}
 }
