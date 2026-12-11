@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS task_notifications (
  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(task_id,task_version,recipient_staff_id,purpose)
 );
+ALTER TABLE task_notifications ADD COLUMN IF NOT EXISTS review_cycle integer NOT NULL DEFAULT 1 CHECK (review_cycle > 0);
 CREATE INDEX IF NOT EXISTS task_notifications_by_recipient ON task_notifications(recipient_staff_id);
 CREATE OR REPLACE FUNCTION guard_task_notification() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE rank_old int; rank_new int;
@@ -97,6 +98,17 @@ CREATE TABLE IF NOT EXISTS task_notification_attempts (
  UNIQUE(instance_id,staff_id,request_key)
 );
 CREATE OR REPLACE TRIGGER immutable_task_notification_attempts BEFORE UPDATE OR DELETE ON task_notification_attempts
+ FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
+CREATE TABLE IF NOT EXISTS task_notification_requeues (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ intent_id bigint NOT NULL REFERENCES task_notifications(id),
+ staff_id uuid NOT NULL, instance_id uuid NOT NULL,
+ request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+ review_cycle integer NOT NULL CHECK (review_cycle > 0),
+ result jsonb NOT NULL,
+ UNIQUE(instance_id,staff_id,request_key)
+);
+CREATE OR REPLACE TRIGGER immutable_task_notification_requeues BEFORE UPDATE OR DELETE ON task_notification_requeues
  FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
 ALTER TABLE staff_reception_audit DROP CONSTRAINT IF EXISTS staff_reception_audit_action_check,
  ADD CONSTRAINT staff_reception_audit_action_check CHECK (action IN (

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -399,9 +400,10 @@ type notificationIntent struct {
 	State       string    `json:"state"`
 	Attempts    int       `json:"attempts"`
 	UpdatedAt   time.Time `json:"updatedAt"`
+	ReviewCycle int       `json:"reviewCycle"`
 }
 
-const intentColumns = `n.id,n.task_id,n.task_version,n.recipient_staff_id::text,n.purpose,n.state,n.attempts,n.updated_at`
+const intentColumns = `n.id,n.task_id,n.task_version,n.recipient_staff_id::text,n.purpose,n.state,n.attempts,n.updated_at,n.review_cycle`
 
 func (a app) queryIntents(w http.ResponseWriter, r *http.Request, where string, args ...any) {
 	rows, err := a.db.Query(r.Context(), `SELECT `+intentColumns+` FROM task_notifications n JOIN demo_instance d ON d.id=n.instance_id JOIN work_tasks t ON t.id=n.task_id WHERE `+where+` ORDER BY n.id LIMIT 200`, args...)
@@ -469,7 +471,7 @@ func (a app) recordNotificationAttempt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var n notificationIntent
-		if err = tx.QueryRow(ctx, `SELECT `+intentColumns+` FROM task_notifications n WHERE n.id=$1`, id).Scan(&n.ID, &n.TaskID, &n.TaskVersion, &n.RecipientID, &n.Purpose, &n.State, &n.Attempts, &n.UpdatedAt); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT `+intentColumns+` FROM task_notifications n WHERE n.id=$1`, id).Scan(&n.ID, &n.TaskID, &n.TaskVersion, &n.RecipientID, &n.Purpose, &n.State, &n.Attempts, &n.UpdatedAt, &n.ReviewCycle); err != nil {
 			databaseError(w, err)
 			return
 		}
@@ -481,7 +483,7 @@ func (a app) recordNotificationAttempt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var n notificationIntent
-	err = tx.QueryRow(ctx, `SELECT `+intentColumns+` FROM task_notifications n WHERE n.id=$1 FOR UPDATE`, id).Scan(&n.ID, &n.TaskID, &n.TaskVersion, &n.RecipientID, &n.Purpose, &n.State, &n.Attempts, &n.UpdatedAt)
+	err = tx.QueryRow(ctx, `SELECT `+intentColumns+` FROM task_notifications n WHERE n.id=$1 FOR UPDATE`, id).Scan(&n.ID, &n.TaskID, &n.TaskVersion, &n.RecipientID, &n.Purpose, &n.State, &n.Attempts, &n.UpdatedAt, &n.ReviewCycle)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 404, "Notification not found.")
 		return
@@ -545,8 +547,15 @@ func (a app) requeueNotification(w http.ResponseWriter, r *http.Request) {
 func (a app) touchIntent(w http.ResponseWriter, r *http.Request, action string) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	instance := r.Header.Get("Demo-Instance")
-	if err != nil || id < 1 {
-		problem(w, 400, "Select a notification.")
+	key := r.Header.Get("Idempotency-Key")
+	var input struct {
+		ReviewCycle int `json:"reviewCycle"`
+	}
+	if action == "requeue" && !decode(w, r, &input) {
+		return
+	}
+	if err != nil || id < 1 || (action == "requeue" && (!requestKey.MatchString(key) || input.ReviewCycle < 1)) {
+		problem(w, 400, "Select a notification and provide a review cycle and request key.")
 		return
 	}
 	ctx := r.Context()
@@ -560,11 +569,46 @@ func (a app) touchIntent(w http.ResponseWriter, r *http.Request, action string) 
 		return
 	}
 	actor := requestStaffPrincipal(r).StaffID
+	if action == "requeue" {
+		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "notification-requeue:"+instance+":"+actor+":"+key); err != nil {
+			databaseError(w, err)
+			return
+		}
+		var priorID int64
+		var priorCycle int
+		var result []byte
+		err = tx.QueryRow(ctx, `SELECT intent_id,review_cycle,result FROM task_notification_requeues WHERE instance_id=$1::text::uuid AND staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).Scan(&priorID, &priorCycle, &result)
+		if err == nil {
+			if priorID != id || priorCycle != input.ReviewCycle {
+				problem(w, 409, "This request key was already used for different details.")
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(result)
+			return
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			databaseError(w, err)
+			return
+		}
+	}
+	// Serialize ownership changes before locking the notification, matching task actions.
+	var taskID int64
+	err = tx.QueryRow(ctx, `SELECT t.id FROM work_tasks t WHERE t.id=(SELECT task_id FROM task_notifications WHERE id=$1) FOR UPDATE`, id).Scan(&taskID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 404, "Notification not found.")
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
 	var n notificationIntent
 	var owner string
 	var escalation *string
 	err = tx.QueryRow(ctx, `SELECT `+intentColumns+`,t.owner_staff_id::text,t.escalation_staff_id::text FROM task_notifications n JOIN work_tasks t ON t.id=n.task_id WHERE n.id=$1 FOR UPDATE OF n`, id).
-		Scan(&n.ID, &n.TaskID, &n.TaskVersion, &n.RecipientID, &n.Purpose, &n.State, &n.Attempts, &n.UpdatedAt, &owner, &escalation)
+		Scan(&n.ID, &n.TaskID, &n.TaskVersion, &n.RecipientID, &n.Purpose, &n.State, &n.Attempts, &n.UpdatedAt, &n.ReviewCycle, &owner, &escalation)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 404, "Notification not found.")
 		return
@@ -593,15 +637,27 @@ func (a app) touchIntent(w http.ResponseWriter, r *http.Request, action string) 
 			problem(w, 403, "Only the task owner or escalation contact can requeue a notification.")
 			return
 		}
-		if n.State != "review" {
-			problem(w, 409, "Only a notification waiting for review can be requeued.")
+		if n.State != "review" || n.ReviewCycle != input.ReviewCycle {
+			problem(w, 409, "This notification review has changed. Reload it before requeuing.")
 			return
 		}
 		n.State, n.Attempts = "queued", 0
+		n.ReviewCycle++
 	}
-	if err = tx.QueryRow(ctx, `UPDATE task_notifications SET state=$2,attempts=$3,updated_at=clock_timestamp() WHERE id=$1 RETURNING updated_at`, id, n.State, n.Attempts).Scan(&n.UpdatedAt); err != nil {
+	if err = tx.QueryRow(ctx, `UPDATE task_notifications SET state=$2,attempts=$3,review_cycle=$4,updated_at=clock_timestamp() WHERE id=$1 RETURNING updated_at`, id, n.State, n.Attempts, n.ReviewCycle).Scan(&n.UpdatedAt); err != nil {
 		databaseError(w, err)
 		return
+	}
+	if action == "requeue" {
+		result, marshalErr := json.Marshal(n)
+		if marshalErr != nil {
+			databaseError(w, marshalErr)
+			return
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO task_notification_requeues(intent_id,staff_id,instance_id,request_key,review_cycle,result) VALUES($1,$2::text::uuid,$3::text::uuid,$4,$5,$6::jsonb)`, id, actor, instance, key, input.ReviewCycle, result); err != nil {
+			databaseError(w, err)
+			return
+		}
 	}
 	requestID, err := auditReceptionWrite(r, tx, "notification.record", n.TaskID)
 	if err != nil {

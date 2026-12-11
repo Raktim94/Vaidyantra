@@ -4,7 +4,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { PersonSelect, useDirectory } from "./directory";
 
 type Task = { id: number; kind: string; title: string; appointmentId: number | null; ownerStaffId: string; pendingOwnerId: string | null; escalationStaffId: string | null; status: string; dueAt: string; overdue: boolean; escalatedAt: string | null; evidence: string | null; version: number };
-type Intent = { id: number; taskId: number; purpose: string; state: string; attempts: number };
+type Intent = { id: number; taskId: number; purpose: string; state: string; attempts: number; reviewCycle: number };
 
 const words = (value: string) => value.replaceAll("_", " ");
 
@@ -112,7 +112,7 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
         <button className="secondary" disabled={busy || item.state === "review"} onClick={() => void send(`/api/task-notifications/${item.id}/acknowledge`, null, "Acknowledged.", () => {}, false)}>Acknowledge</button></li>)}</ul>}
       <h3>Notifications waiting for your review</h3>
       {review.length === 0 ? <p>None waiting.</p> : <ul>{review.map((item) => <li key={item.id}>Task {item.taskId} · {words(item.purpose)} · {item.attempts} failed attempts
-        <button disabled={busy} onClick={() => void send(`/api/task-notifications/${item.id}/requeue`, null, "Requeued for a fresh run of attempts.", () => {}, false)}>Requeue</button></li>)}</ul>}
+        <button disabled={busy} onClick={() => void send(`/api/task-notifications/${item.id}/requeue`, { reviewCycle: item.reviewCycle }, "Requeued for a fresh run of attempts.", () => {})}>Requeue</button></li>)}</ul>}
     </>}
   </section>;
 }
