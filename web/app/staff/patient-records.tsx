@@ -21,6 +21,7 @@ export function PatientRecords({ role, csrf, onExpired }: { role: string; csrf: 
   const canWrite = role === "receptionist" || role === "identity_steward";
   const steward = role === "identity_steward";
   const keys = useRef(new Map<string, string>());
+  const selection = useRef(0);
   const [code, setCode] = useState("");
   const [patients, setPatients] = useState<Patient[]>([]);
   const [patient, setPatient] = useState<Patient | null>(null);
@@ -55,32 +56,45 @@ export function PatientRecords({ role, csrf, onExpired }: { role: string; csrf: 
     if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? "Could not load records.");
     return response.json();
   }
-  async function load(current: Patient) {
+  async function load(current: Patient, generation: number) {
     const [a, c, l, g] = await Promise.all([
       read<{ birthDate: string | null; amendments: Amendment[] }>(`/api/patients/${current.id}/amendments`), read<Contact[]>(`/api/patients/${current.id}/contacts`),
       read<Link[]>(`/api/patients/${current.id}/reconciliation`), read<Grant[]>(`/api/patients/${current.id}/proxy-grants`),
     ]);
+    if (selection.current !== generation) return false;
     setAmendments(a.amendments ?? []); setRecordedBirth(a.birthDate); setContacts(c); setLinks(l); setGrants(g);
+    return true;
+  }
+  function clearPatient() {
+    const generation = ++selection.current;
+    setPatient(null); setAmendments([]); setRecordedBirth(null); setContacts([]); setLinks([]); setGrants([]);
+    setBirthDate(""); setBirthReason(""); setPhone(""); setPhoneKind("self"); setPhoneReason("");
+    setNewPhone(""); setNewPhoneKind("self"); setTarget(""); setLinkReason("");
+    setCaregiver(""); setRelationship("parent"); setMethod("identity_document"); setReference("");
+    setExpires(""); setScopes(["appointments"]); setGrantReason("");
+    return generation;
   }
   async function find(event: FormEvent) { event.preventDefault(); await findCode(code); }
   async function findCode(value: string, openOnly = false) {
-    setCode(value); setBusy(true); setError(""); setMessage(""); setPatient(null);
+    setCode(value); setBusy(true); setError(""); setMessage(""); const generation = clearPatient(); setPatients([]);
     try {
       const found = await read<Patient[]>(`/api/patients?code=${encodeURIComponent(value)}`);
+      if (selection.current !== generation) return;
       setPatients(found);
-      if (openOnly && found.length === 1) { setPatient(found[0]); await load(found[0]); }
+      if (openOnly && found.length === 1 && await load(found[0], generation)) setPatient(found[0]);
     }
-    catch (failure) { setError(failure instanceof Error ? failure.message : "Could not find patients."); }
-    finally { setBusy(false); }
+    catch (failure) { if (selection.current === generation) setError(failure instanceof Error ? failure.message : "Could not find patients."); }
+    finally { if (selection.current === generation) setBusy(false); }
   }
   async function choose(current: Patient) {
-    setBusy(true); setError(""); setMessage("");
-    try { setPatient(current); await load(current); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : "Could not load the patient."); }
-    finally { setBusy(false); }
+    setBusy(true); setError(""); setMessage(""); const generation = clearPatient();
+    try { if (await load(current, generation)) setPatient(current); }
+    catch (failure) { if (selection.current === generation) setError(failure instanceof Error ? failure.message : "Could not load the patient."); }
+    finally { if (selection.current === generation) setBusy(false); }
   }
   async function submit(path: string, body: object, success: string, reset: () => void, method = "POST") {
     if (!patient || busy) return;
+    const generation = selection.current;
     const signature = `${method} ${path} ${JSON.stringify(body)}`;
     const key = keys.current.get(signature) ?? crypto.randomUUID();
     keys.current.set(signature, key);
@@ -92,9 +106,10 @@ export function PatientRecords({ role, csrf, onExpired }: { role: string; csrf: 
         if (response.status >= 400 && response.status < 500) keys.current.delete(signature);
         throw new Error((await response.json().catch(() => null))?.error ?? "The result is unknown. Submit the same request again to confirm it.");
       }
-      keys.current.delete(signature); reset(); setMessage(success); await load(patient);
-    } catch (failure) { setError(failure instanceof Error ? failure.message : "The result is unknown. Submit the same request again."); }
-    finally { setBusy(false); }
+      keys.current.delete(signature); if (selection.current !== generation) return;
+      reset(); setMessage(success); await load(patient, generation);
+    } catch (failure) { if (selection.current === generation) setError(failure instanceof Error ? failure.message : "The result is unknown. Submit the same request again."); }
+    finally { if (selection.current === generation) setBusy(false); }
   }
   const latestBirth = recordedBirth;
   const toggleScope = (scope: string) => setScopes((current) => current.includes(scope) ? current.filter((item) => item !== scope) : [...current, scope]);
