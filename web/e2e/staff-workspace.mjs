@@ -248,10 +248,11 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
 test("registration stops at a near match and the receptionist reviews it", { timeout: 60_000 }, async () => {
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    let page = await context.newPage();
     page.setDefaultTimeout(10_000);
     await signIn(page, "Demo receptionist", "Patients");
-    const register = page.getByRole("region", { name: "Register a patient" });
+    let register = page.getByRole("region", { name: "Register a patient" });
     const fill = async (code, name, born) => {
       await register.getByLabel("Code for the new chart").fill(code);
       await register.getByLabel("Full name").fill(name);
@@ -281,7 +282,7 @@ test("registration stops at a near match and the receptionist reviews it", { tim
     await register.getByLabel("Code for the new chart").fill("7743");
     await register.getByLabel("Temporary chart (identity not yet confirmed)").check();
     const attempts = [];
-    await page.route("**/api/patients", async route => {
+    await page.context().route("**/api/patients", async route => {
       if (route.request().method() !== "POST") return route.continue();
       attempts.push(route.request().headers()["idempotency-key"]);
       if (attempts.length === 1) { await route.fetch(); return route.abort(); }
@@ -290,9 +291,14 @@ test("registration stops at a near match and the receptionist reviews it", { tim
     });
     await register.getByRole("button", { name: "Register patient" }).click();
     await register.getByText(/retry the saved registration/i).waitFor();
-    await page.reload();
+    const replacement = await context.newPage();
+    await page.close();
+    page = replacement;
+    page.setDefaultTimeout(10_000);
+    await page.goto(baseURL + "/staff");
     await page.getByRole("button", { name: "Sign out" }).waitFor();
     await openTab(page, "Patients");
+    register = page.getByRole("region", { name: "Register a patient" });
     await page.getByRole("button", { name: "Retry saved registration" }).click();
     await page.getByText(/Access temporarily denied/).waitFor();
     await page.getByRole("button", { name: "Retry saved registration" }).click();
@@ -301,7 +307,7 @@ test("registration stops at a near match and the receptionist reviews it", { tim
     assert.ok(attempts[0]);
     assert.equal(attempts[0], attempts[1]);
     assert.equal(attempts[0], attempts[2]);
-    await page.unroute("**/api/patients");
+    await page.context().unroute("**/api/patients");
     await signOut(page);
     await signIn(page, "Demo identity steward", "Patients");
     await page.getByLabel("Patient code").fill("7743");
