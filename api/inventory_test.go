@@ -42,14 +42,28 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 		}
 		return rec.Body.String()
 	}
+	if _, err := db.Exec(ctx, `INSERT INTO staff_accounts(issuer,subject) VALUES($1,'stores-viewer')`, issuer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO staff_grants(staff_id,facility_id,role) SELECT a.id,f.id,'stores_viewer' FROM staff_accounts a CROSS JOIN staff_facility f WHERE a.issuer=$1 AND a.subject='stores-viewer'`, issuer); err != nil {
+		t.Fatal(err)
+	}
+	viewer, err := staff.createStaffSession(ctx, issuer, "stores-viewer")
+	if err != nil {
+		t.Fatal(err)
+	}
 	body := `{"name":"Synthetic item","form":"tablet","strength":"10 mg","baseUnit":"tablet"}`
 	call("POST", body, reception, "item-1", 403)
+	call("POST", body, viewer, "viewer-item", 403)
 	first := call("POST", body, token, "item-1", 201)
 	if replay := call("POST", body, token, "item-1", 200); replay != first {
 		t.Fatal("replay changed")
 	}
 	call("POST", strings.Replace(body, "10 mg", "20 mg", 1), token, "item-1", 409)
 	call("GET", "", reception, "", 403)
+	if got := call("GET", "", viewer, "", 200); !strings.Contains(got, "Synthetic item") {
+		t.Fatalf("viewer cannot read catalogue: %s", got)
+	}
 	if got := call("GET", "", token, "", 200); !strings.Contains(got, "Synthetic item") {
 		t.Fatalf("missing item: %s", got)
 	}
@@ -74,6 +88,7 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 		return rec.Body.String()
 	}
 	receiptCall(receipt, reception, "receipt-1", 403)
+	receiptCall(receipt, viewer, "viewer-receipt", 403)
 	r1 := receiptCall(receipt, token, "receipt-1", 201)
 	if receiptCall(receipt, token, "receipt-1", 200) != r1 {
 		t.Fatal("receipt replay changed")
@@ -105,6 +120,9 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 			t.Fatalf("%s got %d want %d: %s", path, w.Code, want, w.Body)
 		}
 		return w.Body.String()
+	}
+	for _, path := range []string{"/api/inventory/approvals", "/api/inventory/inspections", "/api/inventory/dispatches", "/api/inventory/transfer-receipts", "/api/inventory/discrepancy-events"} {
+		post(path, `{}`, viewer, "viewer-denied", 403)
 	}
 	approve := fmt.Sprintf(`{"itemId":%d}`, item.ID)
 	post("/api/inventory/approvals", approve, reception, "approval", 403)

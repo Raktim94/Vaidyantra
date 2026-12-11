@@ -1,0 +1,13 @@
+# Facility scoping: implementation boundary
+
+Status: planned. The current application supports one synthetic installation, not multiple facilities. The database enforces a singleton `staff_facility`; the staff session is bound to that facility and the current database instance. Do not add a facility selector until the underlying records and authorization are isolated.
+
+## Work required before switching facilities
+
+1. Introduce facilities and server-owned per-facility grants without trusting a browser-supplied role or facility as authorization. A selected facility must be checked against the current authenticated account, and a switch must issue or bind a session with a validated facility scope. Revoke or reject stale sessions when grants change.
+2. Add and backfill facility ownership for patients, appointments, holds, queue and follow-up records, tasks, inventory and other governed records. Define explicit rules for shared patient identity and transfers before allowing cross-facility use. Backfill existing synthetic records to the original facility in an atomic, upgrade-safe migration.
+3. Scope reads, writes, unique constraints, foreign keys, idempotency keys, audit records and lock acquisition to the authenticated facility. Database constraints must prevent relationships between records from different facilities, including on child records. Preserve the existing facility-before-staff locking order where applicable.
+4. Make policies and their immutable versions facility-specific, preserve the version captured by historical events, and use each facility's configured timezone for date calculations. Remove singleton assumptions only after every governed path has a scoped replacement.
+5. Verify two facilities with distinct policies and overlapping example identifiers. Tests must cover cross-facility reads, writes, replay keys, sessions, concurrent booking, policy publication and upgrades, and show that one facility cannot see or alter the other's records. Exercise the role-appropriate dashboard and facility transitions with synthetic data.
+
+This checklist is an engineering plan, not evidence of implementation or readiness. Issue #2 remains open.
