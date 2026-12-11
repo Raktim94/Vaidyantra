@@ -285,15 +285,22 @@ test("registration stops at a near match and the receptionist reviews it", { tim
       if (route.request().method() !== "POST") return route.continue();
       attempts.push(route.request().headers()["idempotency-key"]);
       if (attempts.length === 1) { await route.fetch(); return route.abort(); }
+      if (attempts.length === 2) return route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "Access temporarily denied" }) });
       return route.continue();
     });
     await register.getByRole("button", { name: "Register patient" }).click();
-    await register.getByText(/submit the same details again before leaving this page/i).waitFor();
-    await register.getByRole("button", { name: "Register patient" }).click();
+    await register.getByText(/retry the saved registration/i).waitFor();
+    await page.reload();
+    await page.getByRole("button", { name: "Sign out" }).waitFor();
+    await openTab(page, "Patients");
+    await page.getByRole("button", { name: "Retry saved registration" }).click();
+    await page.getByText(/Access temporarily denied/).waitFor();
+    await page.getByRole("button", { name: "Retry saved registration" }).click();
     await page.getByText("Registered Demo Patient 7743.").waitFor();
-    assert.equal(attempts.length, 2);
+    assert.equal(attempts.length, 3);
     assert.ok(attempts[0]);
     assert.equal(attempts[0], attempts[1]);
+    assert.equal(attempts[0], attempts[2]);
     await page.unroute("**/api/patients");
     await signOut(page);
     await signIn(page, "Demo identity steward", "Patients");
