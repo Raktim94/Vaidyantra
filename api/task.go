@@ -294,6 +294,10 @@ func (a app) changeTask(w http.ResponseWriter, r *http.Request) {
 		}
 		pending, target = nil, cur.PendingOwnerID
 	case "escalate":
+		if !isOwner {
+			deny("Only the accountable owner can escalate this task.")
+			return
+		}
 		if !cur.Overdue && pending == nil {
 			problem(w, 409, "Escalate only an overdue task or one with an unanswered offer.")
 			return
@@ -308,7 +312,7 @@ func (a app) changeTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !ok {
-			problem(w, 409, "The escalation contact is not available. Name another before escalating.")
+			problem(w, 409, "The escalation contact is not available. Escalation cannot be recorded.")
 			return
 		}
 		now := time.Now()
