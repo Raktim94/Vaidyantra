@@ -308,13 +308,34 @@ test("registration stops at a near match and the receptionist reviews it", { tim
     assert.equal(attempts[0], attempts[1]);
     assert.equal(attempts[0], attempts[2]);
     await page.context().unroute("**/api/patients");
-    await page.route("**/api/patients", route => route.request().method() === "POST"
-      ? route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ candidates: [{ id: target.id, alias: "Demo Patient 7741" }], moreMatches: true }) })
-      : route.continue());
+    let interruptNextPage = false;
+    await page.route("**/api/patients", route => {
+      if (route.request().method() !== "POST") return route.continue();
+      const body = route.request().postDataJSON();
+      const second = body.reviewAfter === 10;
+      if (second && interruptNextPage) { interruptNextPage = false; return route.abort(); }
+      return route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ candidates: second ? [{ id: 11, alias: "Demo Patient 7801" }] : Array.from({ length: 10 }, (_, i) => ({ id: i + 1, alias: `Demo Patient ${7900 + i}` })), moreMatches: !second, reviewToken: "synthetic-review-token" }) });
+    });
     await register.getByLabel("Code for the new chart").fill("7744");
     await register.getByLabel("Full name").fill("Common Name");
     await register.getByRole("button", { name: "Register patient" }).click();
     await register.getByText(/More possible matches exist/).waitFor();
+    assert.equal(await register.getByRole("button", { name: /different person/ }).count(), 0);
+    await register.getByRole("button", { name: "Load more possible matches" }).click();
+    await register.getByText("Demo Patient 7801").waitFor();
+    assert.equal(await register.getByRole("button", { name: "Open record" }).count(), 11);
+    assert.equal(await register.getByRole("button", { name: /different person/ }).isEnabled(), true);
+    // A recovered later-page request cannot substitute for pages lost on reload.
+    interruptNextPage = true;
+    await register.getByRole("button", { name: "Register patient" }).click();
+    await register.getByRole("button", { name: "Load more possible matches" }).click();
+    await register.getByText(/retry the saved registration/i).waitFor();
+    await page.reload();
+    await page.getByRole("button", { name: "Sign out" }).waitFor();
+    await openTab(page, "Patients");
+    register = page.getByRole("region", { name: "Register a patient" });
+    await register.getByRole("button", { name: "Retry saved registration" }).click();
+    await register.getByText(/Review was interrupted/).waitFor();
     assert.equal(await register.getByRole("button", { name: /different person/ }).count(), 0);
     await page.unroute("**/api/patients");
     await signOut(page);
