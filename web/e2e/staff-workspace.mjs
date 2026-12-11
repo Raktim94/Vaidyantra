@@ -225,12 +225,12 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     await page.getByRole("button", { name: "Load tasks" }).click();
     const task = page.getByRole("listitem").filter({ hasText: "Call the family about the rebooked visit" });
     await task.waitFor();
-    await page.getByLabel("Offer handoff to").selectOption({ label: "Second demo receptionist" });
+    await page.getByLabel("Colleague for handoff or escalation").selectOption({ label: "Second demo receptionist" });
     await task.getByRole("button", { name: "Offer handoff" }).click();
     await page.getByText(/You stay accountable until it is accepted/).waitFor();
     await task.getByText("owner you").waitFor();
     await task.getByText(/offered to Second demo receptionist/).waitFor();
-    assert.deepEqual(await page.getByLabel("Offer handoff to").locator("option").allTextContents(), ["Choose a colleague", "Second demo receptionist"]);
+    assert.deepEqual(await page.getByLabel("Colleague for handoff or escalation").locator("option").allTextContents(), ["Choose a colleague", "Second demo receptionist"]);
 
     await otherPage.getByRole("button", { name: "Load tasks" }).click();
     const offered = otherPage.getByRole("listitem").filter({ hasText: "Call the family about the rebooked visit" });

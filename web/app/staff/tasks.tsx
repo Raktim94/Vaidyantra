@@ -93,15 +93,16 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
     {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
     {tasks && <>
       <label>Note (required to complete or cancel) <input value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} /></label>
-      <PersonSelect label="Offer handoff to" value={receiver} onChange={setReceiver} people={people} exclude={staffId} emptyLabel="Choose a colleague" />
+      <PersonSelect label="Colleague for handoff or escalation" value={receiver} onChange={setReceiver} people={people} exclude={staffId} emptyLabel="Choose a colleague" />
       {tasks.length === 0 ? <p>No tasks.</p> : <ul>{tasks.map((task) => {
         const owner = task.ownerStaffId === staffId, offered = task.pendingOwnerId === staffId, open = task.status === "open";
         return <li key={task.id}><strong>{task.title}</strong> · {words(task.kind)} · {task.status} · due {new Date(task.dueAt).toLocaleString()}{task.overdue ? " (overdue)" : ""}
-          {" "}· owner {owner ? "you" : nameOf(task.ownerStaffId)}{task.pendingOwnerId && <> · offered to {offered ? "you" : nameOf(task.pendingOwnerId)}</>}{task.escalatedAt && <> · escalated</>}{task.evidence && <> · {task.evidence}</>}
+          {" "}· owner {owner ? "you" : nameOf(task.ownerStaffId)} · escalation contact {task.escalationStaffId ? nameOf(task.escalationStaffId) : "none"}{task.pendingOwnerId && <> · offered to {offered ? "you" : nameOf(task.pendingOwnerId)}</>}{task.escalatedAt && <> · escalated</>}{task.evidence && <> · {task.evidence}</>}
           {open && <>
             {owner && !task.pendingOwnerId && <button className="secondary" disabled={busy || !receiver.trim()} onClick={() => act(task, "handoff", "Handoff offered. You stay accountable until it is accepted.", { targetStaffId: receiver.trim() })}>Offer handoff</button>}
             {owner && task.pendingOwnerId && <button className="secondary" disabled={busy} onClick={() => act(task, "withdraw", "Offer withdrawn.")}>Withdraw offer</button>}
             {offered && <><button disabled={busy} onClick={() => act(task, "accept", "Task accepted. You are now accountable.")}>Accept</button><button className="secondary" disabled={busy} onClick={() => act(task, "decline", "Offer declined.")}>Decline</button></>}
+            {owner && <button className="secondary" disabled={busy || !receiver.trim() || receiver === task.escalationStaffId} onClick={() => act(task, "change_escalation", "Escalation contact changed. Escalate again when needed.", { targetStaffId: receiver.trim() })}>Set escalation contact to selected colleague</button>}
             {owner && (task.overdue || task.pendingOwnerId) && task.escalationStaffId && !task.escalatedAt && <button className="secondary" disabled={busy} onClick={() => act(task, "escalate", "Escalation recorded for the contact.")}>Escalate</button>}
             {owner && <button disabled={busy || !note.trim()} onClick={() => act(task, "complete", "Task completed.")}>Complete</button>}
             <button className="secondary" disabled={busy || !note.trim()} onClick={() => { if (window.confirm(`Cancel "${task.title}"?`)) act(task, "cancel", "Task cancelled."); }}>Cancel task</button>

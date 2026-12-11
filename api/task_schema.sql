@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS work_task_events (
  UNIQUE(instance_id,actor_staff_id,request_key),
  UNIQUE(task_id,version)
 );
+ALTER TABLE work_task_events DROP CONSTRAINT IF EXISTS work_task_events_action_check;
+ALTER TABLE work_task_events ADD CONSTRAINT work_task_events_action_check CHECK (action IN ('created','handoff_offered','handoff_accepted','handoff_declined','handoff_withdrawn','escalated','escalation_changed','completed','cancelled'));
 CREATE OR REPLACE TRIGGER immutable_work_task_events BEFORE UPDATE OR DELETE ON work_task_events
  FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
 -- Outbox. One intent per task version, recipient and purpose, so a repeat never duplicates it.

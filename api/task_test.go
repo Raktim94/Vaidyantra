@@ -324,6 +324,32 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 		t.Fatalf("cancel %+v", c)
 	}
 
+	// Recovery keeps the owner and history, retires the old intent and permits a new escalation.
+	if _, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=true WHERE id=$1::text::uuid`, receiver); err != nil {
+		t.Fatal(err)
+	}
+	receiverTok = session("task-receiver")
+	recovery := newTask("t-recovery", escalator, past)
+	beforeEscalate := recovery
+	recovery = parse(act(recovery, reception, "t-recovery-esc", "escalate", ``, 201))
+	act(beforeEscalate, reception, "t-recovery-esc", "escalate", ``, 200)
+	extra := fmt.Sprintf(`,"targetStaffId":%q`, receiver)
+	act(recovery, receiverTok, "t-recovery-denied", "change_escalation", extra, 403)
+	old := recovery
+	recovery = parse(act(recovery, reception, "t-recovery-change", "change_escalation", extra, 201))
+	act(old, reception, "t-recovery-change", "change_escalation", extra, 200)
+	act(old, reception, "t-recovery-stale", "change_escalation", extra, 409)
+	if recovery.OwnerStaffID != owner || recovery.EscalatedAt != nil || recovery.EscalationStaffID == nil || *recovery.EscalationStaffID != receiver {
+		t.Fatalf("recovery %+v", recovery)
+	}
+	if got := intents(fmt.Sprintf("/api/tasks/%d/notifications", recovery.ID), reception); len(got) != 1 || got[0].State != "cancelled" {
+		t.Fatalf("old intent %+v", got)
+	}
+	recovery = parse(act(recovery, reception, "t-recovery-new-esc", "escalate", ``, 201))
+	if got := intents(fmt.Sprintf("/api/tasks/%d/notifications", recovery.ID), reception); len(got) != 2 || got[1].RecipientID != receiver || got[1].State != "queued" {
+		t.Fatalf("replacement intent %+v", got)
+	}
+
 	// The history is complete and append-only.
 	var events []struct {
 		Version int
