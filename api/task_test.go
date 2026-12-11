@@ -258,6 +258,11 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	act(task, receiverTok, "t-w-gone", "withdraw", ``, 401)
 	act(task, escalatorTok, "t-w-other", "withdraw", ``, 403)
 	task = parse(act(task, reception, "t-w-1", "withdraw", ``, 201))
+	withdrawn := intents(fmt.Sprintf("/api/tasks/%d/notifications", task.ID), reception)[0]
+	if withdrawn.State != "cancelled" {
+		t.Fatalf("withdrawn offer still active: %+v", withdrawn)
+	}
+	attempt(withdrawn, "failed", "n-withdrawn", 409)
 	if task.PendingOwnerID != nil || task.OwnerStaffID != owner || task.Version != 4 {
 		t.Fatalf("withdraw %+v", task)
 	}
@@ -278,6 +283,11 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	done := parse(act(task, escalatorTok, "t-c-1", "complete", `,"note":"Patient reached and rebooked."`, 201))
 	if done.Status != "completed" || done.Evidence == nil || *done.Evidence != "Patient reached and rebooked." {
 		t.Fatalf("completed %+v", done)
+	}
+	for _, in := range intents(fmt.Sprintf("/api/tasks/%d/notifications", task.ID), reception) {
+		if in.State != "actioned" && in.State != "cancelled" {
+			t.Fatalf("closed task has active notification: %+v", in)
+		}
 	}
 	act(done, escalatorTok, "t-c-again", "cancel", `,"note":"x"`, 409)
 

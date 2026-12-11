@@ -67,6 +67,8 @@ CREATE TABLE IF NOT EXISTS task_notifications (
  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(task_id,task_version,recipient_staff_id,purpose)
 );
+ALTER TABLE task_notifications DROP CONSTRAINT IF EXISTS task_notifications_state_check;
+ALTER TABLE task_notifications ADD CONSTRAINT task_notifications_state_check CHECK (state IN ('queued','sent','delivered','acknowledged','actioned','review','cancelled'));
 ALTER TABLE task_notifications ADD COLUMN IF NOT EXISTS review_cycle integer NOT NULL DEFAULT 1 CHECK (review_cycle > 0);
 CREATE INDEX IF NOT EXISTS task_notifications_by_recipient ON task_notifications(recipient_staff_id);
 CREATE OR REPLACE FUNCTION guard_task_notification() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -77,6 +79,12 @@ BEGIN
   IS DISTINCT FROM (NEW.id,NEW.task_id,NEW.task_version,NEW.recipient_staff_id,NEW.purpose,NEW.instance_id) THEN
   RAISE EXCEPTION 'Notification intent identity is immutable';
  END IF;
+ -- Cancellation retires an obsolete intent without claiming recipient action.
+ IF OLD.state = 'cancelled' THEN
+  IF NEW.state <> 'cancelled' THEN RAISE EXCEPTION 'Cancelled notification cannot be reopened'; END IF;
+  RETURN NEW;
+ END IF;
+ IF NEW.state = 'cancelled' AND OLD.state <> 'actioned' THEN RETURN NEW; END IF;
  -- Progress only moves forward; a review item may be re-queued by its owner.
  IF OLD.state = 'review' AND ((NEW.state = 'queued' AND NEW.attempts = 0) OR NEW.state = 'actioned') THEN RETURN NEW; END IF;
  rank_old := array_position(ARRAY['queued','sent','delivered','acknowledged','actioned'], OLD.state);
@@ -88,6 +96,14 @@ BEGIN
 END $$;
 CREATE OR REPLACE TRIGGER guard_task_notifications BEFORE UPDATE OR DELETE ON task_notifications
  FOR EACH ROW EXECUTE FUNCTION guard_task_notification();
+-- Retire pre-upgrade intents whose work is closed or whose offer is no longer current.
+UPDATE task_notifications n SET state='cancelled',updated_at=clock_timestamp()
+FROM work_tasks t WHERE t.id=n.task_id AND n.state NOT IN ('actioned','cancelled') AND (
+ t.status <> 'open' OR (n.purpose='handoff_offered' AND (
+ t.pending_owner_id IS DISTINCT FROM n.recipient_staff_id OR n.task_version IS DISTINCT FROM
+ (SELECT max(e.version) FROM work_task_events e WHERE e.task_id=t.id AND e.action='handoff_offered')
+ ))
+);
 CREATE TABLE IF NOT EXISTS task_notification_attempts (
  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  intent_id bigint NOT NULL REFERENCES task_notifications(id),

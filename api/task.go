@@ -343,7 +343,13 @@ func (a app) changeTask(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil && (input.Action == "accept" || input.Action == "decline") {
 		// The receiver's answer is the business effect that completes their offer's notification.
-		_, err = tx.Exec(ctx, `UPDATE task_notifications SET state='actioned',updated_at=clock_timestamp() WHERE task_id=$1 AND recipient_staff_id=$2::text::uuid AND purpose='handoff_offered' AND state<>'actioned'`, id, actor)
+		_, err = tx.Exec(ctx, `UPDATE task_notifications SET state='actioned',updated_at=clock_timestamp() WHERE task_id=$1 AND recipient_staff_id=$2::text::uuid AND purpose='handoff_offered' AND state NOT IN ('actioned','cancelled')`, id, actor)
+	}
+	if err == nil && input.Action == "withdraw" {
+		_, err = tx.Exec(ctx, `UPDATE task_notifications SET state='cancelled',updated_at=clock_timestamp() WHERE task_id=$1 AND purpose='handoff_offered' AND recipient_staff_id=$2::text::uuid AND state NOT IN ('actioned','cancelled')`, id, target)
+	}
+	if err == nil && status != "open" {
+		_, err = tx.Exec(ctx, `UPDATE task_notifications SET state='cancelled',updated_at=clock_timestamp() WHERE task_id=$1 AND state NOT IN ('actioned','cancelled')`, id)
 	}
 	if err != nil {
 		databaseError(w, err)
@@ -429,7 +435,7 @@ func (a app) taskNotifications(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a app) myNotifications(w http.ResponseWriter, r *http.Request) {
-	a.queryIntents(w, r, `n.recipient_staff_id::text=$1 AND n.state<>'actioned'`, requestStaffPrincipal(r).StaffID)
+	a.queryIntents(w, r, `n.recipient_staff_id::text=$1 AND n.state NOT IN ('actioned','cancelled')`, requestStaffPrincipal(r).StaffID)
 }
 
 // Notifications that exhausted their retries wait with the task's accountable
@@ -510,6 +516,10 @@ func (a app) recordNotificationAttempt(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		databaseError(w, err)
+		return
+	}
+	if n.State == "cancelled" {
+		problem(w, 409, "This notification is no longer active.")
 		return
 	}
 	if n.ReviewCycle != input.ReviewCycle {
@@ -646,6 +656,10 @@ func (a app) touchIntent(w http.ResponseWriter, r *http.Request, action string) 
 	}
 	if err != nil {
 		databaseError(w, err)
+		return
+	}
+	if n.State == "cancelled" {
+		problem(w, 409, "This notification is no longer active.")
 		return
 	}
 	switch action {
