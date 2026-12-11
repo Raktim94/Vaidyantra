@@ -54,6 +54,9 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 	if err := db.QueryRow(ctx, `SELECT count(*) FROM staff_reception_audit WHERE action='inventory.item.create'`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("audit count %d: %v", count, err)
 	}
+	if _, err := db.Exec(ctx, schema); err != nil {
+		t.Fatalf("schema reapplication after inventory audit: %v", err)
+	}
 	if _, err := db.Exec(ctx, `UPDATE inventory_items SET name='changed'`); err == nil {
 		t.Fatal("catalogue record was mutable")
 	}
