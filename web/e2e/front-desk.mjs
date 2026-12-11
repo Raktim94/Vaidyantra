@@ -801,6 +801,13 @@ test("staff can begin follow-up for an affected visit without overwriting existi
     await page.getByRole("button", { name: "Record unknown delay" }).click();
     await response;
     assert.deepEqual(submitted, { minutes: 0, uncertain: true, expectedId: 8 });
+    let contact;
+    await page.route("**/api/appointments/47/notice-attempts", async route => { contact = route.request().postDataJSON(); await route.fulfill({ json: { id: 10 } }); });
+    await page.getByRole("button", { name: "Load follow-up" }).click();
+    const contactResponse = page.waitForResponse((result) => result.url().endsWith("/api/appointments/47/notice-attempts") && result.request().method() === "POST");
+    await page.getByRole("button", { name: "Needs assisted contact" }).click();
+    await contactResponse;
+    assert.deepEqual(contact, { outcome: "assisted_contact", expectedId: 9 });
   } finally { await browser.close(); }
 });
 
