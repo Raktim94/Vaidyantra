@@ -16,6 +16,10 @@ Run the check script against a fresh PostgreSQL database on the LOQ before pushi
 - Update README after substantial batches (approximately 10–20 issue closures) or material setup changes. Keep broad issues open until all acceptance criteria are met.
 - Prefer explicit types/invariants, small domain functions and minimal dependencies. The application uses TypeScript/Next.js and Go/PostgreSQL; `.mjs` is the existing browser-test harness.
 
+## Delivery playbook
+
+For the open issues, follow [docs/DELIVERY_PLAYBOOK.md](docs/DELIVERY_PLAYBOOK.md): keep Go, use the shared `api/workflow.go` helper, batch issues per PR, test only key behavior, and keep context small.
+
 ## Verified engineering context
 
 - The current reception data model belongs to one synthetic installation; database-instance provenance prevents stale browser references being reused after replacement. This does not implement multiple facility policies.
