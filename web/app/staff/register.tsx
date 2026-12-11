@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 type Candidate = { id: number; alias: string };
 type Registered = { id: number; alias: string; instance: string };
@@ -9,6 +9,7 @@ type Registered = { id: number; alias: string; instance: string };
 // nothing and lists candidates; a person reviews them and either opens one or
 // confirms this is a different patient. Nothing is merged or reused.
 export function Register({ csrf, onExpired, onOpenCode, onRegistered }: { csrf: string; onExpired: () => void; onOpenCode: (code: string) => void; onRegistered: (patient: Registered) => void }) {
+  const keys = useRef(new Map<string, string>());
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [born, setBorn] = useState("");
@@ -20,18 +21,25 @@ export function Register({ csrf, onExpired, onOpenCode, onRegistered }: { csrf: 
 
   async function register(confirmDistinct: boolean) {
     setBusy(true); setError(""); setMessage("");
+    const body = { code, ...(name.trim() ? { fullName: name.trim() } : {}), ...(born ? { birthDate: born } : {}), ...(temporary ? { temporary: true } : {}), ...(confirmDistinct ? { confirmDistinct: true } : {}) };
+    const signature = JSON.stringify(body);
+    const key = keys.current.get(signature) ?? crypto.randomUUID();
+    keys.current.set(signature, key);
     try {
       const response = await fetch("/api/patients", {
-        method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify({ code, ...(name.trim() ? { fullName: name.trim() } : {}), ...(born ? { birthDate: born } : {}), ...(temporary ? { temporary: true } : {}), ...(confirmDistinct ? { confirmDistinct: true } : {}) }),
+        method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Idempotency-Key": key },
+        body: signature,
       });
       if (response.status === 401) { onExpired(); return; }
-      const body = await response.json().catch(() => null);
-      if (response.status === 409 && Array.isArray(body?.candidates)) { setCandidates(body.candidates); return; }
-      if (!response.ok) throw new Error(body?.error ?? "Could not register the patient.");
+      const result = await response.json().catch(() => null);
+      if (response.status >= 400 && response.status < 500) keys.current.delete(signature);
+      if (response.status === 409 && Array.isArray(result?.candidates)) { setCandidates(result.candidates); return; }
+      if (!response.ok) throw new Error(result?.error ?? "The result is unknown. Submit the same details again.");
+      if (!result || typeof result.id !== "number" || typeof result.alias !== "string" || typeof result.instance !== "string") throw new Error("The server response could not be confirmed.");
+      keys.current.delete(signature);
       setCandidates([]); setCode(""); setName(""); setBorn(""); setTemporary(false);
-      setMessage(`Registered ${body.alias}.`); onRegistered(body);
-    } catch (failure) { setError(failure instanceof Error ? failure.message : "Could not register the patient."); }
+      setMessage(`Registered ${result.alias}.`); onRegistered(result);
+    } catch (failure) { setError(`${failure instanceof Error ? failure.message : "Registration failed."} If the result is unknown, submit the same details again before leaving this page.`); }
     finally { setBusy(false); }
   }
   const codeOf = (alias: string) => alias.replace("Demo Patient ", "");

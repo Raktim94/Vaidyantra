@@ -1,6 +1,10 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
 	"strings"
@@ -83,12 +87,41 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 	if !a.authorizeStaffWrite(w, r, tx, receptionWrite) {
 		return
 	}
-	if name != nil && !input.ConfirmDistinct {
-		// Serialize identity registrations so two clerks cannot both pass the same review.
-		if _, err = tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(hashtext('patient-identity'))`); err != nil {
+	// Serialize registrations and replay checks so concurrent retries cannot both create a chart.
+	if _, err = tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(hashtext('patient-identity'))`); err != nil {
+		databaseError(w, err)
+		return
+	}
+	principal, key := requestStaffPrincipal(r), r.Header.Get("Idempotency-Key")
+	var digest string
+	if key != "" && principal.StaffID != "" {
+		if !requestKey.MatchString(key) {
+			problem(w, 400, "Provide a valid registration request key.")
+			return
+		}
+		payload, _ := json.Marshal(struct {
+			Code                       string
+			Name, BirthDate            *string
+			ConfirmDistinct, Temporary bool
+		}{input.Code, name, born, input.ConfirmDistinct, input.Temporary})
+		sum := sha256.Sum256(payload)
+		digest = hex.EncodeToString(sum[:])
+		var savedHash string
+		err = tx.QueryRow(r.Context(), `SELECT q.payload_hash,p.id,p.alias,q.instance_id::text FROM patient_registration_requests q JOIN patients p ON p.id=q.patient_id WHERE q.instance_id=$1::text::uuid AND q.staff_id=$2::text::uuid AND q.request_key=$3`, principal.instanceID, principal.StaffID, key).Scan(&savedHash, &p.ID, &p.Alias, &p.Instance)
+		if err == nil {
+			if savedHash != digest {
+				problem(w, 409, "This registration key was already used for different details.")
+				return
+			}
+			respond(w, 200, p)
+			return
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
 			databaseError(w, err)
 			return
 		}
+	}
+	if name != nil && !input.ConfirmDistinct {
 		// A near match asks for human review. It never merges or reuses a chart.
 		rows, qerr := tx.Query(r.Context(), `SELECT id, alias FROM patients
  WHERE lower(regexp_replace(btrim(full_name),'\s+',' ','g')) = lower($1)
@@ -127,6 +160,12 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		databaseError(w, err)
 		return
+	}
+	if digest != "" {
+		if _, err = tx.Exec(r.Context(), `INSERT INTO patient_registration_requests(instance_id,staff_id,request_key,payload_hash,patient_id) VALUES($1::text::uuid,$2::text::uuid,$3,$4,$5)`, principal.instanceID, principal.StaffID, key, digest, p.ID); err != nil {
+			databaseError(w, err)
+			return
+		}
 	}
 	if err = tx.Commit(r.Context()); err != nil {
 		databaseError(w, err)

@@ -130,7 +130,27 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 	post(`{"code":"7704"}`, 201)
 	post(`{"code":"7705","fullName":"   "}`, 400)
 	post(`{"code":"7705","fullName":"Zed","birthDate":"2999-01-01"}`, 400)
-	if count() != before+3 {
+	// Retrying a committed registration returns its original patient and rejects key reuse.
+	keyed := func(body string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/api/patients", strings.NewReader(body)).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Idempotency-Key", "registration-retry")
+		r.AddCookie(staffSessionCookie(reception))
+		r.Header.Set("X-CSRF-Token", csrfToken(reception))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("keyed registration got %d want %d: %s", w.Code, want, w.Body)
+		}
+		return w.Body.String()
+	}
+	created := keyed(`{"code":"7706","fullName":"Retry Test"}`, 201)
+	if replay := keyed(`{"code":"7706","fullName":"Retry Test"}`, 200); replay != created {
+		t.Fatal("registration replay changed")
+	}
+	keyed(`{"code":"7707","fullName":"Retry Test"}`, 409)
+	if count() != before+4 {
 		t.Fatalf("unexpected patient count %d", count())
 	}
 }
@@ -292,7 +312,7 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
 		t.Helper()
 		body := fmt.Sprintf(`{"code":%q,"temporary":%t}`, code, temporary)
 		var p patient
-		if err := json.Unmarshal([]byte(call("POST", "/api/patients", body, reception, "unused", 201)), &p); err != nil {
+		if err := json.Unmarshal([]byte(call("POST", "/api/patients", body, reception, "", 201)), &p); err != nil {
 			t.Fatal(err)
 		}
 		return p.ID

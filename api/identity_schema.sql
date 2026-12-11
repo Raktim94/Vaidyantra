@@ -63,3 +63,15 @@ CREATE OR REPLACE TRIGGER a_reject_superseded_appointment BEFORE INSERT ON appoi
  FOR EACH ROW EXECUTE FUNCTION reject_superseded_patient_booking();
 CREATE OR REPLACE TRIGGER a_reject_superseded_hold BEFORE INSERT ON booking_holds
  FOR EACH ROW EXECUTE FUNCTION reject_superseded_patient_booking();
+
+-- Staff registration retries are bound to the actor and database instance.
+CREATE TABLE IF NOT EXISTS patient_registration_requests (
+ instance_id uuid NOT NULL,
+ staff_id uuid NOT NULL,
+ request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+ payload_hash text NOT NULL,
+ patient_id integer NOT NULL REFERENCES patients(id),
+ PRIMARY KEY(instance_id,staff_id,request_key)
+);
+CREATE OR REPLACE TRIGGER immutable_patient_registration_requests BEFORE UPDATE OR DELETE ON patient_registration_requests
+ FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();

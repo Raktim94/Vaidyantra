@@ -54,7 +54,7 @@ func checkProxyAccess(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	register := func(body string) int {
 		t.Helper()
 		var p patient
-		if err := json.Unmarshal([]byte(staffCall("POST", "/api/patients", body, "unused", 201)), &p); err != nil {
+		if err := json.Unmarshal([]byte(staffCall("POST", "/api/patients", body, "", 201)), &p); err != nil {
 			t.Fatal(err)
 		}
 		return p.ID
