@@ -78,7 +78,7 @@ BEGIN
   RAISE EXCEPTION 'Notification intent identity is immutable';
  END IF;
  -- Progress only moves forward; a review item may be re-queued by its owner.
- IF OLD.state = 'review' AND NEW.state = 'queued' AND NEW.attempts = 0 THEN RETURN NEW; END IF;
+ IF OLD.state = 'review' AND ((NEW.state = 'queued' AND NEW.attempts = 0) OR NEW.state = 'actioned') THEN RETURN NEW; END IF;
  rank_old := array_position(ARRAY['queued','sent','delivered','acknowledged','actioned'], OLD.state);
  rank_new := array_position(ARRAY['queued','sent','delivered','acknowledged','actioned'], NEW.state);
  IF NEW.state <> 'review' AND (rank_old IS NULL OR rank_new IS NULL OR rank_new < rank_old) THEN

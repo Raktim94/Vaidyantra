@@ -284,7 +284,17 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	// Declining leaves the owner accountable; escalation needs a reason and a contact.
 	b := newTask("t-b", escalator, future)
 	b = parse(act(b, reception, "t-b-h", "handoff", fmt.Sprintf(`,"targetStaffId":%q`, escalator), 201))
+	bIntent := intents(fmt.Sprintf("/api/tasks/%d/notifications", b.ID), reception)[0]
+	for i := 1; i <= 3; i++ {
+		bIntent = attempt(bIntent, "failed", fmt.Sprintf("n-decline-%d", i), 201)
+	}
+	if bIntent.State != "review" {
+		t.Fatal("expected notification review")
+	}
 	b = parse(act(b, escalatorTok, "t-b-d", "decline", ``, 201))
+	if after := intents(fmt.Sprintf("/api/tasks/%d/notifications", b.ID), reception); after[0].State != "actioned" {
+		t.Fatal("answered offer remained in review")
+	}
 	if b.OwnerStaffID != owner || b.PendingOwnerID != nil {
 		t.Fatalf("decline %+v", b)
 	}
