@@ -121,13 +121,13 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if name != nil && !input.ConfirmDistinct {
+	if name != nil {
 		// A near match asks for human review. It never merges or reuses a chart.
 		rows, qerr := tx.Query(r.Context(), `SELECT id, alias FROM patients
  WHERE lower(regexp_replace(btrim(full_name),'\s+',' ','g')) = lower($1)
     OR ($2::date IS NOT NULL AND birth_date = $2::date AND full_name IS NOT NULL
         AND split_part(lower(btrim(full_name)),' ',1) = split_part(lower($1),' ',1))
- ORDER BY id LIMIT 10`, *name, born)
+ ORDER BY id LIMIT 11`, *name, born)
 		if qerr != nil {
 			databaseError(w, qerr)
 			return
@@ -141,11 +141,16 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 			databaseError(w, qerr)
 			return
 		}
-		if len(matches) > 0 {
+		tooMany := len(matches) > 10
+		if tooMany {
+			matches = matches[:10]
+		}
+		if len(matches) > 0 && (!input.ConfirmDistinct || tooMany) {
 			respond(w, 409, struct {
-				Error      string      `json:"error"`
-				Candidates []candidate `json:"candidates"`
-			}{"Possible existing patient. Review the listed records, then register again with confirmDistinct only if this is a different person.", matches})
+				Error       string      `json:"error"`
+				Candidates  []candidate `json:"candidates"`
+				MoreMatches bool        `json:"moreMatches"`
+			}{"Possible existing patient. Review the listed records before registering separately.", matches, tooMany})
 			return
 		}
 	}
