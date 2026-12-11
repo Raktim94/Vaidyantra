@@ -183,13 +183,32 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	if mine := taskList("/api/tasks?mine=1", reception); len(mine) != 1 || mine[0].Status != "open" || mine[0].OwnerStaffID != owner {
 		t.Fatalf("task moved while delivery failed: %+v", mine)
 	}
-	call("POST", fmt.Sprintf("/api/task-notifications/%d/requeue", n.ID), "", receiverTok, "", 403)
+	path := fmt.Sprintf("/api/task-notifications/%d/requeue", n.ID)
+	body := fmt.Sprintf(`{"reviewCycle":%d}`, n.ReviewCycle)
+	call("POST", path, body, receiverTok, "rq-other", 403)
 	call("POST", fmt.Sprintf("/api/task-notifications/%d/acknowledge", n.ID), "", receiverTok, "", 409)
 	var requeued notificationIntent
-	if err := json.Unmarshal([]byte(call("POST", fmt.Sprintf("/api/task-notifications/%d/requeue", n.ID), "", reception, "", 200)), &requeued); err != nil || requeued.State != "queued" || requeued.Attempts != 0 {
+	firstRequeue := call("POST", path, body, reception, "rq-1", 200)
+	if err := json.Unmarshal([]byte(firstRequeue), &requeued); err != nil || requeued.State != "queued" || requeued.Attempts != 0 || requeued.ReviewCycle != n.ReviewCycle+1 {
 		t.Fatalf("requeue %+v %v", requeued, err)
 	}
-	call("POST", fmt.Sprintf("/api/task-notifications/%d/requeue", n.ID), "", reception, "", 409)
+	call("POST", path, body, reception, "rq-1", 200)
+	call("POST", path, body, reception, "rq-new", 409)
+	call("POST", path, fmt.Sprintf(`{"reviewCycle":%d}`, requeued.ReviewCycle), reception, "rq-1", 409)
+	for i := 1; i <= 3; i++ {
+		requeued = attempt(requeued, "failed", fmt.Sprintf("n-second-%d", i), 201)
+	}
+	if requeued.State != "review" {
+		t.Fatal("second review missing")
+	}
+	call("POST", path, body, reception, "rq-1", 200)
+	call("POST", path, body, reception, "rq-stale", 409)
+	if current := intents("/api/task-notification-review", reception); len(current) != 1 || current[0].ReviewCycle != requeued.ReviewCycle {
+		t.Fatal("stale retry changed later review")
+	}
+	if err := json.Unmarshal([]byte(call("POST", path, fmt.Sprintf(`{"reviewCycle":%d}`, requeued.ReviewCycle), reception, "rq-2", 200)), &requeued); err != nil {
+		t.Fatal(err)
+	}
 	// Repeated and out-of-order reports are recorded but never move state backwards.
 	n = attempt(requeued, "sent", "n-sent-1", 201)
 	n = attempt(n, "sent", "n-sent-2", 201)
