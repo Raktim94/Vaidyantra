@@ -134,6 +134,55 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 		t.Fatal(err)
 	}
 	post("/api/inventory/inspections", fmt.Sprintf(`{"receiptId":%d,"accepted":12,"quarantined":0,"rejected":0,"note":"expired"}`, third.ID), token, "inspect-expired", 409)
+	// Concurrent dispatches cannot both spend the same accepted units.
+	dispatchBody := fmt.Sprintf(`{"receiptId":%d,"destination":"Ward A","quantity":8}`, second.ID)
+	statuses := make(chan int, 2)
+	for _, key := range []string{"dispatch-a", "dispatch-b"} {
+		go func(key string) {
+			req := httptest.NewRequest("POST", "/api/inventory/dispatches", strings.NewReader(dispatchBody)).WithContext(ctx)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Demo-Instance", instance)
+			req.Header.Set("Idempotency-Key", key)
+			req.Header.Set("X-CSRF-Token", csrfToken(token))
+			req.AddCookie(staffSessionCookie(token))
+			w := httptest.NewRecorder()
+			staff.routes().ServeHTTP(w, req)
+			statuses <- w.Code
+		}(key)
+	}
+	a, b := <-statuses, <-statuses
+	if !((a == 201 && b == 409) || (a == 409 && b == 201)) {
+		t.Fatalf("concurrent dispatch statuses %d %d", a, b)
+	}
+	var dispatchID int64
+	if err := db.QueryRow(ctx, `SELECT id FROM inventory_dispatches WHERE receipt_id=$1`, second.ID).Scan(&dispatchID); err != nil {
+		t.Fatal(err)
+	}
+	transitReq := httptest.NewRequest("GET", "/api/inventory/stock", nil).WithContext(ctx)
+	transitReq.AddCookie(staffSessionCookie(token))
+	transitResponse := httptest.NewRecorder()
+	staff.routes().ServeHTTP(transitResponse, transitReq)
+	if transitResponse.Code != 200 || !strings.Contains(transitResponse.Body.String(), `"location":"in transit","quantity":8`) || !strings.Contains(transitResponse.Body.String(), `"location":"central","quantity":4`) {
+		t.Fatalf("unexpected in-transit stock: %d %s", transitResponse.Code, transitResponse.Body)
+	}
+	transfer := fmt.Sprintf(`{"dispatchId":%d,"quantity":5}`, dispatchID)
+	post("/api/inventory/transfer-receipts", transfer, reception, "transfer", 403)
+	received := post("/api/inventory/transfer-receipts", transfer, token, "transfer", 201)
+	if post("/api/inventory/transfer-receipts", transfer, token, "transfer", 200) != received {
+		t.Fatal("transfer replay changed")
+	}
+	post("/api/inventory/transfer-receipts", transfer, token, "transfer-again", 409)
+	var missing int64
+	if err := db.QueryRow(ctx, `SELECT missing_quantity FROM inventory_discrepancies`).Scan(&missing); err != nil || missing != 3 {
+		t.Fatalf("missing quantity %d: %v", missing, err)
+	}
+	req := httptest.NewRequest("GET", "/api/inventory/stock", nil).WithContext(ctx)
+	req.AddCookie(staffSessionCookie(token))
+	w := httptest.NewRecorder()
+	staff.routes().ServeHTTP(w, req)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"location":"central","quantity":4`) || !strings.Contains(w.Body.String(), `"location":"ward: Ward A","quantity":5`) || strings.Contains(w.Body.String(), `"location":"in transit"`) {
+		t.Fatalf("unexpected stock: %d %s", w.Code, w.Body)
+	}
 	if _, err := db.Exec(ctx, `UPDATE inventory_inspections SET accepted=12`); err == nil {
 		t.Fatal("inspection was mutable")
 	}

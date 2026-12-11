@@ -89,3 +89,36 @@ END;
 $$;
 CREATE OR REPLACE TRIGGER validate_inventory_inspection_insert BEFORE INSERT ON inventory_inspections
  FOR EACH ROW EXECUTE FUNCTION validate_inventory_inspection();
+
+-- Each dispatch reserves inspected stock from central stores for one destination.
+CREATE TABLE IF NOT EXISTS inventory_dispatches (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ receipt_id bigint NOT NULL REFERENCES inventory_receipts(id),
+ destination text NOT NULL CHECK (length(destination) BETWEEN 1 AND 120),
+ quantity bigint NOT NULL CHECK (quantity BETWEEN 1 AND 1000000000),
+ actor_staff_id uuid NOT NULL, instance_id uuid NOT NULL,
+ request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(instance_id, actor_staff_id, request_key)
+);
+CREATE OR REPLACE TRIGGER immutable_inventory_dispatches BEFORE UPDATE OR DELETE ON inventory_dispatches
+ FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
+CREATE TABLE IF NOT EXISTS inventory_transfer_receipts (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ dispatch_id bigint NOT NULL UNIQUE REFERENCES inventory_dispatches(id),
+ quantity bigint NOT NULL CHECK (quantity BETWEEN 0 AND 1000000000),
+ actor_staff_id uuid NOT NULL, instance_id uuid NOT NULL,
+ request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(instance_id, actor_staff_id, request_key)
+);
+CREATE OR REPLACE TRIGGER immutable_inventory_transfer_receipts BEFORE UPDATE OR DELETE ON inventory_transfer_receipts
+ FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
+CREATE TABLE IF NOT EXISTS inventory_discrepancies (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ transfer_receipt_id bigint NOT NULL UNIQUE REFERENCES inventory_transfer_receipts(id),
+ missing_quantity bigint NOT NULL CHECK (missing_quantity > 0),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE OR REPLACE TRIGGER immutable_inventory_discrepancies BEFORE UPDATE OR DELETE ON inventory_discrepancies
+ FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
