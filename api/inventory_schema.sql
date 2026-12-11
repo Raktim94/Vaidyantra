@@ -122,3 +122,19 @@ CREATE TABLE IF NOT EXISTS inventory_discrepancies (
 );
 CREATE OR REPLACE TRIGGER immutable_inventory_discrepancies BEFORE UPDATE OR DELETE ON inventory_discrepancies
  FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
+
+-- Follow-up is an immutable, attributed claim and a separate documented closure.
+-- A closure records an investigation outcome; it does not restore stock.
+CREATE TABLE IF NOT EXISTS inventory_discrepancy_events (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ discrepancy_id bigint NOT NULL REFERENCES inventory_discrepancies(id),
+ action text NOT NULL CHECK (action IN ('claim','resolve')),
+ note text NOT NULL CHECK (length(note) BETWEEN 1 AND 500),
+ actor_staff_id uuid NOT NULL, instance_id uuid NOT NULL,
+ request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(instance_id, actor_staff_id, request_key),
+ UNIQUE(discrepancy_id, action)
+);
+CREATE OR REPLACE TRIGGER immutable_inventory_discrepancy_events BEFORE UPDATE OR DELETE ON inventory_discrepancy_events
+ FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
