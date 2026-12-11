@@ -357,3 +357,21 @@ test("staff sections are tabs with keyboard navigation and a shareable link", { 
     await browser.close();
   }
 });
+
+test("stores catalogue records an item without creating stock", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10_000);
+    await signIn(page, "Demo stores manager", "Inventory");
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Inventory"]);
+    await page.getByLabel("Name", { exact: true }).fill("Synthetic gauze");
+    await page.getByLabel("Form", { exact: true }).fill("pad");
+    await page.getByLabel("Strength", { exact: true }).fill("not applicable");
+    await page.getByLabel("Base unit", { exact: true }).fill("pad");
+    await page.getByRole("button", { name: "Add item" }).click();
+    await page.getByRole("listitem").filter({ hasText: "Synthetic gauze" }).waitFor();
+    await page.reload();
+    await page.getByRole("listitem").filter({ hasText: "Synthetic gauze" }).waitFor();
+  } finally { await browser.close(); }
+});

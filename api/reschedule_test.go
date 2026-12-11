@@ -164,5 +164,6 @@ func checkReschedule(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff 
 	checkTemporaryReconciliation(t, ctx, db, staff, reception, admin, instance)
 	checkProxyAccess(t, ctx, db, staff, reception, admin, instance)
 	checkSharedTasks(t, ctx, db, staff, reception, admin, instance)
+	checkInventory(t, ctx, db, staff, reception, instance)
 
 }
