@@ -226,6 +226,8 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	}
 	call("POST", fmt.Sprintf("/api/task-notifications/%d/acknowledge", n.ID), "", reception, "", 403)
 
+	// Only the accountable owner can escalate a pending offer.
+	act(task, receiverTok, "t-esc-nonowner", "escalate", ``, 403)
 	// The receiver goes away. The owner stays accountable and the escalation contact is told.
 	if now := parse(act(task, reception, "t-esc-1", "escalate", ``, 201)); now.OwnerStaffID != owner || now.EscalatedAt == nil || now.Version != 3 || now.PendingOwnerID == nil {
 		t.Fatalf("escalation %+v", now)
