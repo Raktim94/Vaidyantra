@@ -17,7 +17,7 @@ const words = (value: string) => value.replaceAll("_", " ");
 // Patient identity and caregiver access. The server rechecks every permission, so
 // hiding a control here is only guidance. A retried identical request reuses its
 // key and so cannot apply twice.
-export function PatientRecords({ role, csrf, onExpired }: { role: string; csrf: string; onExpired: () => void }) {
+export function PatientRecords({ role, actor, instance, csrf, onExpired }: { role: string; actor: string; instance: string; csrf: string; onExpired: () => void }) {
   const canWrite = role === "receptionist" || role === "identity_steward";
   const steward = role === "identity_steward";
   const keys = useRef(new Map<string, string>());
@@ -115,7 +115,7 @@ export function PatientRecords({ role, csrf, onExpired }: { role: string; csrf: 
   const toggleScope = (scope: string) => setScopes((current) => current.includes(scope) ? current.filter((item) => item !== scope) : [...current, scope]);
 
   return <section aria-labelledby="records-heading"><h2 id="records-heading">Patient identity and caregiver access</h2>
-    {canWrite && <Register csrf={csrf} onExpired={onExpired} onOpenCode={(value) => void findCode(value, true)} onRegistered={(item) => { setPatients([item]); void choose(item); }} />}
+    {canWrite && <Register actor={actor} instance={instance} csrf={csrf} onExpired={onExpired} onOpenCode={(value) => void findCode(value, true)} onRegistered={(item) => { setPatients([item]); void choose(item); }} />}
     <form onSubmit={(event) => void find(event)}>
       <label>Patient code <input value={code} inputMode="numeric" maxLength={4} onChange={(event) => setCode(event.target.value)} /></label>
       <button disabled={busy || !/^\d{4}$/.test(code)}>Find patient</button>

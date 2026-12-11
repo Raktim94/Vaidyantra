@@ -81,7 +81,7 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
-	if !checkDemoInstance(w, r, tx, "") {
+	if !checkDemoInstance(w, r, tx, r.Header.Get("Demo-Instance")) {
 		return
 	}
 	if !a.authorizeStaffWrite(w, r, tx, receptionWrite) {

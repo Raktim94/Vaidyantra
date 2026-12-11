@@ -145,6 +145,16 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 		}
 		return w.Body.String()
 	}
+	stale := httptest.NewRequest("POST", "/api/patients", strings.NewReader(`{"code":"7708"}`)).WithContext(ctx)
+	stale.Header.Set("Content-Type", "application/json")
+	stale.Header.Set("Demo-Instance", "00000000-0000-0000-0000-000000000000")
+	stale.AddCookie(staffSessionCookie(reception))
+	stale.Header.Set("X-CSRF-Token", csrfToken(reception))
+	staleResponse := httptest.NewRecorder()
+	handler.ServeHTTP(staleResponse, stale)
+	if staleResponse.Code != 409 {
+		t.Fatalf("stale registration instance got %d", staleResponse.Code)
+	}
 	created := keyed(`{"code":"7706","fullName":"Retry Test"}`, 201)
 	if replay := keyed(`{"code":"7706","fullName":"Retry Test"}`, 200); replay != created {
 		t.Fatal("registration replay changed")

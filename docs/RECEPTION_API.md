@@ -162,9 +162,11 @@ A receptionist can correct a birth date; every correction keeps its history. Ste
 
 - A near match returns 409 with up to ten candidates (`id` and `alias` only) and creates nothing.
 - Register again with `confirmDistinct: true` once a person has reviewed the candidates and decided this is a different patient. Twins and same-name patients end up as separate charts.
-- Charts are never merged or reused automatically. Registrations that supply a name are serialized so two simultaneous requests cannot both skip the review.
+- Charts are never merged or reused automatically. Registrations are serialized so two simultaneous requests cannot both skip the review.
 - The staff workspace shows the candidates beside the registration form, lets a person open each record to compare birth dates, and registers separately only after an explicit confirmation.
 - Matching is exact after normalization, so spelling variants and transliterations are not caught yet.
+- For an authenticated staff session, an optional `Idempotency-Key` binds a registration to that staff member and database instance. An identical committed retry returns the original patient (200); a changed request with that key returns 409. `Demo-Instance`, when supplied, must match the current database. The anonymous demo does not offer keyed registration recovery.
+- The staff form saves one synthetic registration in session storage before sending it. After a lost response or refresh in the same tab, staff explicitly retry the original request; it may create the chart if the first attempt never reached the server. Other accounts or database instances cannot retry it. Failed storage blocks new registration; an unconfirmed or rejected request stays available until resolved or explicitly cleared after checking the register. Closing the tab, clearing browser storage, or changing browser profile can lose this recovery record. Do not treat this synthetic browser storage as qualified for real patient data.
 
 ## Shared phone contacts
 
@@ -179,7 +181,7 @@ Staff mode only. A contact reaches a person. It does not identify a patient or g
 
 Staff mode only. `POST /api/patients` accepts `temporary: true` to register a temporary chart, for example for an unidentified arrival.
 
-`POST /api/patients/{id}/reconcile` takes `targetPatientId` and a `reason` of 1–500 bytes, plus `Idempotency-Key`, `Demo-Instance` and `reception.write`. It links a temporary chart to a permanent one after a person has confirmed they are the same patient.
+`POST /api/patients/{id}/reconcile` takes `targetPatientId` and a `reason` of 1–500 bytes, plus `Idempotency-Key`, `Demo-Instance` and `identity.resolve` (identity steward). It links a temporary chart to a permanent one after a person has confirmed they are the same patient.
 
 - The source must be a temporary chart and the target a permanent one. A chart can be reconciled once, and a temporary chart cannot be the target of another. Anything else returns 409.
 - It records a link with the reason and session actor. Appointments, events and contacts are **not** moved or rewritten, so past orders stay on the record they were made on, and capacity and overlap rules are unaffected. Links cannot be edited or deleted.
