@@ -97,6 +97,8 @@ CREATE TABLE IF NOT EXISTS task_notification_attempts (
  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(instance_id,staff_id,request_key)
 );
+ALTER TABLE task_notification_attempts ADD COLUMN IF NOT EXISTS review_cycle integer CHECK (review_cycle > 0);
+ALTER TABLE task_notification_attempts ADD COLUMN IF NOT EXISTS result jsonb;
 CREATE OR REPLACE TRIGGER immutable_task_notification_attempts BEFORE UPDATE OR DELETE ON task_notification_attempts
  FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
 CREATE TABLE IF NOT EXISTS task_notification_requeues (

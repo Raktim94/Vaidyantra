@@ -443,7 +443,10 @@ func (a app) notificationReview(w http.ResponseWriter, r *http.Request) {
 func (a app) recordNotificationAttempt(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	key, instance := r.Header.Get("Idempotency-Key"), r.Header.Get("Demo-Instance")
-	var input struct{ Outcome string }
+	var input struct {
+		Outcome     string `json:"outcome"`
+		ReviewCycle int    `json:"reviewCycle"`
+	}
 	if !decode(w, r, &input) {
 		return
 	}
@@ -462,14 +465,27 @@ func (a app) recordNotificationAttempt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := requestStaffPrincipal(r).StaffID
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "notification-attempt:"+instance+":"+actor+":"+key); err != nil {
+		databaseError(w, err)
+		return
+	}
 	var priorIntent int64
 	var priorOutcome string
-	err = tx.QueryRow(ctx, `SELECT intent_id,outcome FROM task_notification_attempts WHERE instance_id=$1::text::uuid AND staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).Scan(&priorIntent, &priorOutcome)
+	var priorCycle *int
+	var result []byte
+	err = tx.QueryRow(ctx, `SELECT intent_id,outcome,review_cycle,result FROM task_notification_attempts WHERE instance_id=$1::text::uuid AND staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).Scan(&priorIntent, &priorOutcome, &priorCycle, &result)
 	if err == nil {
-		if priorIntent != id || priorOutcome != input.Outcome {
+		if priorIntent != id || priorOutcome != input.Outcome || (priorCycle != nil && *priorCycle != input.ReviewCycle) || (priorCycle == nil && input.ReviewCycle != 0) {
 			problem(w, 409, "This attempt key was already used for different details.")
 			return
 		}
+		if result != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(result)
+			return
+		}
+		// Historic attempts did not save a snapshot; retain their old replay behavior.
 		var n notificationIntent
 		if err = tx.QueryRow(ctx, `SELECT `+intentColumns+` FROM task_notifications n WHERE n.id=$1`, id).Scan(&n.ID, &n.TaskID, &n.TaskVersion, &n.RecipientID, &n.Purpose, &n.State, &n.Attempts, &n.UpdatedAt, &n.ReviewCycle); err != nil {
 			databaseError(w, err)
@@ -482,6 +498,10 @@ func (a app) recordNotificationAttempt(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
+	if input.ReviewCycle < 1 {
+		problem(w, 400, "Select the notification review cycle.")
+		return
+	}
 	var n notificationIntent
 	err = tx.QueryRow(ctx, `SELECT `+intentColumns+` FROM task_notifications n WHERE n.id=$1 FOR UPDATE`, id).Scan(&n.ID, &n.TaskID, &n.TaskVersion, &n.RecipientID, &n.Purpose, &n.State, &n.Attempts, &n.UpdatedAt, &n.ReviewCycle)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -490,6 +510,10 @@ func (a app) recordNotificationAttempt(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		databaseError(w, err)
+		return
+	}
+	if n.ReviewCycle != input.ReviewCycle {
+		problem(w, 409, "This notification review cycle has changed.")
 		return
 	}
 	if n.State == "review" {
@@ -514,10 +538,17 @@ func (a app) recordNotificationAttempt(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO task_notification_attempts(intent_id,outcome,staff_id,instance_id,request_key) VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5)`, id, input.Outcome, actor, instance, key); err == nil {
-		err = tx.QueryRow(ctx, `UPDATE task_notifications SET state=$2,attempts=$3,updated_at=clock_timestamp() WHERE id=$1 RETURNING state,attempts,updated_at`, id, state, attempts).Scan(&n.State, &n.Attempts, &n.UpdatedAt)
-	}
+	err = tx.QueryRow(ctx, `UPDATE task_notifications SET state=$2,attempts=$3,updated_at=clock_timestamp() WHERE id=$1 RETURNING state,attempts,updated_at`, id, state, attempts).Scan(&n.State, &n.Attempts, &n.UpdatedAt)
 	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	result, err = json.Marshal(n)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO task_notification_attempts(intent_id,outcome,staff_id,instance_id,request_key,review_cycle,result) VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5,$6,$7::jsonb)`, id, input.Outcome, actor, instance, key, input.ReviewCycle, result); err != nil {
 		databaseError(w, err)
 		return
 	}
