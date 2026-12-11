@@ -96,7 +96,7 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	attempt := func(n notificationIntent, outcome, key string, want int) notificationIntent {
 		t.Helper()
 		var out notificationIntent
-		body := call("POST", fmt.Sprintf("/api/task-notifications/%d/attempts", n.ID), fmt.Sprintf(`{"outcome":%q}`, outcome), reception, key, want)
+		body := call("POST", fmt.Sprintf("/api/task-notifications/%d/attempts", n.ID), fmt.Sprintf(`{"outcome":%q,"reviewCycle":%d}`, outcome, n.ReviewCycle), reception, key, want)
 		if want < 300 {
 			if err := json.Unmarshal([]byte(body), &out); err != nil {
 				t.Fatal(err)
@@ -169,7 +169,7 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	if replay := attempt(n, "failed", "n-fail-2", 200); replay.Attempts != 2 {
 		t.Fatalf("attempt replay counted twice: %+v", replay)
 	}
-	call("POST", fmt.Sprintf("/api/task-notifications/%d/attempts", n.ID), `{"outcome":"sent"}`, reception, "n-fail-2", 409)
+	call("POST", fmt.Sprintf("/api/task-notifications/%d/attempts", n.ID), fmt.Sprintf(`{"outcome":"sent","reviewCycle":%d}`, n.ReviewCycle), reception, "n-fail-2", 409)
 	if n = attempt(n, "failed", "n-fail-3", 201); n.State != "review" || n.Attempts != 3 {
 		t.Fatalf("not in review: %+v", n)
 	}
@@ -208,6 +208,11 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	}
 	if err := json.Unmarshal([]byte(call("POST", path, fmt.Sprintf(`{"reviewCycle":%d}`, requeued.ReviewCycle), reception, "rq-2", 200)), &requeued); err != nil {
 		t.Fatal(err)
+	}
+	// A delayed report from the first cycle cannot affect the fresh queue.
+	attempt(n, "failed", "n-stale-cycle", 409)
+	if current := intents(fmt.Sprintf("/api/tasks/%d/notifications", task.ID), reception); current[0].Attempts != 0 || current[0].ReviewCycle != requeued.ReviewCycle {
+		t.Fatal("stale attempt changed the current cycle")
 	}
 	// Repeated and out-of-order reports are recorded but never move state backwards.
 	n = attempt(requeued, "sent", "n-sent-1", 201)
