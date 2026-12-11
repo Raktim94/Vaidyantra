@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -171,11 +172,24 @@ type inventoryStockLine struct {
 }
 
 func (a app) listInventoryStock(w http.ResponseWriter, r *http.Request) {
+	afterID := int64(0)
+	afterLocation := r.URL.Query().Get("afterLocation")
+	if raw := r.URL.Query().Get("afterReceiptId"); raw != "" {
+		var err error
+		afterID, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || afterID <= 0 || afterLocation == "" || len(afterLocation) > 126 {
+			problem(w, 400, "Invalid stock cursor.")
+			return
+		}
+	} else if afterLocation != "" {
+		problem(w, 400, "Invalid stock cursor.")
+		return
+	}
 	rows, err := a.db.Query(r.Context(), `WITH balances AS (
  SELECT r.id receipt_id,'central'::text location,i.accepted-COALESCE((SELECT sum(d.quantity) FROM inventory_dispatches d WHERE d.receipt_id=r.id),0) quantity FROM inventory_receipts r JOIN inventory_inspections i ON i.receipt_id=r.id
  UNION ALL SELECT d.receipt_id,'in transit',sum(d.quantity) FROM inventory_dispatches d LEFT JOIN inventory_transfer_receipts t ON t.dispatch_id=d.id WHERE t.id IS NULL GROUP BY d.receipt_id
  UNION ALL SELECT d.receipt_id,'ward: '||d.destination,sum(t.quantity) FROM inventory_dispatches d JOIN inventory_transfer_receipts t ON t.dispatch_id=d.id GROUP BY d.receipt_id,d.destination
- ) SELECT r.id,i.name,i.base_unit,r.lot,r.expiry::text,b.location,b.quantity,r.expiry < (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date FROM balances b JOIN inventory_receipts r ON r.id=b.receipt_id JOIN demo_instance x ON x.id=r.instance_id JOIN inventory_items i ON i.id=r.item_id WHERE b.quantity>0 ORDER BY r.id,b.location LIMIT 500`)
+ ) SELECT r.id,i.name,i.base_unit,r.lot,r.expiry::text,b.location,b.quantity,r.expiry < (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date FROM balances b JOIN inventory_receipts r ON r.id=b.receipt_id JOIN demo_instance x ON x.id=r.instance_id JOIN inventory_items i ON i.id=r.item_id WHERE b.quantity>0 AND (r.id,b.location)>($1,$2) ORDER BY r.id,b.location LIMIT 501`, afterID, afterLocation)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -185,7 +199,14 @@ func (a app) listInventoryStock(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	respond(w, 200, append([]inventoryStockLine{}, lines...))
+	hasMore := len(lines) > 500
+	if hasMore {
+		lines = lines[:500]
+	}
+	respond(w, 200, struct {
+		Lines   []inventoryStockLine `json:"lines"`
+		HasMore bool                 `json:"hasMore"`
+	}{append([]inventoryStockLine{}, lines...), hasMore})
 }
 
 type inventoryTransferLine struct {

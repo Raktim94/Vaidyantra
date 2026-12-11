@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -222,6 +223,48 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 	staff.routes().ServeHTTP(w, req)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"location":"central","quantity":4`) || !strings.Contains(w.Body.String(), `"location":"ward: Ward A","quantity":5`) || strings.Contains(w.Body.String(), `"location":"in transit"`) {
 		t.Fatalf("unexpected stock: %d %s", w.Code, w.Body)
+	}
+	// A report must be able to traverse more than one page without losing rows.
+	_, err = db.Exec(ctx, `INSERT INTO inventory_receipts(item_id,supplier,delivery_ref,lot,expiry,quantity,condition,actor_staff_id,instance_id,request_key)
+	 SELECT $1,'Pagination supplier','page-'||n,'lot-'||n,'2030-01-01',1,'intact',a.id,$2::text::uuid,'page-'||n
+	 FROM generate_series(1,501) n JOIN staff_accounts a ON a.issuer=$3 AND a.subject='stores'`, item.ID, instance, issuer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(ctx, `INSERT INTO inventory_inspections(receipt_id,accepted,quarantined,rejected,note,actor_staff_id,instance_id,request_key)
+	 SELECT id,1,0,0,'pagination fixture',actor_staff_id,instance_id,'inspect-page-'||id FROM inventory_receipts WHERE supplier='Pagination supplier' AND instance_id=$1::text::uuid`, instance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	getPage := func(path string) struct {
+		Lines   []inventoryStockLine `json:"lines"`
+		HasMore bool                 `json:"hasMore"`
+	} {
+		t.Helper()
+		request := httptest.NewRequest("GET", path, nil).WithContext(ctx)
+		request.AddCookie(staffSessionCookie(token))
+		response := httptest.NewRecorder()
+		staff.routes().ServeHTTP(response, request)
+		if response.Code != 200 {
+			t.Fatalf("stock page: %d %s", response.Code, response.Body)
+		}
+		var page struct {
+			Lines   []inventoryStockLine `json:"lines"`
+			HasMore bool                 `json:"hasMore"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	page1 := getPage("/api/inventory/stock")
+	if len(page1.Lines) != 500 || !page1.HasMore {
+		t.Fatalf("first stock page: %d, more=%v", len(page1.Lines), page1.HasMore)
+	}
+	last := page1.Lines[len(page1.Lines)-1]
+	page2 := getPage(fmt.Sprintf("/api/inventory/stock?afterReceiptId=%d&afterLocation=%s", last.ReceiptID, url.QueryEscape(last.Location)))
+	if len(page2.Lines) != 3 || page2.HasMore || page2.Lines[0].ReceiptID <= last.ReceiptID {
+		t.Fatalf("second stock page: %+v", page2)
 	}
 	if _, err := db.Exec(ctx, `UPDATE inventory_inspections SET accepted=12`); err == nil {
 		t.Fatal("inspection was mutable")
