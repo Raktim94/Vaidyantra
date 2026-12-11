@@ -37,7 +37,7 @@ func (a app) createInventoryReceipt(w http.ResponseWriter, r *http.Request) {
 	in.Lot = strings.TrimSpace(in.Lot)
 	instance, key := r.Header.Get("Demo-Instance"), r.Header.Get("Idempotency-Key")
 	date, dateErr := time.Parse("2006-01-02", in.Expiry)
-	if instance == "" || !requestKey.MatchString(key) || in.ID != 0 || !in.CreatedAt.IsZero() || in.ItemID <= 0 || len(in.Supplier) < 1 || len(in.Supplier) > 120 || len(in.DeliveryRef) < 1 || len(in.DeliveryRef) > 120 || len(in.Lot) < 1 || len(in.Lot) > 120 || dateErr != nil || date.Format("2006-01-02") != in.Expiry || in.Quantity < 1 || in.Quantity > 1000000000 || (in.Condition != "intact" && in.Condition != "damaged" && in.Condition != "unknown") {
+	if instance == "" || !requestKey.MatchString(key) || in.ID != 0 || !in.CreatedAt.IsZero() || in.ItemID <= 0 || len(in.Supplier) < 1 || len(in.Supplier) > 120 || len(in.DeliveryRef) < 1 || len(in.DeliveryRef) > 120 || len(in.Lot) < 1 || len(in.Lot) > 120 || dateErr != nil || date.Year() < 1 || date.Format("2006-01-02") != in.Expiry || in.Quantity < 1 || in.Quantity > 1000000000 || (in.Condition != "intact" && in.Condition != "damaged" && in.Condition != "unknown") {
 		problem(w, 400, "Provide valid receipt details and quantity in base units.")
 		return
 	}

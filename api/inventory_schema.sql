@@ -44,3 +44,48 @@ CREATE TABLE IF NOT EXISTS inventory_movements (
 );
 CREATE OR REPLACE TRIGGER immutable_inventory_movements BEFORE UPDATE OR DELETE ON inventory_movements
  FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
+
+-- Catalogue approval is an operational stores decision, not clinical validation.
+CREATE TABLE IF NOT EXISTS inventory_item_approvals (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ item_id bigint NOT NULL UNIQUE REFERENCES inventory_items(id),
+ actor_staff_id uuid NOT NULL, instance_id uuid NOT NULL,
+ request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(instance_id, actor_staff_id, request_key)
+);
+CREATE OR REPLACE TRIGGER immutable_inventory_item_approvals BEFORE UPDATE OR DELETE ON inventory_item_approvals
+ FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
+
+-- One inspection accounts for every physically received base unit.
+CREATE TABLE IF NOT EXISTS inventory_inspections (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ receipt_id bigint NOT NULL UNIQUE REFERENCES inventory_receipts(id),
+ accepted bigint NOT NULL CHECK (accepted >= 0),
+ quarantined bigint NOT NULL CHECK (quarantined >= 0),
+ rejected bigint NOT NULL CHECK (rejected >= 0),
+ note text NOT NULL CHECK (length(note) BETWEEN 1 AND 500),
+ actor_staff_id uuid NOT NULL, instance_id uuid NOT NULL,
+ request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(instance_id, actor_staff_id, request_key)
+);
+CREATE OR REPLACE TRIGGER immutable_inventory_inspections BEFORE UPDATE OR DELETE ON inventory_inspections
+ FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
+
+CREATE OR REPLACE FUNCTION validate_inventory_inspection() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE receipt inventory_receipts%ROWTYPE;
+BEGIN
+ SELECT * INTO receipt FROM inventory_receipts WHERE id=NEW.receipt_id AND instance_id=NEW.instance_id;
+ IF NOT FOUND OR NEW.accepted + NEW.quarantined + NEW.rejected <> receipt.quantity THEN
+  RAISE EXCEPTION 'Inspection must account for the receipt' USING ERRCODE='23514';
+ END IF;
+ IF NEW.accepted > 0 AND (receipt.condition <> 'intact' OR receipt.expiry < (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date OR NOT EXISTS (SELECT 1 FROM inventory_item_approvals WHERE item_id=receipt.item_id AND instance_id=receipt.instance_id)) THEN
+  RAISE EXCEPTION 'Receipt is not eligible for acceptance' USING ERRCODE='23514';
+ END IF;
+ RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER validate_inventory_inspection_insert BEFORE INSERT ON inventory_inspections
+ FOR EACH ROW EXECUTE FUNCTION validate_inventory_inspection();
