@@ -90,15 +90,11 @@ func (a app) createTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	tx, err := a.db.Begin(ctx)
-	if err != nil {
-		databaseError(w, err)
+	tx, ok := a.beginWorkflow(w, r, instance, receptionWrite)
+	if !ok {
 		return
 	}
 	defer tx.Rollback(ctx)
-	if !checkDemoInstance(w, r, tx, instance) || !a.authorizeStaffWrite(w, r, tx, receptionWrite) {
-		return
-	}
 	actor := requestStaffPrincipal(r).StaffID
 	saved, err := scanTask(tx.QueryRow(ctx, `SELECT `+taskColumns+` FROM work_tasks t WHERE t.instance_id=$1::text::uuid AND t.origin_staff_id=$2::text::uuid AND t.request_key=$3`, instance, actor, key))
 	if err == nil {
@@ -148,16 +144,9 @@ func (a app) createTask(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	requestID, err := auditReceptionWrite(r, tx, "task.create", created.ID)
-	if err != nil {
-		databaseError(w, err)
+	if !commitWorkflow(w, r, tx, "task.create", created.ID) {
 		return
 	}
-	if err = tx.Commit(ctx); err != nil {
-		databaseError(w, err)
-		return
-	}
-	setAuditRequestID(w, requestID)
 	respond(w, 201, created)
 }
 
