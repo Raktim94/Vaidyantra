@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { InventoryReceipts } from "./inventory-receipts";
+import { InventoryTransfers } from "./inventory-transfers";
 
 type Item = { id: number; name: string; form: string; strength: string; baseUnit: string };
 type Pending = { actor: string; instance: string; key: string; item: Omit<Item, "id"> };
@@ -32,5 +33,6 @@ export function Inventory({ actor, instance, csrf }: { actor: string; instance: 
     </form>
     <ul>{items.map(i => <li key={i.id}>{i.name} · {i.strength} · {i.form} · {i.baseUnit}</li>)}</ul>
     <InventoryReceipts actor={actor} instance={instance} csrf={csrf} items={items} />
+    <InventoryTransfers actor={actor} instance={instance} csrf={csrf} />
   </section>;
 }
