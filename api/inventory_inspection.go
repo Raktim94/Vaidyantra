@@ -146,3 +146,35 @@ func (a app) inspectInventoryReceipt(w http.ResponseWriter, r *http.Request) {
 	}
 	respond(w, 201, saved)
 }
+
+// The worklist reports historical inspection outcomes, not a current stock balance.
+type inventoryWorklistLine struct {
+	ReceiptID   int64  `json:"receiptId"`
+	ItemID      int64  `json:"itemId"`
+	ItemName    string `json:"itemName"`
+	BaseUnit    string `json:"baseUnit"`
+	Approved    bool   `json:"approved"`
+	Supplier    string `json:"supplier"`
+	DeliveryRef string `json:"deliveryRef"`
+	Lot         string `json:"lot"`
+	Expiry      string `json:"expiry"`
+	Quantity    int64  `json:"quantity"`
+	Condition   string `json:"condition"`
+	Accepted    *int64 `json:"accepted"`
+	Quarantined *int64 `json:"quarantined"`
+	Rejected    *int64 `json:"rejected"`
+}
+
+func (a app) listInventoryWorklist(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.db.Query(r.Context(), `SELECT r.id,r.item_id,i.name,i.base_unit,EXISTS(SELECT 1 FROM inventory_item_approvals a WHERE a.item_id=i.id AND a.instance_id=r.instance_id),r.supplier,r.delivery_ref,r.lot,r.expiry::text,r.quantity,r.condition,x.accepted,x.quarantined,x.rejected FROM inventory_receipts r JOIN demo_instance d ON d.id=r.instance_id JOIN inventory_items i ON i.id=r.item_id LEFT JOIN inventory_inspections x ON x.receipt_id=r.id ORDER BY r.id DESC LIMIT 200`)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	lines, err := pgx.CollectRows(rows, pgx.RowToStructByPos[inventoryWorklistLine])
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	respond(w, 200, append([]inventoryWorklistLine{}, lines...))
+}

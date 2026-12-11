@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { InventoryReceipts } from "./inventory-receipts";
 
 type Item = { id: number; name: string; form: string; strength: string; baseUnit: string };
 type Pending = { actor: string; instance: string; key: string; item: Omit<Item, "id"> };
@@ -19,7 +20,7 @@ export function Inventory({ actor, instance, csrf }: { actor: string; instance: 
     } catch (e) { setError(e instanceof Error ? e.message : "Could not confirm the item."); } finally { setBusy(false); }
   }
   function create() { if (!ready || pending || busy) return; const p: Pending = { actor, instance, key: crypto.randomUUID(), item: { name: name.trim(), form: form.trim(), strength: strength.trim(), baseUnit: unit.trim() } }; try { sessionStorage.setItem(storageKey, JSON.stringify(p)); setPending(p); void send(p); } catch { setError("Could not save recovery information. No request was sent."); } }
-  return <section><h2>Synthetic inventory catalogue</h2><p>Entries identify items only. They do not establish approval, quantities, or usable stock.</p>
+  return <section><h2>Synthetic inventory catalogue</h2><p>Catalogue entries identify items; approval and physical inspection are separate stores actions. This synthetic workflow is not clinical validation.</p>
     {error && <p role="alert">{error}</p>}
     {pending && <div><p>An item request needs confirmation.</p><button disabled={busy} onClick={() => void send(pending)}>Retry original request</button></div>}
     <form onSubmit={e => { e.preventDefault(); create(); }}>
@@ -30,5 +31,6 @@ export function Inventory({ actor, instance, csrf }: { actor: string; instance: 
       <button disabled={!ready || busy || !!pending || !name.trim() || !form.trim() || !strength.trim() || !unit.trim()}>Add item</button>
     </form>
     <ul>{items.map(i => <li key={i.id}>{i.name} · {i.strength} · {i.form} · {i.baseUnit}</li>)}</ul>
+    <InventoryReceipts actor={actor} instance={instance} csrf={csrf} items={items} />
   </section>;
 }
