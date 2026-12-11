@@ -133,7 +133,7 @@ test("receptionist and identity steward split identity and caregiver decisions",
       return response.json();
     };
     const permanent = await create({ code: "6601" });
-    await create({ code: "6602", temporary: true });
+    const temporary = await create({ code: "6602", temporary: true });
     const open = async (code) => {
       await page.getByLabel("Patient code").fill(code);
       await page.getByRole("button", { name: "Find patient" }).click();
@@ -177,6 +177,17 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByText(/Only an identity steward can reinstate/).waitFor();
     assert.equal(await page.getByRole("button", { name: "Link charts" }).count(), 0);
     await page.getByText("Only an identity steward can reconcile a temporary chart.").waitFor();
+    // A failed chart load must never expose the previous patient's details or drafts.
+    await page.getByLabel("Corrected birth date").fill("1991-01-01");
+    await page.route(`**/api/patients/${temporary.id}/amendments`, route => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Synthetic load failure" }) }));
+    await open("6602");
+    await page.getByText("Synthetic load failure").waitFor();
+    assert.equal(await page.getByText("Recorded: 1990-05-17").count(), 0);
+    assert.equal(await page.getByLabel("Corrected birth date").count(), 0);
+    await page.unroute(`**/api/patients/${temporary.id}/amendments`);
+    await page.getByRole("button", { name: "Open record" }).click();
+    await page.getByText("No birth date recorded.").waitFor();
+    assert.equal(await page.getByLabel("Corrected birth date").inputValue(), "");
     await signOut(page);
 
     // Steward: reinstate the grant, then link the temporary chart.
