@@ -275,6 +275,22 @@ test("registration stops at a near match and the receptionist reviews it", { tim
     await fill("7742", "Meera Nair", "2011-09-09");
     await register.getByRole("button", { name: /different person/ }).click();
     await page.getByText("Registered Demo Patient 7742.").waitFor();
+
+    // An unknown identity can be registered temporarily and reviewed by a steward.
+    const target = (await (await page.context().request.get(`${baseURL}/api/patients?code=7741`)).json())[0];
+    await register.getByLabel("Code for the new chart").fill("7743");
+    await register.getByLabel("Temporary chart (identity not yet confirmed)").check();
+    await register.getByRole("button", { name: "Register patient" }).click();
+    await page.getByText("Registered Demo Patient 7743.").waitFor();
+    await signOut(page);
+    await signIn(page, "Demo identity steward", "Patients");
+    await page.getByLabel("Patient code").fill("7743");
+    await page.getByRole("button", { name: "Find patient" }).click();
+    await page.getByRole("button", { name: "Open record" }).click();
+    await page.getByLabel("Link this temporary chart to patient ID").fill(String(target.id));
+    await page.getByLabel("Reason", { exact: true }).last().fill("Identity confirmed from synthetic records");
+    await page.getByRole("button", { name: "Link charts" }).click();
+    await page.getByText("Charts linked. No record was rewritten.").waitFor();
   } finally {
     await browser.close();
   }
