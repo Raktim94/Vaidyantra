@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -401,5 +402,68 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
 	}
 	if _, err := db.Exec(ctx, `DELETE FROM patient_reconciliations`); err == nil {
 		t.Fatal("reconciliation history must be immutable")
+	}
+}
+
+// A birth-date correction that wins the identity lock must be visible to a
+// registration waiting behind it, so a new near match cannot slip through.
+func checkBirthDateRegistrationRace(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff app, reception, instance string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var id int
+	if err := db.QueryRow(ctx, `INSERT INTO patients(alias,full_name,birth_date) VALUES ('Demo Patient 7890','Racecase Alpha','1980-01-01') RETURNING id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Rollback(context.Background())
+	if _, err = lock.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('patient-identity'))`); err != nil {
+		t.Fatal(err)
+	}
+	handler := staff.routes()
+	call := func(path, body, key string, out chan<- int) {
+		r := httptest.NewRequest("POST", path, strings.NewReader(body)).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Demo-Instance", instance)
+		r.Header.Set("Idempotency-Key", key)
+		r.AddCookie(staffSessionCookie(reception))
+		r.Header.Set("X-CSRF-Token", csrfToken(reception))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		out <- w.Code
+	}
+	waiters := func(n int) {
+		t.Helper()
+		for {
+			var count int
+			if err := db.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted`).Scan(&count); err != nil {
+				t.Fatal(err)
+			}
+			if count >= n {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal("identity lock waiters did not appear")
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}
+	amendment, registration := make(chan int, 1), make(chan int, 1)
+	go call(fmt.Sprintf("/api/patients/%d/birth-date", id), `{"birthDate":"1991-02-03","reason":"Correct date","expectedPrior":"1980-01-01"}`, "race-amend", amendment)
+	waiters(1)
+	go call("/api/patients", `{"code":"7891","fullName":"Racecase Beta","birthDate":"1991-02-03"}`, "race-register", registration)
+	waiters(2)
+	if err := lock.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-amendment; got != 201 {
+		t.Fatalf("amendment status %d", got)
+	}
+	if got := <-registration; got != 409 {
+		t.Fatalf("registration missed amended near match: status %d", got)
 	}
 }

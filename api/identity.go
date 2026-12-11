@@ -68,6 +68,12 @@ func (a app) amendBirthDate(w http.ResponseWriter, r *http.Request) {
 	if !checkDemoInstance(w, r, tx, instance) || !a.authorizeStaffWrite(w, r, tx, receptionWrite) {
 		return
 	}
+	// Registration reviews name and birth date under this lock. Acquire it after
+	// staff authorization and before the patient row, matching registration order.
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('patient-identity'))`); err != nil {
+		databaseError(w, err)
+		return
+	}
 	var current *string
 	err = tx.QueryRow(ctx, `SELECT to_char(birth_date,'YYYY-MM-DD') FROM patients WHERE id=$1 FOR UPDATE`, id).Scan(&current)
 	if errors.Is(err, pgx.ErrNoRows) {
