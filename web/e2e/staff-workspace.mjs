@@ -170,7 +170,7 @@ test("receptionist and identity steward split identity and caregiver decisions",
     const expiry = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 16);
     await page.getByLabel("Access expires").fill(expiry);
     await page.getByRole("button", { name: "Grant access" }).click();
-    await page.getByText("Caregiver access granted.").waitFor();
+    await page.getByText("Caregiver access granted.", { exact: true }).waitFor();
     await page.getByLabel("Reason for suspend, revoke or reinstate").fill("Cutting access while we confirm");
     await page.getByRole("button", { name: "Suspend" }).click();
     await page.getByText("Access suspended.").waitFor();
@@ -432,6 +432,27 @@ test("staff sections are tabs with keyboard navigation and a shareable link", { 
     await page.getByRole("button", { name: "Demo reception viewer", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
     assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Queue", "Follow-up", "Patients", "Cancellation reviews"]);
+    assert.equal(await page.getByLabel("Action reason or evidence").count(), 0);
+    await signOut(page);
+    let reviewRequests = 0;
+    await page.route("**/api/cancellation-reviews", async (route) => { reviewRequests++; await route.continue(); });
+    await page.getByRole("button", { name: "Demo identity steward", exact: true }).click();
+    await page.getByRole("button", { name: "Sign out" }).waitFor();
+    assert.ok(reviewRequests > 0, "identity steward must load the review worklist");
+    await openTab(page, "Cancellation reviews");
+    await page.getByLabel("Action reason or evidence").waitFor();
+    await openTab(page, "Follow-up");
+    const followUp = page.getByRole("tabpanel", { name: "Follow-up" });
+    await followUp.getByLabel("Facility date").fill("2031-03-03");
+    await followUp.getByRole("button", { name: "Load follow-up" }).click();
+    await followUp.getByRole("heading", { name: "Preparation messages" }).waitFor();
+    await page.route("**/api/staff/session", async (route) => {
+      if (route.request().method() === "DELETE") await route.fulfill({ status: 503 }); else await route.continue();
+    });
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.getByText("Sign-out could not be confirmed. Try again.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Sign out" }).count(), 1);
+    await page.unroute("**/api/staff/session");
     await signOut(page);
     await page.getByRole("button", { name: "Demo scheduling administrator", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();

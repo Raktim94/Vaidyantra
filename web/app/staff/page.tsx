@@ -15,6 +15,13 @@ import { TabList, TabPanel, type Tab } from "./tabs";
 type Session = { staffId: string; role: string; csrfToken: string; instance: string };
 type Review = { id: number; instance: string; alias: string; reason: string; ownerId: string; receiverId: string | null; status: string; revision: number; lastEscalation: string | null; policyVersion?: number | null; dueAt?: string | null; overdue?: boolean | null; escalationStaffId?: string | null; escalationEligible?: boolean | null; escalationWorkId?: number | null; escalationWorkState?: string | null; notificationIntentStatus?: string | null };
 type Intent = { id: number; instance: string; actor: string; key: string; action: "accepted" | "declined" | "resolved" | "offered" | "unavailable" | "escalation_noted" | "escalation_acknowledged"; detail: string; receiverId?: string; expectedRevision?: number };
+const roleSummary: Record<string, string> = {
+  receptionist: "Manage the queue, patient records, follow-up and shared work.",
+  identity_steward: "Manage reception work and review patient identity decisions.",
+  reception_viewer: "View reception work. Changes require an authorized staff member.",
+  scheduling_admin: "Publish reception policies and record clinician absences.",
+  stores_manager: "Manage the item catalogue, receipts and transfers.",
+};
 const storageKey = "vaidyantra.staff.review.pending.v1";
 
 export default function StaffWorkspace() {
@@ -42,10 +49,11 @@ export default function StaffWorkspace() {
     setLoading(true); setError("");
     try {
       const response = await fetch("/api/staff/session", { cache: "no-store" });
-      if (!response.ok) throw new Error("A current staff session is required.");
+      if (response.status === 401) { setSession(null); setReviews([]); return; }
+      if (!response.ok) throw new Error("Staff access could not be checked. Try refreshing the workspace.");
       const current: Session = await response.json();
       let items: Review[] = [];
-      if (current.role === "receptionist" || current.role === "reception_viewer") {
+      if (["receptionist", "reception_viewer", "identity_steward"].includes(current.role)) {
         const list = await fetch("/api/cancellation-reviews", { cache: "no-store" });
         if (!list.ok) throw new Error("The cancellation worklist is unavailable for this session.");
         items = await list.json();
@@ -96,11 +104,13 @@ export default function StaffWorkspace() {
     catch { setError("Could not save recovery information. No action was sent."); }
   }
   return <main id="staff-workspace">
-    <h1>Staff reception</h1>
-    <p><a href="/">Back to the front desk</a></p>
-    <p>Access requires a current staff session. Production sign-in depends on the selected identity integration.</p>
-    <button onClick={() => void refresh()} disabled={loading}>Refresh</button>
-    {session && <SignOut csrf={session.csrfToken} onSignedOut={() => { setSession(null); setReviews([]); void refresh(); }} />}
+    <header className="staff-header">
+      <div><p className="eyebrow">Vaidyantra · synthetic demo</p><h1>Staff workspace</h1>
+        <p>Choose a section to continue your work.</p><a href="/">Back to the front desk</a></div>
+      <div className="staff-session-actions"><button className="secondary" onClick={() => void refresh()} disabled={loading}>Refresh workspace</button>
+        {session && <SignOut csrf={session.csrfToken} onSignedOut={() => { setSession(null); setReviews([]); void refresh(); }} />}</div>
+    </header>
+    {session && <div className="staff-role-summary"><div><span className="eyebrow">Your role</span><p><strong>{session.role.replaceAll("_", " ")}</strong></p></div><p>{roleSummary[session.role] ?? "No workspace has been configured for this role."}</p></div>}
     {!session && !loading && <DemoSignIn onSignedIn={() => void refresh()} />}
     {loading && <p role="status">Checking staff access…</p>}
     {error && <p role="alert">{error}</p>}
@@ -117,8 +127,8 @@ export default function StaffWorkspace() {
       <p>Signed in as {session.role.replaceAll("_", " ")}.</p>
       <h2 id="review-heading">Cancellation reviews</h2>
       <p>Escalation notes record staff-entered details; they do not send notifications or change ownership.</p>
-      <PersonSelect label="Receiver" value={receiverId} onChange={setReceiverId} people={people} exclude={session.staffId} emptyLabel="Choose a colleague" />
-      <label>Action reason or evidence <input value={detail} maxLength={500} onChange={(event) => setDetail(event.target.value)} /></label>
+      {session.role !== "reception_viewer" && <><PersonSelect label="Receiver" value={receiverId} onChange={setReceiverId} people={people} exclude={session.staffId} emptyLabel="Choose a colleague" />
+      <label>Action reason or evidence <input value={detail} maxLength={500} onChange={(event) => setDetail(event.target.value)} /></label></>}
       {reviews.length === 0 ? <p>No unresolved reviews.</p> : <ul>{reviews.map((review) => <li key={review.id}>
         <strong>{review.alias}</strong> · {review.reason} · {review.status} · owner {nameOf(review.ownerId)}
         {review.receiverId && <> · offered to {nameOf(review.receiverId)}</>}
@@ -128,12 +138,12 @@ export default function StaffWorkspace() {
         {review.escalationStaffId && <p>Escalation contact: {nameOf(review.escalationStaffId)} {review.escalationEligible ? "(eligible)" : "(unavailable)"}. Contact is not notified automatically.</p>}
         {review.lastEscalation && <p>Latest escalation note: {review.lastEscalation}</p>}
         <ReviewHistory key={`${session.staffId}:${session.instance}:${review.id}`} reviewId={review.id} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} />
-        {session.role === "receptionist" && review.receiverId === session.staffId && <><button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "accepted")}>Accept</button><button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "declined")}>Decline</button></>}
-        {session.role === "receptionist" && review.ownerId === session.staffId && !review.receiverId && <button disabled={loading || !storageReady || Boolean(pending) || !detail.trim() || !receiverId.trim()} onClick={() => start(review, "offered")}>Offer to receiver</button>}
-        {session.role === "receptionist" && review.ownerId === session.staffId && review.receiverId && <button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "unavailable")}>Mark receiver unavailable</button>}
-        {session.role === "receptionist" && review.escalationStaffId === session.staffId && review.escalationWorkState === "actionable" && <button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "escalation_acknowledged")}>Acknowledge escalation work</button>}
-        {session.role === "receptionist" && review.ownerId === session.staffId && <button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "escalation_noted")}>Record escalation note</button>}
-        {session.role === "receptionist" && review.ownerId === session.staffId && !review.receiverId && <button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "resolved")}>Resolve</button>}
+        {(session.role === "receptionist" || session.role === "identity_steward") && review.receiverId === session.staffId && <><button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "accepted")}>Accept</button><button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "declined")}>Decline</button></>}
+        {(session.role === "receptionist" || session.role === "identity_steward") && review.ownerId === session.staffId && !review.receiverId && <button disabled={loading || !storageReady || Boolean(pending) || !detail.trim() || !receiverId.trim()} onClick={() => start(review, "offered")}>Offer to receiver</button>}
+        {(session.role === "receptionist" || session.role === "identity_steward") && review.ownerId === session.staffId && review.receiverId && <button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "unavailable")}>Mark receiver unavailable</button>}
+        {(session.role === "receptionist" || session.role === "identity_steward") && review.escalationStaffId === session.staffId && review.escalationWorkState === "actionable" && <button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "escalation_acknowledged")}>Acknowledge escalation work</button>}
+        {(session.role === "receptionist" || session.role === "identity_steward") && review.ownerId === session.staffId && <button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "escalation_noted")}>Record escalation note</button>}
+        {(session.role === "receptionist" || session.role === "identity_steward") && review.ownerId === session.staffId && !review.receiverId && <button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "resolved")}>Resolve</button>}
       </li>)}</ul>}
     </section></TabPanel>}
   </main>;
