@@ -86,6 +86,57 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 	if _, err := db.Exec(ctx, `UPDATE inventory_movements SET quantity=13`); err == nil {
 		t.Fatal("movement was mutable")
 	}
+	var rec inventoryReceipt
+	if err := json.Unmarshal([]byte(r1), &rec); err != nil {
+		t.Fatal(err)
+	}
+	post := func(path, body, tok, key string, want int) string {
+		t.Helper()
+		req := httptest.NewRequest("POST", path, strings.NewReader(body)).WithContext(ctx)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Demo-Instance", instance)
+		req.Header.Set("Idempotency-Key", key)
+		req.Header.Set("X-CSRF-Token", csrfToken(tok))
+		req.AddCookie(staffSessionCookie(tok))
+		w := httptest.NewRecorder()
+		staff.routes().ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s got %d want %d: %s", path, w.Code, want, w.Body)
+		}
+		return w.Body.String()
+	}
+	approve := fmt.Sprintf(`{"itemId":%d}`, item.ID)
+	post("/api/inventory/approvals", approve, reception, "approval", 403)
+	inspect := fmt.Sprintf(`{"receiptId":%d,"accepted":12,"quarantined":0,"rejected":0,"note":"checked"}`, rec.ID)
+	post("/api/inventory/inspections", inspect, token, "inspect", 409)
+	approval := post("/api/inventory/approvals", approve, token, "approval", 201)
+	if post("/api/inventory/approvals", approve, token, "approval", 200) != approval {
+		t.Fatal("approval replay changed")
+	}
+	post("/api/inventory/inspections", inspect, token, "inspect", 409) // Damaged receipts cannot be accepted.
+	inspect = fmt.Sprintf(`{"receiptId":%d,"accepted":0,"quarantined":10,"rejected":2,"note":"damaged"}`, rec.ID)
+	post("/api/inventory/inspections", strings.Replace(inspect, `"rejected":2`, `"rejected":1`, 1), token, "inspect", 400)
+	result := post("/api/inventory/inspections", inspect, token, "inspect", 201)
+	if post("/api/inventory/inspections", inspect, token, "inspect", 200) != result {
+		t.Fatal("inspection replay changed")
+	}
+	post("/api/inventory/inspections", inspect, token, "inspect-again", 409)
+	intact := strings.Replace(strings.Replace(receipt, `"L-1"`, `"L-2"`, 1), `"damaged"`, `"intact"`, 1)
+	var second inventoryReceipt
+	if err := json.Unmarshal([]byte(receiptCall(intact, token, "receipt-intact", 201)), &second); err != nil {
+		t.Fatal(err)
+	}
+	accepted := fmt.Sprintf(`{"receiptId":%d,"accepted":12,"quarantined":0,"rejected":0,"note":"inspected intact"}`, second.ID)
+	post("/api/inventory/inspections", accepted, token, "inspect-intact", 201)
+	expired := strings.Replace(strings.Replace(intact, `"L-2"`, `"L-3"`, 1), `"2030-01-01"`, `"2000-01-01"`, 1)
+	var third inventoryReceipt
+	if err := json.Unmarshal([]byte(receiptCall(expired, token, "receipt-expired", 201)), &third); err != nil {
+		t.Fatal(err)
+	}
+	post("/api/inventory/inspections", fmt.Sprintf(`{"receiptId":%d,"accepted":12,"quarantined":0,"rejected":0,"note":"expired"}`, third.ID), token, "inspect-expired", 409)
+	if _, err := db.Exec(ctx, `UPDATE inventory_inspections SET accepted=12`); err == nil {
+		t.Fatal("inspection was mutable")
+	}
 	var count int
 	if err := db.QueryRow(ctx, `SELECT count(*) FROM staff_reception_audit WHERE action='inventory.item.create'`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("audit count %d: %v", count, err)
