@@ -125,6 +125,26 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 	post(`{"code":"7702","fullName":"Asha Rau","birthDate":"2015-06-01"}`, 409)
 	// A reviewer can confirm a distinct person: two charts, never merged.
 	post(`{"code":"7702","fullName":"asha rao","confirmDistinct":true}`, 201)
+	// A bounded result must never imply that all possible matches were reviewed.
+	func() {
+		defer func() {
+			if _, err := db.Exec(ctx, `DELETE FROM patients WHERE full_name = 'Common Test Name'`); err != nil {
+				t.Errorf("remove synthetic match fixtures: %v", err)
+			}
+		}()
+		for i := 0; i < 11; i++ {
+			if _, err := db.Exec(ctx, `INSERT INTO patients(alias, full_name) VALUES ($1, 'Common Test Name')`, fmt.Sprintf("Demo Patient %04d", 7800+i)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fixtureCount := count()
+		for _, body := range []string{`{"code":"7815","fullName":"Common Test Name"}`, `{"code":"7815","fullName":"Common Test Name","confirmDistinct":true}`} {
+			review = post(body, 409)
+			if !strings.Contains(review, `"moreMatches":true`) || count() != fixtureCount {
+				t.Fatalf("truncated candidates allowed registration: %s", review)
+			}
+		}
+	}()
 	// Unrelated people and legacy code-only registration are unaffected.
 	post(`{"code":"7703","fullName":"Imran Qureshi","birthDate":"2015-06-01"}`, 201)
 	post(`{"code":"7704"}`, 201)
