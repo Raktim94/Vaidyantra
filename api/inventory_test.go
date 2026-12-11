@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -49,6 +51,40 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 	call("GET", "", reception, "", 403)
 	if got := call("GET", "", token, "", 200); !strings.Contains(got, "Synthetic item") {
 		t.Fatalf("missing item: %s", got)
+	}
+	var item inventoryItem
+	if err := json.Unmarshal([]byte(first), &item); err != nil {
+		t.Fatal(err)
+	}
+	receipt := fmt.Sprintf(`{"itemId":%d,"supplier":"Synthetic supplier","deliveryRef":"D-1","lot":"L-1","expiry":"2030-01-01","quantity":12,"condition":"damaged"}`, item.ID)
+	receiptCall := func(body, tok, key string, want int) string {
+		t.Helper()
+		req := httptest.NewRequest("POST", "/api/inventory/receipts", strings.NewReader(body)).WithContext(ctx)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Demo-Instance", instance)
+		req.Header.Set("Idempotency-Key", key)
+		req.Header.Set("X-CSRF-Token", csrfToken(tok))
+		req.AddCookie(staffSessionCookie(tok))
+		rec := httptest.NewRecorder()
+		staff.routes().ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("receipt got %d want %d: %s", rec.Code, want, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	receiptCall(receipt, reception, "receipt-1", 403)
+	r1 := receiptCall(receipt, token, "receipt-1", 201)
+	if receiptCall(receipt, token, "receipt-1", 200) != r1 {
+		t.Fatal("receipt replay changed")
+	}
+	receiptCall(strings.Replace(receipt, `"quantity":12`, `"quantity":13`, 1), token, "receipt-1", 409)
+	receiptCall(receipt, token, "receipt-2", 409)
+	var movements, quantity int
+	if err := db.QueryRow(ctx, `SELECT count(*),coalesce(sum(quantity),0) FROM inventory_movements WHERE bucket='inspection'`).Scan(&movements, &quantity); err != nil || movements != 1 || quantity != 12 {
+		t.Fatalf("inspection ledger %d %d: %v", movements, quantity, err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE inventory_movements SET quantity=13`); err == nil {
+		t.Fatal("movement was mutable")
 	}
 	var count int
 	if err := db.QueryRow(ctx, `SELECT count(*) FROM staff_reception_audit WHERE action='inventory.item.create'`).Scan(&count); err != nil || count != 1 {

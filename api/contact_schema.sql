@@ -37,5 +37,5 @@ ALTER TABLE staff_reception_audit DROP CONSTRAINT IF EXISTS staff_reception_audi
   'patient.register', 'patient.amend_birth_date', 'patient.add_contact', 'patient.retire_contact', 'patient.reconcile', 'appointment.book', 'appointment.hold', 'appointment.checked_in',
   'appointment.handed_off', 'appointment.cancelled', 'appointment.late', 'appointment.no_show',
   'appointment.sensitivity', 'proxy.grant', 'proxy.change', 'proxy.issue_access',
-  'task.create', 'task.change', 'notification.record', 'inventory.item.create'
+  'task.create', 'task.change', 'notification.record', 'inventory.item.create', 'inventory.receipt.create'
  ));
