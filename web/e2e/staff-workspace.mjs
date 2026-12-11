@@ -280,8 +280,21 @@ test("registration stops at a near match and the receptionist reviews it", { tim
     const target = (await (await page.context().request.get(`${baseURL}/api/patients?code=7741`)).json())[0];
     await register.getByLabel("Code for the new chart").fill("7743");
     await register.getByLabel("Temporary chart (identity not yet confirmed)").check();
+    const attempts = [];
+    await page.route("**/api/patients", async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      attempts.push(route.request().headers()["idempotency-key"]);
+      if (attempts.length === 1) { await route.fetch(); return route.abort(); }
+      return route.continue();
+    });
+    await register.getByRole("button", { name: "Register patient" }).click();
+    await register.getByText(/submit the same details again before leaving this page/i).waitFor();
     await register.getByRole("button", { name: "Register patient" }).click();
     await page.getByText("Registered Demo Patient 7743.").waitFor();
+    assert.equal(attempts.length, 2);
+    assert.ok(attempts[0]);
+    assert.equal(attempts[0], attempts[1]);
+    await page.unroute("**/api/patients");
     await signOut(page);
     await signIn(page, "Demo identity steward", "Patients");
     await page.getByLabel("Patient code").fill("7743");
