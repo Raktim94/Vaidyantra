@@ -412,5 +412,14 @@ test("stores catalogue records an item without creating stock", { timeout: 60_00
     await page.getByLabel("Actually received").fill("5");
     await page.getByRole("button", { name: "Record transfer receipt" }).click();
     await transfer.filter({ hasText: "received 5, missing 3" }).waitFor();
+    const discrepancy = page.getByRole("listitem").filter({ hasText: "missing 3 pad" });
+    await discrepancy.getByLabel("Follow-up note").fill("Investigating shortage");
+    await discrepancy.getByRole("button", { name: "Claim discrepancy" }).click();
+    await discrepancy.filter({ hasText: "Investigating shortage" }).waitFor();
+    await discrepancy.getByLabel("Resolution note").fill("Documented shortage");
+    await discrepancy.getByRole("button", { name: "Resolve discrepancy" }).click();
+    await discrepancy.filter({ hasText: "resolved: Documented shortage" }).waitFor();
+    await page.reload();
+    await page.getByRole("listitem").filter({ hasText: "resolved: Documented shortage" }).waitFor();
   } finally { await browser.close(); }
 });

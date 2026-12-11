@@ -176,6 +176,46 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 	if err := db.QueryRow(ctx, `SELECT missing_quantity FROM inventory_discrepancies`).Scan(&missing); err != nil || missing != 3 {
 		t.Fatalf("missing quantity %d: %v", missing, err)
 	}
+	var discrepancyID int64
+	if err := db.QueryRow(ctx, `SELECT id FROM inventory_discrepancies`).Scan(&discrepancyID); err != nil {
+		t.Fatal(err)
+	}
+	claim := fmt.Sprintf(`{"discrepancyId":%d,"action":"claim","note":"investigating"}`, discrepancyID)
+	resolve := fmt.Sprintf(`{"discrepancyId":%d,"action":"resolve","note":"documented loss"}`, discrepancyID)
+	post("/api/inventory/discrepancy-events", claim, reception, "claim", 403)
+	post("/api/inventory/discrepancy-events", resolve, token, "resolve", 409)
+	claimed := post("/api/inventory/discrepancy-events", claim, token, "claim", 201)
+	if post("/api/inventory/discrepancy-events", claim, token, "claim", 200) != claimed {
+		t.Fatal("claim replay changed")
+	}
+	post("/api/inventory/discrepancy-events", claim, token, "claim-again", 409)
+	_, err = db.Exec(ctx, `INSERT INTO staff_accounts(issuer,subject) VALUES($1,'other-stores')`, issuer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(ctx, `INSERT INTO staff_grants(staff_id,facility_id,role) SELECT a.id,f.id,'stores_manager' FROM staff_accounts a CROSS JOIN staff_facility f WHERE a.issuer=$1 AND a.subject='other-stores'`, issuer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := staff.createStaffSession(ctx, issuer, "other-stores")
+	if err != nil {
+		t.Fatal(err)
+	}
+	post("/api/inventory/discrepancy-events", resolve, other, "other-resolve", 409)
+	resolved := post("/api/inventory/discrepancy-events", resolve, token, "resolve", 201)
+	if post("/api/inventory/discrepancy-events", resolve, token, "resolve", 200) != resolved {
+		t.Fatal("resolution replay changed")
+	}
+	if _, err := db.Exec(ctx, `UPDATE inventory_discrepancy_events SET note='changed'`); err == nil {
+		t.Fatal("follow-up was mutable")
+	}
+	list := httptest.NewRequest("GET", "/api/inventory/discrepancies", nil).WithContext(ctx)
+	list.AddCookie(staffSessionCookie(token))
+	lw := httptest.NewRecorder()
+	staff.routes().ServeHTTP(lw, list)
+	if lw.Code != 200 || !strings.Contains(lw.Body.String(), `"resolutionNote":"documented loss"`) {
+		t.Fatalf("follow-up list: %d %s", lw.Code, lw.Body)
+	}
 	req := httptest.NewRequest("GET", "/api/inventory/stock", nil).WithContext(ctx)
 	req.AddCookie(staffSessionCookie(token))
 	w := httptest.NewRecorder()
