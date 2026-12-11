@@ -192,14 +192,14 @@ func (a app) changeTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.Note = strings.TrimSpace(input.Note)
-	events := map[string]string{"handoff": "handoff_offered", "accept": "handoff_accepted", "decline": "handoff_declined", "withdraw": "handoff_withdrawn", "escalate": "escalated", "complete": "completed", "cancel": "cancelled"}
+	events := map[string]string{"handoff": "handoff_offered", "accept": "handoff_accepted", "decline": "handoff_declined", "withdraw": "handoff_withdrawn", "escalate": "escalated", "change_escalation": "escalation_changed", "complete": "completed", "cancel": "cancelled"}
 	event := events[input.Action]
 	needsNote := input.Action == "complete" || input.Action == "cancel"
 	if err != nil || id < 1 || instance == "" || !requestKey.MatchString(key) || input.ExpectedVersion < 1 {
 		problem(w, 400, "Select the current task and version and provide a request key.")
 		return
 	}
-	if event == "" || len(input.Note) > 500 || (needsNote && len(input.Note) < 1) || (input.Action == "handoff") != (input.TargetStaffID != "") || (input.TargetStaffID != "" && !isUUID(input.TargetStaffID)) {
+	if event == "" || len(input.Note) > 500 || (needsNote && len(input.Note) < 1) || (input.Action == "handoff" || input.Action == "change_escalation") != (input.TargetStaffID != "") || (input.TargetStaffID != "" && !isUUID(input.TargetStaffID)) {
 		problem(w, 400, "Choose a valid action; completing or cancelling needs a note, and a handoff needs a receiver.")
 		return
 	}
@@ -220,7 +220,7 @@ func (a app) changeTask(w http.ResponseWriter, r *http.Request) {
 	err = tx.QueryRow(ctx, `SELECT task_id,action,note,target_staff_id::text FROM work_task_events WHERE instance_id=$1::text::uuid AND actor_staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).
 		Scan(&priorTask, &priorEvent, &priorNote, &priorTarget)
 	if err == nil {
-		if priorTask != id || priorEvent != event || priorNote != input.Note || (priorTarget != nil && *priorTarget != input.TargetStaffID) || (priorTarget == nil && input.TargetStaffID != "") {
+		if priorTask != id || priorEvent != event || priorNote != input.Note || (input.TargetStaffID != "" && (priorTarget == nil || *priorTarget != input.TargetStaffID)) {
 			problem(w, 409, "This task key was already used for different details.")
 			return
 		}
@@ -251,6 +251,7 @@ func (a app) changeTask(w http.ResponseWriter, r *http.Request) {
 	}
 	isOwner, isPending := cur.OwnerStaffID == actor, cur.PendingOwnerID != nil && *cur.PendingOwnerID == actor
 	owner, pending, escalated := cur.OwnerStaffID, cur.PendingOwnerID, cur.EscalatedAt
+	escalation := cur.EscalationStaffID
 	status, evidence := "open", (*string)(nil)
 	var target *string
 	var intentRecipient, intentPurpose string
@@ -293,6 +294,21 @@ func (a app) changeTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		pending, target = nil, cur.PendingOwnerID
+	case "change_escalation":
+		if !isOwner {
+			deny("Only the accountable owner can change the escalation contact.")
+			return
+		}
+		ok, eerr := eligibleReceiver(ctx, tx, input.TargetStaffID)
+		if eerr != nil {
+			databaseError(w, eerr)
+			return
+		}
+		if !ok || input.TargetStaffID == actor || (escalation != nil && *escalation == input.TargetStaffID) {
+			problem(w, 409, "Choose a different, available receptionist as the escalation contact.")
+			return
+		}
+		escalation, target, escalated = &input.TargetStaffID, &input.TargetStaffID, nil
 	case "escalate":
 		if !isOwner {
 			deny("Only the accountable owner can escalate this task.")
@@ -335,8 +351,8 @@ func (a app) changeTask(w http.ResponseWriter, r *http.Request) {
 		now := time.Now()
 		closed = &now
 	}
-	updated, err := scanTask(tx.QueryRow(ctx, `WITH t AS (UPDATE work_tasks SET owner_staff_id=$2::text::uuid,pending_owner_id=$3::text::uuid,status=$4,evidence=$5,escalated_at=$6,closed_at=$7,version=version+1
- WHERE id=$1 RETURNING *) SELECT `+taskColumns+` FROM t`, id, owner, pending, status, evidence, escalated, closed))
+	updated, err := scanTask(tx.QueryRow(ctx, `WITH t AS (UPDATE work_tasks SET owner_staff_id=$2::text::uuid,pending_owner_id=$3::text::uuid,status=$4,evidence=$5,escalated_at=$6,closed_at=$7,escalation_staff_id=$8::text::uuid,version=version+1
+ WHERE id=$1 RETURNING *) SELECT `+taskColumns+` FROM t`, id, owner, pending, status, evidence, escalated, closed, escalation))
 	if err == nil {
 		_, err = tx.Exec(ctx, `INSERT INTO work_task_events(task_id,version,action,actor_staff_id,target_staff_id,note,instance_id,request_key) VALUES($1,$2,$3,$4::text::uuid,$5::text::uuid,$6,$7::text::uuid,$8)`,
 			id, updated.Version, event, actor, target, input.Note, instance, key)
@@ -351,6 +367,10 @@ func (a app) changeTask(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil && input.Action == "withdraw" {
 		_, err = tx.Exec(ctx, `UPDATE task_notifications SET state='cancelled',updated_at=clock_timestamp() WHERE task_id=$1 AND purpose='handoff_offered' AND recipient_staff_id=$2::text::uuid AND state NOT IN ('actioned','cancelled')`, id, target)
+	}
+	if err == nil && input.Action == "change_escalation" {
+		// The old contact's outstanding intent no longer represents the current escalation.
+		_, err = tx.Exec(ctx, `UPDATE task_notifications SET state='cancelled',updated_at=clock_timestamp() WHERE task_id=$1 AND purpose='escalated' AND state NOT IN ('actioned','cancelled')`, id)
 	}
 	if err == nil && status != "open" {
 		_, err = tx.Exec(ctx, `UPDATE task_notifications SET state='cancelled',updated_at=clock_timestamp() WHERE task_id=$1 AND state NOT IN ('actioned','cancelled')`, id)
