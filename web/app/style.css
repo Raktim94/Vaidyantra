@@ -236,3 +236,12 @@ textarea { font: inherit; width: 100%; min-width: 0; padding: 9px 12px; border: 
 .rail-language + .rail-note { margin-top: 0; padding-top: 16px; }
 .language-select select { min-height: 36px; padding: 4px 8px; }
 @media (max-width: 800px) { .rail-language { margin: 12px 0 0; padding: 0; } }
+
+.overview-visits { margin-bottom: 20px; }
+.overview-visit-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+.overview-visit-head h3 { margin: 0; }
+.overview-visit-list { list-style: none; padding: 0; margin: 12px 0 0; }
+.overview-visit-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); margin: 0 !important; }
+@media (max-width: 375px) {
+  .overview-grid { grid-template-columns: minmax(0, 1fr); }
+}
