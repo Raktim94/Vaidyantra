@@ -623,3 +623,30 @@ test("language follows the browser preference and can be changed from the menu",
     await browser.close();
   }
 });
+
+test("overview shows a partial failure and keeps the visit queue usable on mobile", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+    page.setDefaultTimeout(10_000);
+    await page.route("**/api/tasks?status=open", route => route.fulfill({ status: 503, json: { error: "Unavailable" } }));
+    await signIn(page, "Demo receptionist");
+    await page.getByText("Some summary figures could not be loaded.").waitFor();
+    await page.getByText("Tasks could not be loaded. Refresh to retry.").waitFor();
+    assert.equal(await page.getByText("Nothing is overdue.").count(), 0);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.getByRole("button", { name: "Open queue", exact: true }).click();
+    await page.getByRole("heading", { name: "Outpatient queue" }).waitFor();
+    await signOut(page);
+    let taskRequests = 0;
+    await page.route("**/api/tasks?status=open", route => { taskRequests++; return route.continue(); });
+    await page.getByRole("button", { name: "Demo reception viewer", exact: true }).click();
+    await page.getByRole("button", { name: "Sign out" }).waitFor();
+    await openTab(page, "Overview");
+    await page.getByRole("heading", { name: "Overview", exact: true }).waitFor();
+    assert.equal(taskRequests, 0);
+    assert.equal(await page.getByText("Open tasks", { exact: true }).count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
