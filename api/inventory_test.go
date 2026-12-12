@@ -344,6 +344,24 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 		INSERT INTO staff_facility(singleton) VALUES(false)`); err != nil {
 		t.Fatal(err)
 	}
+	// The same actor and request key may be used in a different facility.
+	if _, err := tx.Exec(ctx, `INSERT INTO inventory_items(name,form,strength,base_unit,actor_staff_id,instance_id,request_key,facility_id)
+		SELECT i.name,i.form,i.strength,i.base_unit,i.actor_staff_id,i.instance_id,i.request_key,f.id
+		FROM inventory_items i CROSS JOIN staff_facility f WHERE i.id=$1 AND NOT f.singleton`, item.ID); err != nil {
+		t.Fatalf("facility-specific request key: %v", err)
+	}
+	if _, err := tx.Exec(ctx, `SAVEPOINT duplicate_key`); err != nil {
+		t.Fatal(err)
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO inventory_items(name,form,strength,base_unit,actor_staff_id,instance_id,request_key,facility_id)
+		SELECT name,form,strength,base_unit,actor_staff_id,instance_id,request_key,facility_id FROM inventory_items WHERE id=$1`, item.ID)
+	var duplicateErr *pgconn.PgError
+	if !errors.As(err, &duplicateErr) || duplicateErr.ConstraintName != "inventory_items_facility_request_key" {
+		t.Fatalf("same-facility duplicate: %v", err)
+	}
+	if _, err := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT duplicate_key`); err != nil {
+		t.Fatal(err)
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO inventory_receipts(item_id,supplier,delivery_ref,lot,expiry,quantity,condition,actor_staff_id,instance_id,request_key,facility_id)
 		SELECT i.id,'supplier','cross-facility','lot','2030-01-01',1,'intact',i.actor_staff_id,i.instance_id,'cross-facility',f.id FROM inventory_items i CROSS JOIN staff_facility f WHERE i.id=$1 AND NOT f.singleton`, item.ID)
 	var pgErr *pgconn.PgError

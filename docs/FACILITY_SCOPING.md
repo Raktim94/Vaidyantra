@@ -16,6 +16,8 @@ This checklist is an engineering plan, not evidence of implementation or readine
 
 Inventory catalogue, intake, ledger, inspection, dispatch and discrepancy records carry facility ownership, backfilled to the existing singleton. Composite foreign keys keep each child in its parent’s facility. The temporary database default still selects the singleton; it must be replaced with authenticated session scope, and all reads, writes, uniqueness and remaining records must be scoped before multi-facility operation.
 
-Catalogue and receipt list, creation and replay, plus item approval and inspection workflows and their worklist, use the facility from the authenticated staff session. Stock, transfer and discrepancy operations also use the staff facility. Inventory uniqueness rules, other workflow locks, policy/timezone handling and the rest of the application are not yet facility-specific, so this is only a partial boundary.
+Catalogue and receipt list, creation and replay, plus item approval and inspection workflows and their worklist, use the facility from the authenticated staff session. Stock, transfer and discrepancy operations also use the staff facility. Other inventory uniqueness rules, other workflow locks, policy/timezone handling and the rest of the application are not yet facility-specific, so this is only a partial boundary.
 
 The shared workflow helper locks the facility identified by the authenticated session before rechecking that session. Booking and policy publication retain their singleton assumptions; all lock paths must be reviewed together before enabling multiple facilities.
+
+Inventory request keys are unique per facility, instance and staff actor. Other identity and delivery uniqueness rules still require review before multiple facilities are enabled.
