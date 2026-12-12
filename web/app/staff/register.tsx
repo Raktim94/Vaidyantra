@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 type Candidate = { id: number; alias: string; fullName: string | null; birthDate: string | null };
-type Registered = { id: number; alias: string; instance: string };
+import type { Patient } from "../front-desk/model";
 type Intent = { actor: string; instance: string; key: string; body: string };
 const storageKey = "vaidyantra.staff.registration.pending.v1";
 const storagePrefix = `${storageKey}.`;
@@ -11,7 +11,7 @@ const storagePrefix = `${storageKey}.`;
 // Register a patient. When the server finds a possible existing chart it creates
 // nothing and lists candidates; a person reviews them and either opens one or
 // confirms this is a different patient. Nothing is merged or reused.
-export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegistered }: { actor: string; instance: string; csrf: string; onExpired: () => void; onOpenCode: (code: string) => void; onRegistered: (patient: Registered) => void }) {
+export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegistered }: { actor: string; instance: string; csrf: string; onExpired: () => void; onOpenCode: (code: string) => void; onRegistered: (patient: Patient) => void }) {
   const [pending, setPending] = useState<Intent[]>([]);
   const [storageReady, setStorageReady] = useState(false);
   const [rejected, setRejected] = useState(false);
@@ -118,7 +118,7 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
       <label>Birth date (optional) <input type="date" value={born} onChange={(event) => { setBorn(event.target.value); setCandidates([]); }} /></label>
       <button disabled={busy || !storageReady || pending.length > 0 || !/^\d{4}$/.test(code) || (!temporary && !name.trim())}>Register patient</button><p className="help">Enter a four-digit chart code and a name, or choose a temporary chart.</p>
     </fieldset></form>
-    {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
+    {error && <p role="alert">{error}</p>}{message && <p className="success" role="status">{message}</p>}
     {candidates.length > 0 && <div role="group" aria-labelledby="near-heading"><h4 id="near-heading">Possible existing patient</h4>
       <p>Nothing was registered. A chart with the same name, or the same first name and birth date, already exists. Open each record and compare its birth date and contacts before deciding.</p>
       <ul>{candidates.map((item) => <li key={item.id}><strong>{item.fullName || item.alias}</strong> · {item.alias} · Birth date: {item.birthDate || "not recorded"} <button type="button" disabled={busy} onClick={() => onOpenCode(codeOf(item.alias))}>Open record</button></li>)}</ul>

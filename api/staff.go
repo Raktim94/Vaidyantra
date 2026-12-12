@@ -192,6 +192,10 @@ func (a app) requireStaff(required permission, next http.HandlerFunc) http.Handl
 }
 
 func (a app) currentStaff(w http.ResponseWriter, r *http.Request) {
+	if !a.staffAccess {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	principal, token, err := a.staffSession(r)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 401, "A current staff session is required.")

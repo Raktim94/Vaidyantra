@@ -103,7 +103,7 @@ test("a signed-in receptionist can use the front desk for the daily flow", { tim
     await page.getByLabel("New demo patient code").fill("5521");
     await page.getByRole("button", { name: "Register patient" }).click();
     await page.getByText("Patient registered.").waitFor();
-    await page.getByLabel("Find by patient code").fill("5521");
+    await page.getByLabel("Name, patient code or phone").fill("5521");
     await page.getByRole("button", { name: "Find patients" }).click();
     await page.getByLabel("Patient", { exact: true }).selectOption({ label: "Demo Patient 5521" });
     await page.getByLabel("Booking and queue date").fill("2031-04-07");
@@ -132,16 +132,17 @@ test("receptionist and identity steward split identity and caregiver decisions",
       assert.equal(response.status(), 201, await response.text());
       return response.json();
     };
-    const permanent = await create({ code: "6601" });
+    const permanent = await create({ code: "6601", fullName: "Kiran Example" });
     const temporary = await create({ code: "6602", temporary: true });
     const open = async (code) => {
-      await page.getByLabel("Patient code").fill(code);
+      await page.getByLabel("Name, patient code or phone").fill(code);
       await page.getByRole("button", { name: "Find patient" }).click();
       await page.getByRole("button", { name: "Open record" }).click();
     };
 
     // Receptionist: correct a birth date, record a phone, grant and suspend access.
-    await open("6601");
+    await open("kiran");
+    await page.getByRole("heading", { name: /Kiran Example/ }).waitFor();
     await page.getByLabel("Corrected birth date").fill("1990-05-17");
     await page.getByLabel("Reason", { exact: true }).first().fill("Checked against the registration form");
     await page.getByRole("button", { name: "Record correction" }).click();
@@ -151,6 +152,9 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByRole("button", { name: "Add phone number" }).click();
     await page.getByText("Phone number recorded.").waitFor();
     await page.getByText("+919800000001 · self").waitFor();
+
+    await open("+91 98000 00001");
+    await page.getByRole("heading", { name: /Kiran Example/ }).waitFor();
 
     // Replace the number, then remove its replacement; both stay on record.
     await page.getByLabel("Reason to remove or replace a number").fill("Number changed");
@@ -188,6 +192,9 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByRole("button", { name: "Open record" }).click();
     await page.getByText("No birth date recorded.").waitFor();
     assert.equal(await page.getByLabel("Corrected birth date").inputValue(), "");
+    await page.getByLabel("Name, patient code or phone").fill("+919800000001");
+    await page.getByRole("button", { name: "Find patient" }).click();
+    await page.getByText(/No matching patient records/).waitFor();
     await signOut(page);
 
     // Steward: reinstate the grant, then link the temporary chart.
@@ -196,7 +203,7 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByLabel("Reason for suspend, revoke or reinstate").fill("Authority confirmed");
     await page.getByRole("button", { name: "Reinstate" }).click();
     await page.getByText("Access reinstated.").waitFor();
-    await page.getByLabel("Patient code").fill("6602");
+    await page.getByLabel("Name, patient code or phone").fill("6602");
     await page.getByRole("button", { name: "Find patient" }).click();
     await page.getByRole("button", { name: "Open record" }).click();
     await page.getByLabel("Link this temporary chart to patient ID").fill(String(permanent.id));
@@ -343,7 +350,7 @@ test("registration stops at a near match and the receptionist reviews it", { tim
     await page.unroute("**/api/patients");
     await signOut(page);
     await signIn(page, "Demo identity steward", "Patients");
-    await page.getByLabel("Patient code").fill("7743");
+    await page.getByLabel("Name, patient code or phone").fill("7743");
     await page.getByRole("button", { name: "Find patient" }).click();
     await page.getByRole("button", { name: "Open record" }).click();
     await page.getByLabel("Link this temporary chart to patient ID").fill(String(target.id));

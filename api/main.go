@@ -102,6 +102,8 @@ func (a app) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/demo-instance", a.requireStaff(receptionRead, a.demoInstance))
 	mux.HandleFunc("GET /api/patients", a.requireStaff(receptionRead, a.patients))
+	mux.HandleFunc("POST /api/patients/search", a.requireStaff(receptionRead, a.searchPatients))
+	mux.HandleFunc("GET /api/staff/session", a.currentStaff)
 	mux.HandleFunc("POST /api/patients", a.requireStaff(receptionWrite, a.register))
 	mux.HandleFunc("GET /api/appointments", a.requireStaff(receptionRead, a.queue))
 	mux.HandleFunc("GET /api/scheduling-policy", a.requireStaff(scheduleRead, a.scheduling))
@@ -179,7 +181,6 @@ func (a app) routes() *http.ServeMux {
 			mux.HandleFunc("GET /api/staff/demo-accounts", a.demoAccounts)
 			mux.HandleFunc("POST /api/staff/demo-login", a.demoLogin)
 		}
-		mux.HandleFunc("GET /api/staff/session", a.currentStaff)
 		mux.HandleFunc("GET /api/staff/directory", a.requireStaff(staffSelf, a.staffDirectory))
 		mux.HandleFunc("DELETE /api/staff/session", a.requireStaff(staffSelf, a.logoutStaff))
 		mux.HandleFunc("GET /api/scheduling-policy/versions", a.requireStaff(schedulePublish, a.schedulingVersions))

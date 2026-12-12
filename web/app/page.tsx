@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api, ApiError, useResource } from "./front-desk/api";
 import { useBookingRecovery, type BookingIntent } from "./front-desk/booking-recovery";
+import { WorkspaceShell } from "./workspace-shell";
 import { History } from "./front-desk/history";
-import { clockTime, facilityClock, services, statuses, type Appointment, type Patient, type SchedulingPolicy, type Service, type Slot, type Status } from "./front-desk/model";
+import { clockTime, facilityClock, patientLabel, patientSearch, services, statuses, type Appointment, type Patient, type SchedulingPolicy, type Service, type Slot, type Status } from "./front-desk/model";
 
 export default function FrontDesk() {
   const [chosenDate, setDate] = useState<string | null>(null);
@@ -14,6 +15,7 @@ export default function FrontDesk() {
   const [selected, setSelected] = useState<Patient | null>(null);
   const [service, setService] = useState<Service>("general");
   const [slot, setSlot] = useState("");
+  const slotPatient = useRef<Patient | null>(null);
   const [filter, setFilter] = useState<Status | "all">("all");
   const [busy, setBusy] = useState(false);
   const mutationLock = useRef(false);
@@ -30,14 +32,16 @@ export default function FrontDesk() {
   const lastInstance = useRef("");
   const pending = recovery.intents[0] ?? null;
   const paused = !recovery.ready || !demo.ready || Boolean(pending);
-  const patients = useResource<Patient[]>("patients?code=" + encodeURIComponent(patientCode), revision);
+  const search = patientSearch(patientCode);
+  const patients = useResource<Patient[]>(search.path, revision, search.query);
   const queue = useResource<Appointment[]>(date ? "appointments?date=" + date : null, revision);
-  const patient = selected?.instance === demo.data?.id ? selected : null;
   const currentPatients = patients.data?.filter((p) => p.instance === demo.data?.id) ?? [];
+  const soleMatch = patientCode && !/^\+?[\d ().-]{7,}$/.test(patientCode) && currentPatients.length === 1 ? currentPatients[0] : null;
+  const patient = selected?.instance === demo.data?.id ? selected ?? soleMatch : soleMatch;
   const incompatiblePatients = Boolean((selected && !patient) || patients.data?.some((p) => p.instance !== demo.data?.id));
   const availability = useResource<Slot[]>(date && patient ? `availability?date=${date}&service=${service}&patientId=${patient.id}` : null, revision);
   const patientOptions = patient && !currentPatients.some((p) => p.id === patient.id) ? [patient, ...currentPatients] : currentPatients;
-  const selectedSlot = availability.data?.find((item) => item.localTime === slot && item.available);
+  const selectedSlot = slotPatient.current?.id === patient?.id && slotPatient.current?.instance === patient?.instance ? availability.data?.find((item) => item.localTime === slot && item.available) : undefined;
   const rows = queue.data?.filter((item) => filter === "all" || item.status === filter) ?? [];
   const refresh = () => setRevision((value) => value + 1);
 
@@ -98,26 +102,18 @@ export default function FrontDesk() {
     const facilityTime = timeZone ? new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now) : "";
     if (facilityDate && (date < facilityDate || (date === facilityDate && slot < facilityTime)) && !window.confirm("This appointment time has already passed. Continue booking it?")) return;
     const intent = { key: crypto.randomUUID(), instance: patient.instance, data: { patientId: patient.id, service, localTime: date + "T" + slot, policyVersion: selectedSlot.policyVersion } };
-    void change(async () => { recovery.save(intent); await sendBooking(intent); }, `Appointment booked for ${patient.alias} · ${services[service]} · ${date} at ${slot}.`);
+    void change(async () => { recovery.save(intent); await sendBooking(intent); }, `Appointment booked for ${patientLabel(patient)} · ${services[service]} · ${date} at ${slot}.`);
   }
 
   function update(item: Appointment, status: Status) {
     if (paused) return;
-    if (status === "cancelled" && (!clock || !window.confirm(`Cancel ${services[item.service]} for ${item.alias} at ${clock.time(new Date(item.startsAt))}? This releases the slot.`))) return;
+    if (status === "cancelled" && (!clock || !window.confirm(`Cancel ${services[item.service]} for ${patientLabel(item)} at ${clock.time(new Date(item.startsAt))}? This releases the slot.`))) return;
     void change(async () => {
       await api("appointments/" + item.id, undefined, { method: "PATCH", data: { status }, instance: item.instance });
     }, "Appointment marked " + statuses[status].toLowerCase() + ".");
   }
 
-  return <>
-    <a className="skip-link" href="#workspace">Skip to front desk</a>
-    <div className="app-shell">
-      <aside className="rail" aria-label="Workspace navigation">
-        <a className="brand" href="#workspace"><span className="brand-mark" aria-hidden="true">V</span>Vaidyantra</a>
-        <p className="eyebrow">Hospital workspace</p>
-        <nav><a href="#workspace" aria-current="page">Front desk</a><a href="#patient-register">Patient register</a><a href="#appointment-queue">Appointment queue</a><a href="/staff/">Staff workspace</a></nav>
-        <div className="rail-note"><strong>Reception demo</strong><p>Synthetic records only.<br />Local demo · staff workspace needs a staff-mode server.</p></div>
-      </aside>
+  return <WorkspaceShell>
       <main id="workspace" aria-busy={busy}>
         <header className="page-header"><div><p className="eyebrow">Outpatient reception</p><h1>Front desk</h1><p>Find a patient, reserve a time, and manage arrivals.</p></div><span className="demo-label">Synthetic data demo</span></header>
         <div className="day-bar">
@@ -130,31 +126,41 @@ export default function FrontDesk() {
         {demo.error && <p role="alert" className="error">{demo.error.includes("Sign in") ? <>Sign in on the <a href="/staff/">staff workspace</a> to use the front desk.</> : "The demo database could not be identified. Changes are paused. Refresh to retry."}</p>}
         {recovery.error && <p role="alert" className="error">{recovery.error}</p>}
         {pending && <section className="recovery" aria-label="Unconfirmed booking"><h2>Check the booking result</h2><p>Patient reference #{pending.data.patientId} · {services[pending.data.service]} · {pending.data.localTime.replace("T", " at ")}{clock && " · " + clock.name}</p><p>This request is saved in this browser. Retry it to confirm the result; if it never reached the server, this will book the original time. No request is sent automatically. Keep this site’s browser data until recovery is complete.</p><p>{recovery.intents.length} unresolved booking request(s). Resolve each before making other changes.</p><button disabled={busy || !recovery.ready} onClick={() => void change(() => sendBooking(pending), "Booking request confirmed. Check its current status in the queue.")}>Retry original booking</button></section>}
+        <section id="appointment-queue" aria-labelledby="queue-heading">
+          <div className="queue-heading"><div><h2 id="queue-heading">{date && date === today ? "Today’s appointment queue" : "Appointment queue"}</h2><p>{date || "Select a date"}{queue.updated && clock && ` · Updated ${clock.time(queue.updated)}`}</p></div><div className="field"><label htmlFor="queue-status">Show status</label><select id="queue-status" value={filter} onChange={(event) => setFilter(event.target.value as Status | "all")}><option value="all">All statuses</option>{Object.entries(statuses).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></div></div>
+          <div className="queue-summary" aria-label="Queue totals">{(["scheduled", "checked_in", "handed_off"] as const).map((status) => <p key={status}><strong>{queue.ready ? queue.data?.filter((item) => item.status === status).length : "—"}</strong>{statuses[status]}</p>)}</div>
+          {queue.error ? <div className="empty error" role="alert"><h3>Queue unavailable</h3><p>Could not load the appointment queue. Actions are paused until records reload.</p><button className="secondary" onClick={refresh}>Retry queue</button></div> : !date ? <p className="empty">Select a date to view appointments.</p> : queue.loading ? <p className="empty" role="status">Loading appointments…</p> : rows.length === 0 ? <div className="empty"><h3>{queue.data?.length ? "No appointments with this status" : "A clear queue for this date"}</h3><p>{queue.data?.length ? "Choose another status to see the rest of the queue." : "Find a patient and book an available time to get started."}</p></div> :
+          <div className="scroll"><table><caption className="sr-only">Appointments for {date}{clock && ", " + clock.name}</caption><thead><tr><th scope="col">Time</th><th scope="col">Patient / service</th><th scope="col">Status</th><th scope="col">Next action</th></tr></thead>
+            <tbody>{rows.map((item) => <tr key={item.id}>
+              <td className="appointment-time">{clock?.time(new Date(item.startsAt)) ?? item.startsAt}</td><td><strong>{patientLabel(item)}</strong><span className="cell-meta">{services[item.service]} · #{item.id}</span></td><td><span className={`status status-${item.status}`}>{statuses[item.status]}</span></td>
+              <td><div className="row-actions">{item.status === "scheduled" && <><button disabled={busy || paused || !queue.ready} onClick={() => update(item, "checked_in")}>Check in</button><button className="secondary" disabled={busy || paused || !queue.ready || !clock} onClick={() => update(item, "cancelled")}>Cancel</button></>}{(item.status === "checked_in" || item.status === "late") && <button disabled={busy || paused || !queue.ready} onClick={() => update(item, "handed_off")}>Hand off</button>}{item.status === "handed_off" && <span className="help">Reception complete</span>}{(item.status === "cancelled" || item.status === "no_show") && <span className="help">Slot released</span>}</div><History key={`${item.instance}:${item.id}`} id={item.id} instance={item.instance} revision={revision} formatTime={clock?.event} /></td>
+            </tr>)}</tbody></table></div>}
+        </section>
         <div className="controls">
           <section id="patient-register" aria-labelledby="patients-heading">
-            <div className="section-heading"><span className="step">01</span><div><h2 id="patients-heading">Find a patient</h2><p>Use a four digit synthetic patient code.</p></div></div>
-            <form onSubmit={(event) => { event.preventDefault(); setPatientCode(String(new FormData(event.currentTarget).get("patientCode"))); setSelected(null); setSlot(""); }}>
-              <label>Find by patient code<input name="patientCode" pattern="[0-9]{4}" inputMode="numeric" maxLength={4} placeholder="e.g. 0042" disabled={busy || paused} /></label>
+            <div className="section-heading"><span className="step">01</span><div><h2 id="patients-heading">Find a patient</h2><p>Search by name, chart code or full phone number.</p></div></div>
+            <form onSubmit={(event) => { event.preventDefault(); setPatientCode(String(new FormData(event.currentTarget).get("patientCode")).trim()); setSelected(null); setSlot(""); }}>
+              <label>Name, patient code or phone<input name="patientCode" maxLength={120} placeholder="e.g. Sharma or 0042" disabled={busy || paused} /></label>
               <button className="secondary" disabled={busy || paused}>Find patients</button>
             </form>
             <p className="help">Leave blank to show the latest 100 patients.</p>
             {patients.loading && <p role="status">Loading patient register…</p>}
             {patients.error && <p role="alert" className="error">Could not load the patient register. <button className="secondary" onClick={refresh}>Retry register</button></p>}
             {incompatiblePatients && <p role="alert" className="error">Patient records belong to a different demo database. Refresh the patient register before booking.</p>}
-            {patients.ready && !patients.data?.length && <p>No patients found. Check the code or register a new demo patient.</p>}
+            {patients.ready && !patients.data?.length && <p>No patients found. Check the search or register a new demo patient.</p>}
             <div className="register-block"><h3>New patient?</h3><form onSubmit={register}>
               <label>New demo patient code<input value={code} onChange={(event) => setCode(event.target.value)} pattern="[0-9]{4}" inputMode="numeric" maxLength={4} placeholder="0042" required disabled={busy || paused} /></label>
               <button className="secondary" disabled={busy || paused}>Register patient</button>
             </form></div>
           </section>
-          <section aria-labelledby="booking-heading">
+          <section id="book" aria-labelledby="booking-heading">
             <div className="section-heading"><span className="step">02</span><div><h2 id="booking-heading">Book an appointment</h2><p>Availability includes bookings and active holds.</p></div></div>
             <form onSubmit={book} className="booking-form">
               <div className="field"><label htmlFor="booking-patient">Patient</label><select id="booking-patient" value={patient?.id ?? ""} onChange={(event) => { setSelected(patientOptions.find((p) => String(p.id) === event.target.value) ?? null); setSlot(""); }} required disabled={busy || paused || !patients.ready}>
-                <option value="">Select a demo patient</option>{patientOptions.map((p) => <option key={p.id} value={p.id}>{p.alias}</option>)}
+                <option value="">Select a demo patient</option>{patientOptions.map((p) => <option key={p.id} value={p.id}>{patientLabel(p)}</option>)}
               </select></div>
               <div className="field"><label htmlFor="booking-service">Service</label><select id="booking-service" value={service} onChange={(event) => { setService(event.target.value as Service); setSlot(""); }} disabled={busy || paused}>{Object.entries(services).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></div>
-              <div className="field"><label htmlFor="booking-time">Time</label><select id="booking-time" value={selectedSlot ? slot : ""} onChange={(event) => setSlot(event.target.value)} required disabled={busy || paused || !availability.ready}>
+              <div className="field"><label htmlFor="booking-time">Time</label><select id="booking-time" value={selectedSlot ? slot : ""} onChange={(event) => { slotPatient.current = patient; setSlot(event.target.value); }} required disabled={busy || paused || !availability.ready}>
                 <option value="">{availability.loading ? "Checking availability…" : "Select an available time"}</option>
                 {availability.data?.map((item) => <option key={item.localTime} value={item.localTime} disabled={!item.available}>{item.localTime}{item.reason ? ` · ${item.reason}` : ""}</option>)}
               </select></div>
@@ -163,18 +169,7 @@ export default function FrontDesk() {
             </form>
           </section>
         </div>
-        <section id="appointment-queue" aria-labelledby="queue-heading">
-          <div className="queue-heading"><div><h2 id="queue-heading">Appointment queue</h2><p>{date || "Select a date"}{queue.updated && clock && ` · Updated ${clock.time(queue.updated)}`}</p></div><div className="field"><label htmlFor="queue-status">Show status</label><select id="queue-status" value={filter} onChange={(event) => setFilter(event.target.value as Status | "all")}><option value="all">All statuses</option>{Object.entries(statuses).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></div></div>
-          <div className="queue-summary" aria-label="Queue totals">{(["scheduled", "checked_in", "handed_off"] as const).map((status) => <p key={status}><strong>{queue.ready ? queue.data?.filter((item) => item.status === status).length : "—"}</strong>{statuses[status]}</p>)}</div>
-          {queue.error ? <div className="empty error" role="alert"><h3>Queue unavailable</h3><p>Could not load the appointment queue. Actions are paused until records reload.</p><button className="secondary" onClick={refresh}>Retry queue</button></div> : !date ? <p className="empty">Select a date to view appointments.</p> : queue.loading ? <p className="empty" role="status">Loading appointments…</p> : rows.length === 0 ? <div className="empty"><h3>{queue.data?.length ? "No appointments with this status" : "A clear queue for this date"}</h3><p>{queue.data?.length ? "Choose another status to see the rest of the queue." : "Find a patient and book an available time to get started."}</p></div> :
-          <div className="scroll"><table><caption className="sr-only">Appointments for {date}{clock && ", " + clock.name}</caption><thead><tr><th scope="col">Time</th><th scope="col">Patient / service</th><th scope="col">Status</th><th scope="col">Next action</th></tr></thead>
-            <tbody>{rows.map((item) => <tr key={item.id}>
-              <td className="appointment-time">{clock?.time(new Date(item.startsAt)) ?? item.startsAt}</td><td><strong>{item.alias}</strong><span className="cell-meta">{services[item.service]} · #{item.id}</span></td><td><span className={`status status-${item.status}`}>{statuses[item.status]}</span></td>
-              <td><div className="row-actions">{item.status === "scheduled" && <><button disabled={busy || paused || !queue.ready} onClick={() => update(item, "checked_in")}>Check in</button><button className="secondary" disabled={busy || paused || !queue.ready || !clock} onClick={() => update(item, "cancelled")}>Cancel</button></>}{(item.status === "checked_in" || item.status === "late") && <button disabled={busy || paused || !queue.ready} onClick={() => update(item, "handed_off")}>Hand off</button>}{item.status === "handed_off" && <span className="help">Reception complete</span>}{(item.status === "cancelled" || item.status === "no_show") && <span className="help">Slot released</span>}</div><History key={`${item.instance}:${item.id}`} id={item.id} instance={item.instance} revision={revision} formatTime={clock?.event} /></td>
-            </tr>)}</tbody></table></div>}
-        </section>
         <footer>One facility · Synthetic reception demo · Handoff records reception progress, not a completed consultation.</footer>
       </main>
-    </div>
-  </>;
+    </WorkspaceShell>;
 }

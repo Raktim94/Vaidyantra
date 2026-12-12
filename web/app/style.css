@@ -164,3 +164,12 @@ footer { color: var(--muted); font-size: 12px; padding-top: 24px; }
 #staff-workspace [role="tabpanel"] > section > form { margin: 16px 0; }
 #staff-workspace [role="tabpanel"] li { margin: 12px 0; }
 #staff-workspace [role="tabpanel"] li button { margin: 4px; }
+
+#appointment-queue { margin-bottom: 24px; }
+.checkbox-row { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.checkbox-row input { width: auto; min-height: auto; }
+.tab-scroll-hint { display: none; }
+@media (max-width: 600px) {
+ .tab-scroll-hint { display: block; margin-top: 16px; color: var(--secondary); font-size: 13px; }
+ .tab-scroll-hint + .tabs { margin-top: 6px; }
+}

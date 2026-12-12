@@ -3,7 +3,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Register } from "./register";
 
-type Patient = { id: number; alias: string; instance: string };
+import { patientLabel, patientSearch, type Patient } from "../front-desk/model";
 type Amendment = { id: number; field: string; priorValue: string | null; newValue: string; reason: string; recordedAt: string };
 type Contact = { id: number; phone: string; relationship: string; recordedAt: string; status: "current" | "removed" | "replaced"; reason: string | null };
 type Link = { id: number; temporaryPatientId: number; targetPatientId: number; reason: string; recordedAt: string };
@@ -50,8 +50,8 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
   const [scopes, setScopes] = useState<string[]>(["appointments"]);
   const [grantReason, setGrantReason] = useState("");
 
-  async function read<T>(path: string): Promise<T> {
-    const response = await fetch(path, { cache: "no-store" });
+  async function read<T>(path: string, query?: string): Promise<T> {
+    const response = await fetch(path, { cache: "no-store", ...(query === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify({ query }) }) });
     if (response.status === 401) { onExpired(); throw new Error("Your staff session expired."); }
     if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? "Could not load records.");
     return response.json();
@@ -78,7 +78,9 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
   async function findCode(value: string, openOnly = false) {
     setCode(value); setBusy(true); setError(""); setMessage(""); const generation = clearPatient(); setPatients([]);
     try {
-      const found = await read<Patient[]>(`/api/patients?code=${encodeURIComponent(value)}`);
+      const search = patientSearch(value.trim());
+      const found = (await read<Patient[]>("/api/" + search.path, search.query)).filter(item => item.instance === instance);
+      if (!found.length && selection.current === generation) setMessage("No matching patient records. Check the search and try again.");
       if (selection.current !== generation) return;
       setPatients(found);
       if (openOnly && found.length === 1 && await load(found[0], generation)) setPatient(found[0]);
@@ -117,13 +119,14 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
   return <section aria-labelledby="records-heading"><h2 id="records-heading">Patient identity and caregiver access</h2>
     {canWrite && <Register actor={actor} instance={instance} csrf={csrf} onExpired={onExpired} onOpenCode={(value) => void findCode(value, true)} onRegistered={(item) => { setPatients([item]); void choose(item); }} />}
     <form onSubmit={(event) => void find(event)}>
-      <label>Patient code <input value={code} inputMode="numeric" maxLength={4} onChange={(event) => setCode(event.target.value)} /></label>
-      <button disabled={busy || !/^\d{4}$/.test(code)}>Find patient</button>
+      <label>Name, patient code or phone <input value={code} maxLength={120} onChange={(event) => setCode(event.target.value)} /></label>
+      <button disabled={busy || code.trim().length < 2}>Find patient</button>
+    <p className="help">Enter a name, a four-digit chart code or a full phone number. Confirm the patient before opening the chart.</p>
     </form>
     {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
-    {!patient && patients.length > 0 && <ul>{patients.map((item) => <li key={item.id}>{item.alias} <button className="secondary" disabled={busy} onClick={() => void choose(item)}>Open record</button></li>)}</ul>}
+    {!patient && patients.length > 0 && <ul>{patients.map((item) => <li key={item.id}>{patientLabel(item)} <button className="secondary" disabled={busy} onClick={() => void choose(item)}>Open record</button></li>)}</ul>}
     {patient && <>
-      <h3>{patient.alias}</h3>
+      <h3>{patientLabel(patient)}</h3>
       <h4>Birth date</h4>
       <p>{latestBirth ? `Recorded: ${latestBirth}` : "No birth date recorded."}</p>
       {canWrite && <form onSubmit={(event) => { event.preventDefault(); void submit(`/api/patients/${patient.id}/birth-date`, { birthDate, reason: birthReason.trim(), expectedPrior: latestBirth }, "Birth date recorded.", () => { setBirthDate(""); setBirthReason(""); }); }}>

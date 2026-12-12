@@ -14,9 +14,12 @@ export function TabList({ tabs, active, onSelect }: { tabs: Tab[]; active: strin
     event.preventDefault(); onSelect(tabs[next].id);
     document.getElementById(`tab-${tabs[next].id}`)?.focus();
   }
-  return <div className="tabs" role="tablist" aria-label="Staff workspace sections" onKeyDown={onKey}>
+  return <>
+    {tabs.length > 1 && <p className="tab-scroll-hint">Swipe or use the arrow keys to see more sections.</p>}
+    <div className="tabs" role="tablist" aria-label="Staff workspace sections" onKeyDown={onKey}>
     {tabs.map((tab) => <button key={tab.id} id={`tab-${tab.id}`} role="tab" type="button" aria-selected={tab.id === active} aria-controls={`panel-${tab.id}`} tabIndex={tab.id === active ? 0 : -1} onClick={() => onSelect(tab.id)}>{tab.label}</button>)}
-  </div>;
+    </div>
+  </>;
 }
 
 export function TabPanel({ id, active, children }: { id: string; active: string; children: React.ReactNode }) {

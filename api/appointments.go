@@ -17,6 +17,7 @@ type appointment struct {
 	Service  string    `json:"service"`
 	StartsAt time.Time `json:"startsAt"`
 	Status   string    `json:"status"`
+	FullName *string   `json:"fullName,omitempty"`
 }
 
 var requestKey = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
@@ -262,7 +263,7 @@ func (a app) queue(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Select a valid appointment date.")
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT a.id, d.id::text, p.alias, a.service, a.starts_at, a.status
+	rows, err := a.db.Query(r.Context(), `SELECT a.id, d.id::text, p.alias, a.service, a.starts_at, a.status, p.full_name
 		FROM appointments a JOIN patients p ON p.id = a.patient_id CROSS JOIN demo_instance d
 		WHERE a.starts_at >= $1 AND a.starts_at < $2 ORDER BY a.starts_at, a.id`, day, day.AddDate(0, 0, 1))
 	if err != nil {

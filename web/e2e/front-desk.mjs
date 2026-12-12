@@ -14,7 +14,7 @@ test("reception can register, book, check in, and hand off a patient", { timeout
     await page.getByLabel("New demo patient code").fill("0042");
     await page.getByRole("button", { name: "Register patient" }).click();
     await page.getByText("Patient registered.").waitFor();
-    await page.getByLabel("Find by patient code").fill("0042");
+    await page.getByLabel("Name, patient code or phone").fill("0042");
     await page.getByRole("button", { name: "Find patients" }).click();
     await page.getByLabel("Patient", { exact: true }).selectOption({ label: "Demo Patient 0042" });
     await page.getByLabel("Booking and queue date").fill("2030-01-12");
@@ -412,7 +412,7 @@ test("patient search cannot act on an older register while loading", { timeout: 
       catch { /* The obsolete browser request is intentionally aborted. */ }
       finally { finished(); }
     });
-    await page.getByLabel("Find by patient code").fill("0042");
+    await page.getByLabel("Name, patient code or phone").fill("0042");
     await page.getByRole("button", { name: "Find patients", exact: true }).click();
     await began;
     assert.equal(await selector.isDisabled(), true);
@@ -424,18 +424,18 @@ test("patient search cannot act on an older register while loading", { timeout: 
       try { await route.continue(); }
       catch { /* The obsolete browser request is intentionally aborted. */ }
     }, { times: 1 });
-    await page.getByLabel("Find by patient code").fill("");
+    await page.getByLabel("Name, patient code or phone").fill("");
     await page.getByRole("button", { name: "Find patients", exact: true }).click();
     await returnStarted;
     assert.equal(await selector.isDisabled(), true);
     assert.equal(await selector.getByRole("option", { name: "Demo Patient 0042", exact: true }).count(), 0);
-    await page.getByLabel("Find by patient code").fill("0043");
+    await page.getByLabel("Name, patient code or phone").fill("0043");
     await page.getByRole("button", { name: "Find patients", exact: true }).click();
     await selector.getByRole("option", { name: "Demo Patient 0043", exact: true }).waitFor({ state: "attached" });
     release(); await completed;
     await selector.selectOption({ label: "Demo Patient 0043" });
     assert.equal(await selector.getByRole("option", { name: "Demo Patient 0042", exact: true }).count(), 0);
-    await page.getByLabel("Find by patient code").fill("");
+    await page.getByLabel("Name, patient code or phone").fill("");
     await page.getByRole("button", { name: "Find patients", exact: true }).click();
     await selector.getByRole("option", { name: "Demo Patient 0043", exact: true }).waitFor({ state: "attached" });
     await selector.selectOption({ label: "Demo Patient 0043" });
