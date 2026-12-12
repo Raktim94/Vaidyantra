@@ -613,6 +613,12 @@ test("language follows the browser preference and can be changed from the menu",
     await page.getByLabel("আসার কারণ").fill("হঠাৎ বুকে ব্যথা এবং শ্বাসকষ্ট");
     await page.getByRole("button", { name: "প্রস্তাব দিন", exact: true }).click();
     await page.getByText("সম্ভাব্য জরুরি অবস্থা").waitFor();
+    await page.getByRole("tab", { name: "রোগী", exact: true }).click();
+    await page.getByRole("heading", { name: "রোগীর পরিচয় ও পরিচর্যাকারীর প্রবেশাধিকার" }).waitFor();
+    await page.getByRole("heading", { name: "রোগী নিবন্ধন করুন" }).waitFor();
+    await page.getByLabel("নাম, রোগীর কোড বা ফোন").fill("9999");
+    await page.getByRole("button", { name: "রোগী খুঁজুন", exact: true }).click();
+    await page.getByText("কোনো রোগীর রেকর্ড মেলেনি। খোঁজ যাচাই করে আবার চেষ্টা করুন।").waitFor();
     // The menu overrides the browser preference and the choice is remembered.
     await page.getByLabel("Language / ভাষা").selectOption("en");
     await page.getByRole("tab", { name: "Overview" }).waitFor();
