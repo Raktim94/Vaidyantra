@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useT } from "../i18n";
 
 type Account = { subject: string; label: string; role: string };
 
@@ -16,6 +17,7 @@ export const roleSummary: Record<string, string> = {
 // Synthetic sign-in exists only when the loopback demo server enables it. It
 // does not verify anyone's identity; the server chooses the account's role.
 export function DemoSignIn({ onSignedIn }: { onSignedIn: () => void }) {
+  const { t } = useT();
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -36,12 +38,12 @@ export function DemoSignIn({ onSignedIn }: { onSignedIn: () => void }) {
   }
   if (accounts === null) return <p role="status">Checking available sign-in options…</p>;
   if (!accounts.length) return <p>Staff sign-in is unavailable on this server.</p>;
-  return <section aria-labelledby="demo-sign-in-heading"><h2 id="demo-sign-in-heading">Sign in with a synthetic staff account</h2>
+  return <section aria-labelledby="demo-sign-in-heading"><h2 id="demo-sign-in-heading">{t("Sign in with a synthetic staff account")}</h2>
     <p>Demo only. These accounts are not verified identities and must not be used with real patient information.</p>
     {error && <p role="alert">{error}</p>}
     <ul className="staff-account-list">{accounts.map((account) => <li key={account.subject}>
       <button disabled={busy} onClick={() => void signIn(account.subject)}>{account.label}</button>
-      <p>{roleSummary[account.role]}</p>
+      <p>{t(roleSummary[account.role])}</p>
     </li>)}</ul>
   </section>;
 }

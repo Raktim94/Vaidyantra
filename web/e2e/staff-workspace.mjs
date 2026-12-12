@@ -37,6 +37,7 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     // An administrator publishes an absence template and declares the absence.
     await page.getByRole("button", { name: "Demo scheduling administrator", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
+    await openTab(page, "Policy and absences");
     await page.getByLabel("Purpose").selectOption("absence");
     await page.getByLabel("Template text").fill("Your clinician is away that day. Reception will help you rebook.");
     await page.getByRole("button", { name: "Publish template" }).click();
@@ -392,7 +393,7 @@ test("an administrator withdraws a mistaken absence and records an early return"
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10_000);
-    await signIn(page, "Demo scheduling administrator");
+    await signIn(page, "Demo scheduling administrator", "Policy and absences");
     const declare = async (date, reason) => {
       await page.getByLabel("Facility date", { exact: true }).fill(date);
       await page.getByLabel("Provider", { exact: true }).selectOption("general");
@@ -440,9 +441,11 @@ test("staff sections are tabs with keyboard navigation and a shareable link", { 
     page.setDefaultTimeout(10_000);
     await signIn(page, "Demo receptionist");
     const names = await page.getByRole("tab").allTextContents();
-    assert.deepEqual(names, ["Queue", "Follow-up", "Patients", "Tasks", "Cancellation reviews"]);
-    await page.getByRole("tab", { name: "Queue", exact: true }).waitFor();
-    assert.equal(await page.getByRole("tab", { name: "Queue" }).getAttribute("aria-selected"), "true");
+    assert.deepEqual(names, ["Overview", "AI intake", "Queue", "Follow-up", "Patients", "Tasks", "Cancellation reviews"]);
+    await page.getByRole("tab", { name: "Overview", exact: true }).waitFor();
+    assert.equal(await page.getByRole("tab", { name: "Overview" }).getAttribute("aria-selected"), "true");
+    await page.getByRole("heading", { name: "Overview", exact: true }).waitFor();
+    await openTab(page, "Queue");
     assert.equal(await page.getByRole("tabpanel", { name: "Patients", includeHidden: true }).count(), 1);
     assert.equal(await page.getByRole("heading", { name: "Patient identity and caregiver access" }).isVisible(), false);
 
@@ -466,7 +469,7 @@ test("staff sections are tabs with keyboard navigation and a shareable link", { 
     // Roles see only their own sections.
     await page.getByRole("button", { name: "Demo reception viewer", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Queue", "Follow-up", "Patients", "Cancellation reviews"]);
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Queue", "Follow-up", "Patients", "Cancellation reviews"]);
     assert.equal(await page.getByLabel("Action reason or evidence").count(), 0);
     await signOut(page);
     let reviewRequests = 0;
@@ -491,7 +494,8 @@ test("staff sections are tabs with keyboard navigation and a shareable link", { 
     await signOut(page);
     await page.getByRole("button", { name: "Demo scheduling administrator", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Policy and absences"]);
+    await openTab(page, "Policy and absences");
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Policy and absences"]);
   } finally {
     await browser.close();
   }
@@ -503,11 +507,12 @@ test("stores catalogue records an item without creating stock", { timeout: 60_00
     const page = await browser.newPage();
     page.setDefaultTimeout(10_000);
     await signIn(page, "Demo stores manager", "Inventory");
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Inventory"]);
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Inventory"]);
     await signOut(page);
     await page.getByRole("button", { name: "Demo stores viewer", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Inventory"]);
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Inventory"]);
+    await openTab(page, "Inventory");
     await page.getByRole("heading", { name: "Stock and transfers" }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Add item" }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Record receipt" }).count(), 0);
@@ -572,4 +577,49 @@ test("stores catalogue records an item without creating stock", { timeout: 60_00
     await page.reload();
     await page.getByRole("listitem").filter({ hasText: "resolved: Documented shortage" }).waitFor();
   } finally { await browser.close(); }
+});
+
+test("AI intake assistant suggests urgency and never lowers a red flag", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10_000);
+    await signIn(page, "Demo receptionist", "AI intake");
+    await page.getByLabel("Reason for visit").fill("Sudden chest pain and short of breath");
+    await page.getByRole("button", { name: "Suggest", exact: true }).click();
+    const result = page.getByRole("status").filter({ hasText: "Possible emergency" });
+    await result.waitFor();
+    assert.match(await result.textContent(), /Chest pain/);
+    assert.match(await result.textContent(), /not a diagnosis/);
+    await page.getByRole("button", { name: "Mild cough and sore throat for two days" }).click();
+    await page.getByText("No warning signs found").waitFor();
+    assert.equal(await page.getByText("Possible emergency").count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("language follows the browser preference and can be changed from the menu", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ locale: "bn-BD" });
+    const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    await page.goto(`${baseURL}/staff/`);
+    await page.getByRole("button", { name: "Demo receptionist", exact: true }).click();
+    await page.getByRole("tab", { name: "সারসংক্ষেপ" }).waitFor();
+    assert.equal(await page.locator("html").getAttribute("lang"), "bn");
+    await page.getByRole("tab", { name: "এআই ইনটেক" }).click();
+    await page.getByLabel("আসার কারণ").fill("হঠাৎ বুকে ব্যথা এবং শ্বাসকষ্ট");
+    await page.getByRole("button", { name: "প্রস্তাব দিন", exact: true }).click();
+    await page.getByText("সম্ভাব্য জরুরি অবস্থা").waitFor();
+    // The menu overrides the browser preference and the choice is remembered.
+    await page.getByLabel("Language / ভাষা").selectOption("en");
+    await page.getByRole("tab", { name: "Overview" }).waitFor();
+    await page.reload();
+    await page.getByRole("tab", { name: "Overview" }).waitFor();
+    assert.equal(await page.locator("html").getAttribute("lang"), "en");
+  } finally {
+    await browser.close();
+  }
 });

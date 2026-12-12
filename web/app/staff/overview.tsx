@@ -1,0 +1,91 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useT } from "../i18n";
+
+type Visit = { id: number; alias: string; service: string; status: string; startsAt?: string };
+type Task = { id: number; title: string; status: string; overdue: boolean; dueAt: string };
+type Item = { id: number };
+type Review = { id: number; alias: string; reason: string; status: string; overdue?: boolean | null };
+type Data = { today: string; visits: Visit[] | null; queue: number | null; tasks: Task[] | null; items: number | null };
+
+const label = (value: string) => value.replaceAll("_", " ");
+const statusOrder = ["scheduled", "checked_in", "late", "handed_off", "cancelled", "no_show"];
+
+async function read<T>(path: string, onExpired: () => void): Promise<T | null> {
+  const response = await fetch(path, { cache: "no-store" });
+  if (response.status === 401) { onExpired(); throw new Error("expired"); }
+  return response.ok ? response.json() : null;
+}
+
+function Stat({ title, value, tone = "", note }: { title: string; value: number | string | null; tone?: string; note?: string }) {
+  const { t } = useT();
+  return <div className={`stat-card ${tone}`}><span className="stat-title">{t(title)}</span><strong>{value ?? "–"}</strong>{note && <span className="stat-note">{note.endsWith(" overdue") ? `${note.slice(0, -8)} ${t("overdue")}` : t(note)}</span>}</div>;
+}
+
+// A read-only summary built from the same server endpoints the other tabs use.
+// A section that fails to load shows an en dash rather than blocking the rest.
+export function Overview({ role, reviews, onExpired, onOpen }: { role: string; reviews: Review[]; onExpired: () => void; onOpen: (tab: string) => void }) {
+  const { t } = useT();
+  const [data, setData] = useState<Data | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const reception = ["receptionist", "reception_viewer", "identity_steward"].includes(role);
+  const stores = role === "stores_manager" || role === "stores_viewer";
+
+  async function load() {
+    setBusy(true); setError("");
+    try {
+      const policy = await read<{ today: string }>("/api/scheduling-policy", onExpired);
+      const today = policy?.today ?? "";
+      const [visits, queue, tasks, items] = await Promise.all([
+        reception && today ? read<Visit[]>(`/api/appointments?date=${encodeURIComponent(today)}`, onExpired) : null,
+        reception ? read<unknown[]>("/api/outpatient-queue", onExpired) : null,
+        reception ? read<Task[]>("/api/tasks?status=open", onExpired) : null,
+        stores ? read<Item[]>("/api/inventory/items", onExpired) : null,
+      ]);
+      setData({ today, visits, queue: queue ? queue.length : null, tasks, items: items ? items.length : null });
+    } catch (failure) { if (!(failure instanceof Error && failure.message === "expired")) setError(t("Some summary figures could not be loaded.")); }
+    finally { setBusy(false); }
+  }
+  useEffect(() => { void load(); }, []);
+
+  const counts = new Map<string, number>();
+  data?.visits?.forEach((visit) => counts.set(visit.status, (counts.get(visit.status) ?? 0) + 1));
+  const total = data?.visits?.length ?? 0;
+  const statuses = [...statusOrder.filter((s) => counts.has(s)), ...[...counts.keys()].filter((s) => !statusOrder.includes(s))];
+  const overdueTasks = data?.tasks?.filter((task) => task.overdue) ?? [];
+  const urgentReviews = reviews.filter((review) => review.overdue);
+  const waiting = (counts.get("checked_in") ?? 0) + (counts.get("late") ?? 0);
+
+  return <section aria-labelledby="overview-heading">
+    <div className="overview-head"><div><h2 id="overview-heading">{t("Overview")}</h2><p>{data?.today ? `${t("Facility date")} ${data.today} · ${t("Synthetic single facility")}` : t("Synthetic single facility")}</p></div>
+      <button className="secondary" disabled={busy} onClick={() => void load()}>{busy ? t("Refreshing…") : t("Refresh figures")}</button></div>
+    {error && <p role="alert" className="error">{error}</p>}
+    {reception && <>
+      <div className="stat-grid">
+        <Stat title="Appointments today" value={data?.visits ? total : null} />
+        <Stat title="Waiting at desk" value={data?.visits ? waiting : null} tone={waiting ? "warn" : ""} note="Checked in or late" />
+        <Stat title="In outpatient queue" value={data?.queue ?? null} />
+        <Stat title="Open tasks" value={data?.tasks ? data.tasks.length : null} note={data?.tasks ? `${overdueTasks.length} overdue` : undefined} tone={overdueTasks.length ? "danger" : ""} />
+        <Stat title="Cancellation reviews" value={reviews.length} note={`${urgentReviews.length} overdue`} tone={urgentReviews.length ? "danger" : ""} />
+      </div>
+      <div className="overview-grid">
+        <div className="overview-panel"><h3>{t("Today by status")}</h3>
+          {!data?.visits ? <p className="help">{t("Today's appointments are unavailable.")}</p> : total === 0 ? <p className="help">{t("No appointments are booked today.")}</p> :
+            <><div className="status-bar" role="img" aria-label={statuses.map((s) => `${counts.get(s)} ${label(s)}`).join(", ")}>{statuses.map((s) => <span key={s} className={`seg status-${s}`} style={{ flexGrow: counts.get(s) }} />)}</div>
+              <ul className="legend">{statuses.map((s) => <li key={s}><span className={`dot status-${s}`} />{t(label(s))} <strong>{counts.get(s)}</strong></li>)}</ul></>}
+        </div>
+        <div className="overview-panel"><h3>{t("Needs attention")}</h3>
+          {overdueTasks.length + urgentReviews.length === 0 ? <p className="help">{t("Nothing is overdue.")}</p> : <ul className="attention">
+            {overdueTasks.slice(0, 5).map((task) => <li key={`t${task.id}`}><span className="status status-late">{t("Task")}</span> {task.title} <span className="cell-meta">{t("Due")} {new Date(task.dueAt).toLocaleString()}</span></li>)}
+            {urgentReviews.slice(0, 5).map((review) => <li key={`r${review.id}`}><span className="status status-late">{t("Review")}</span> {review.alias} · {review.reason}</li>)}</ul>}
+        </div>
+      </div>
+      <div className="quick-links"><button className="secondary" onClick={() => onOpen("queue")}>{t("Open queue")}</button><button className="secondary" onClick={() => onOpen("patients")}>{t("Find a patient")}</button><button className="secondary" onClick={() => onOpen("follow-up")}>{t("Follow-up")}</button></div>
+    </>}
+    {stores && <div className="stat-grid"><Stat title="Catalogue items" value={data?.items ?? null} /></div>}
+    {role === "scheduling_admin" && <><div className="stat-grid"><Stat title="Facility date" value={data?.today || null} /></div><div className="quick-links"><button className="secondary" onClick={() => onOpen("policy")}>{t("Manage policy and absences")}</button></div></>}
+    {stores && <div className="quick-links"><button className="secondary" onClick={() => onOpen("inventory")}>{t("Open inventory")}</button></div>}
+  </section>;
+}
