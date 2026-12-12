@@ -231,22 +231,31 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 		t.Fatal(err)
 	}
 	post("/api/inventory/discrepancy-events", resolve, other, "other-resolve", 409)
-	resolved := post("/api/inventory/discrepancy-events", resolve, token, "resolve", 201)
-	if post("/api/inventory/discrepancy-events", resolve, token, "resolve", 200) != resolved {
+	reclaim := fmt.Sprintf(`{"discrepancyId":%d,"action":"reclaim","note":"taking over"}`, discrepancyID)
+	post("/api/inventory/discrepancy-events", reclaim, other, "reclaim", 409)
+	if _, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=false WHERE issuer=$1 AND subject='stores'`, issuer); err != nil {
+		t.Fatal(err)
+	}
+	reclaimed := post("/api/inventory/discrepancy-events", reclaim, other, "reclaim", 201)
+	if post("/api/inventory/discrepancy-events", reclaim, other, "reclaim", 200) != reclaimed {
+		t.Fatal("reclaim replay changed")
+	}
+	resolved := post("/api/inventory/discrepancy-events", resolve, other, "resolve", 201)
+	if post("/api/inventory/discrepancy-events", resolve, other, "resolve", 200) != resolved {
 		t.Fatal("resolution replay changed")
 	}
 	if _, err := db.Exec(ctx, `UPDATE inventory_discrepancy_events SET note='changed'`); err == nil {
 		t.Fatal("follow-up was mutable")
 	}
 	list := httptest.NewRequest("GET", "/api/inventory/discrepancies", nil).WithContext(ctx)
-	list.AddCookie(staffSessionCookie(token))
+	list.AddCookie(staffSessionCookie(other))
 	lw := httptest.NewRecorder()
 	staff.routes().ServeHTTP(lw, list)
 	if lw.Code != 200 || !strings.Contains(lw.Body.String(), `"resolutionNote":"documented loss"`) {
 		t.Fatalf("follow-up list: %d %s", lw.Code, lw.Body)
 	}
 	req := httptest.NewRequest("GET", "/api/inventory/stock", nil).WithContext(ctx)
-	req.AddCookie(staffSessionCookie(token))
+	req.AddCookie(staffSessionCookie(other))
 	w := httptest.NewRecorder()
 	staff.routes().ServeHTTP(w, req)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"location":"central","quantity":4`) || !strings.Contains(w.Body.String(), `"location":"ward: Ward A","quantity":5`) || strings.Contains(w.Body.String(), `"location":"in transit"`) {
@@ -270,7 +279,7 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 	} {
 		t.Helper()
 		request := httptest.NewRequest("GET", path, nil).WithContext(ctx)
-		request.AddCookie(staffSessionCookie(token))
+		request.AddCookie(staffSessionCookie(other))
 		response := httptest.NewRecorder()
 		staff.routes().ServeHTTP(response, request)
 		if response.Code != 200 {

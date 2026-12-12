@@ -123,7 +123,7 @@ func (a app) pendingDelays(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := a.db.Query(r.Context(), `
- SELECT a.id,d.id::text,p.alias,a.service,a.starts_at,a.status,
+ SELECT a.id,d.id::text,p.alias,a.service,a.starts_at,a.status,p.full_name,
   last.id,last.minutes,last.uncertain,last.recorded_at
  FROM appointments a JOIN patients p ON p.id=a.patient_id CROSS JOIN demo_instance d
  JOIN LATERAL (SELECT id,minutes,uncertain,recorded_at FROM appointment_delays
@@ -143,7 +143,7 @@ func (a app) pendingDelays(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var item delayed
 		a, e := &item.Appointment, &item.Estimate
-		if err := rows.Scan(&a.ID, &a.Instance, &a.Alias, &a.Service, &a.StartsAt, &a.Status, &e.ID, &e.Minutes, &e.Uncertain, &e.RecordedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.Instance, &a.Alias, &a.Service, &a.StartsAt, &a.Status, &a.FullName, &e.ID, &e.Minutes, &e.Uncertain, &e.RecordedAt); err != nil {
 			databaseError(w, err)
 			return
 		}

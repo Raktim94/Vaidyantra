@@ -76,3 +76,42 @@ func (a app) scheduling(w http.ResponseWriter, r *http.Request) {
 		Today string `json:"today"`
 	}{policy, today})
 }
+
+// Include providers assigned to existing visits as well as those on the
+// effective schedule, since published changes must not hide earlier bookings.
+func (a app) schedulingProviders(w http.ResponseWriter, r *http.Request) {
+	day, err := parseFacilityDate(r.URL.Query().Get("date"), a.zone)
+	if err != nil {
+		problem(w, 400, "Choose a facility date.")
+		return
+	}
+	ctx := r.Context()
+	policy, err := loadSchedulingPolicy(ctx, a.db, day.Format(time.DateOnly), a.zone)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	rows, err := a.db.Query(ctx, `SELECT DISTINCT provider, service FROM (
+  SELECT rule.value->>'provider' AS provider, rule.key AS service
+  FROM facility_scheduling_policies s CROSS JOIN LATERAL jsonb_each(s.capacity) rule
+  WHERE s.version = $1
+  UNION ALL
+  SELECT s.capacity->a.service->>'provider', a.service
+  FROM appointments a JOIN facility_scheduling_policies s ON s.version = a.scheduling_policy_version
+  WHERE a.starts_at >= $2 AND a.starts_at < $3 AND a.status IN ('scheduled', 'checked_in', 'late')
+ ) choices WHERE provider IS NOT NULL ORDER BY provider, service`, policy.Version, day, day.AddDate(0, 0, 1))
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	type assignment struct {
+		Provider string `json:"provider"`
+		Service  string `json:"service"`
+	}
+	choices, err := pgx.CollectRows(rows, pgx.RowToStructByPos[assignment])
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	respond(w, 200, append([]assignment{}, choices...))
+}

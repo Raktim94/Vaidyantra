@@ -11,10 +11,13 @@ test("reception can register, book, check in, and hand off a patient", { timeout
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(8_000);
     await page.goto(baseURL);
+    const navigation = page.getByRole("navigation");
+    await navigation.getByRole("link", { name: "Tasks", exact: true }).waitFor();
+    await navigation.getByRole("link", { name: "Search", exact: true }).click();
     await page.getByLabel("New demo patient code").fill("0042");
     await page.getByRole("button", { name: "Register patient" }).click();
     await page.getByText("Patient registered.").waitFor();
-    await page.getByLabel("Find by patient code").fill("0042");
+    await page.getByLabel("Name, patient code or phone").fill("0042");
     await page.getByRole("button", { name: "Find patients" }).click();
     await page.getByLabel("Patient", { exact: true }).selectOption({ label: "Demo Patient 0042" });
     await page.getByLabel("Booking and queue date").fill("2030-01-12");
@@ -24,7 +27,8 @@ test("reception can register, book, check in, and hand off a patient", { timeout
     const row = page.getByRole("row").filter({ hasText: "Demo Patient 0042" });
     await row.getByRole("cell", { name: "Scheduled", exact: true }).waitFor();
     await row.getByRole("button", { name: "Check in" }).click();
-    await row.getByRole("cell", { name: "Checked in", exact: true }).waitFor();
+    await row.getByText("Checked in", { exact: true }).waitFor();
+    await row.getByText(/Waiting \d+ min/).waitFor();
     await row.getByRole("button", { name: "Hand off" }).click();
     await row.getByRole("cell", { name: "Handed off", exact: true }).waitFor();
     await page.reload();
@@ -412,7 +416,7 @@ test("patient search cannot act on an older register while loading", { timeout: 
       catch { /* The obsolete browser request is intentionally aborted. */ }
       finally { finished(); }
     });
-    await page.getByLabel("Find by patient code").fill("0042");
+    await page.getByLabel("Name, patient code or phone").fill("0042");
     await page.getByRole("button", { name: "Find patients", exact: true }).click();
     await began;
     assert.equal(await selector.isDisabled(), true);
@@ -424,18 +428,18 @@ test("patient search cannot act on an older register while loading", { timeout: 
       try { await route.continue(); }
       catch { /* The obsolete browser request is intentionally aborted. */ }
     }, { times: 1 });
-    await page.getByLabel("Find by patient code").fill("");
+    await page.getByLabel("Name, patient code or phone").fill("");
     await page.getByRole("button", { name: "Find patients", exact: true }).click();
     await returnStarted;
     assert.equal(await selector.isDisabled(), true);
     assert.equal(await selector.getByRole("option", { name: "Demo Patient 0042", exact: true }).count(), 0);
-    await page.getByLabel("Find by patient code").fill("0043");
+    await page.getByLabel("Name, patient code or phone").fill("0043");
     await page.getByRole("button", { name: "Find patients", exact: true }).click();
     await selector.getByRole("option", { name: "Demo Patient 0043", exact: true }).waitFor({ state: "attached" });
     release(); await completed;
     await selector.selectOption({ label: "Demo Patient 0043" });
     assert.equal(await selector.getByRole("option", { name: "Demo Patient 0042", exact: true }).count(), 0);
-    await page.getByLabel("Find by patient code").fill("");
+    await page.getByLabel("Name, patient code or phone").fill("");
     await page.getByRole("button", { name: "Find patients", exact: true }).click();
     await selector.getByRole("option", { name: "Demo Patient 0043", exact: true }).waitFor({ state: "attached" });
     await selector.selectOption({ label: "Demo Patient 0043" });
@@ -493,7 +497,7 @@ test("stale queue actions and history cannot target replacement database records
     assert.deepEqual(events.map((event) => event.status), ["scheduled"]);
     const newRow = page.getByRole("row").filter({ hasText: "Demo Patient 0111" });
     await newRow.getByRole("button", { name: "Check in", exact: true }).click();
-    await newRow.getByRole("cell", { name: "Checked in", exact: true }).waitFor();
+    await newRow.getByText("Checked in", { exact: true }).waitFor();
     await newRow.getByRole("button", { name: "Hand off", exact: true }).click();
     await newRow.getByRole("cell", { name: "Handed off", exact: true }).waitFor();
     await newRow.getByText("History", { exact: false }).click();
@@ -790,12 +794,13 @@ test("staff can begin follow-up for an affected visit without overwriting existi
     const visit = { id: 47, instance: "instance", alias: "Demo Patient 0047", service: "general", status: "scheduled", latestDelayId: 8, latestNoticeId: 9 };
     await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [] }));
     await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
+    await page.route("**/api/scheduling-providers?*", route => route.fulfill({ json: [{ provider: "general", service: "general" }] }));
     await page.route("**/api/appointments/affected?*", route => route.fulfill({ json: [visit] }));
     let submitted;
     await page.route("**/api/appointments/47/delays", async route => { submitted = route.request().postDataJSON(); await route.fulfill({ json: { id: 1 } }); });
     await page.goto(baseURL + "/staff/#follow-up");
     await page.getByLabel("Facility date").fill("2031-02-01");
-    await page.getByLabel("Provider ID for affected visits").fill("general");
+    await page.getByLabel("Provider for affected visits").selectOption("general");
     await page.getByRole("button", { name: "Load follow-up" }).click();
     const response = page.waitForResponse((result) => result.url().endsWith("/api/appointments/47/delays") && result.request().method() === "POST");
     await page.getByRole("button", { name: "Record unknown delay" }).click();
@@ -865,12 +870,13 @@ test("staff rescheduling retries the original destination after a lost response"
     await page.route("**/api/message-templates", route => route.fulfill({ json: [] }));
     await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [] }));
     await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
+    await page.route("**/api/scheduling-providers?*", route => route.fulfill({ json: [{ provider: "general", service: "general" }] }));
     await page.route("**/api/appointments/affected?*", route => route.fulfill({ json: [{ id: 49, instance: "instance", alias: "Demo Patient 0049", service: "general", status: "scheduled", latestDelayId: 0, latestNoticeId: 0 }] }));
     await page.route("**/api/availability?*", route => route.fulfill({ json: [{ localTime: "10:00", policyVersion: 2, available: true }] }));
     const calls = [];
     await page.route("**/api/appointments/49/reschedule", async route => { calls.push({ headers: route.request().headers(), body: route.request().postData() }); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { id: 50 } }); });
     await page.goto(baseURL + "/staff/#follow-up");
-    await page.getByLabel("Facility date").fill("2031-02-01"); await page.getByLabel("Provider ID for affected visits").fill("general");
+    await page.getByLabel("Facility date").fill("2031-02-01"); await page.getByLabel("Provider for affected visits").selectOption("general");
     await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByText("Find a replacement time for Demo Patient 0049").click();
     await page.getByLabel("Replacement date").fill("2031-02-02"); await page.getByRole("button", { name: "Find times" }).click();
@@ -915,7 +921,7 @@ test("scheduling admin publishes a policy with recoverable session-bound retry",
     await page.route("**/api/cancellation-reviews", route => route.fulfill({ status: 403, json: { error: "Forbidden" } }));
     const calls = [];
     await page.route("**/api/queue-policy", async route => { calls.push({ headers: route.request().headers(), body: route.request().postData() }); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { version: 1 } }); });
-    await page.goto(baseURL + "/staff/#follow-up");
+    await page.goto(baseURL + "/staff/#policy");
     await page.getByRole("heading", { name: "Reception policy administration" }).waitFor();
     await page.getByLabel("Policy reason").fill("Approved outpatient queue");
     await page.getByRole("button", { name: "Publish queue policy" }).click();

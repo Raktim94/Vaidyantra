@@ -16,9 +16,10 @@ import (
 var demoCode = regexp.MustCompile(`^[0-9]{4}$`)
 
 type patient struct {
-	ID       int    `json:"id"`
-	Alias    string `json:"alias"`
-	Instance string `json:"instance"`
+	ID       int     `json:"id"`
+	Alias    string  `json:"alias"`
+	Instance string  `json:"instance"`
+	FullName *string `json:"fullName,omitempty"`
 }
 
 func (a app) patients(w http.ResponseWriter, r *http.Request) {
@@ -27,8 +28,43 @@ func (a app) patients(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Enter a four digit patient code.")
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT p.id, p.alias, d.id::text FROM patients p CROSS JOIN demo_instance d
-		WHERE $1 = '' OR alias = 'Demo Patient ' || $1 ORDER BY p.id DESC LIMIT 100`, code)
+	a.listPatients(w, r, code, "", "")
+}
+
+func (a app) searchPatients(w http.ResponseWriter, r *http.Request) {
+	var input struct{ Query string }
+	if !decode(w, r, &input) {
+		return
+	}
+	query := normalizeName(input.Query)
+	switch {
+	case demoCode.MatchString(query):
+		a.listPatients(w, r, query, "", "")
+	case phoneNumber.MatchString(normalizePhone(query)):
+		if !a.staffAccess {
+			problem(w, 403, "Sign in to search by phone.")
+			return
+		}
+		a.listPatients(w, r, "", "", normalizePhone(query))
+	case len([]rune(query)) >= 2 && len(query) <= 120:
+		a.listPatients(w, r, "", query, "")
+	default:
+		problem(w, 400, "Enter at least two letters, a four-digit chart code, or a full phone number.")
+	}
+}
+
+func (a app) listPatients(w http.ResponseWriter, r *http.Request, code, name, phone string) {
+	rows, err := a.db.Query(r.Context(), `SELECT p.id, p.alias, d.id::text, p.full_name
+ FROM patients p CROSS JOIN demo_instance d
+ WHERE ($1 = '' OR p.alias = 'Demo Patient ' || $1)
+   AND ($2 = '' OR strpos(lower(p.full_name), lower($2)) > 0)
+   AND ($3 = '' OR EXISTS (
+       SELECT 1 FROM patient_contacts c
+       WHERE c.patient_id = p.id AND c.instance_id = d.id AND c.kind = 'phone'
+         AND c.value IN ($3, '+' || ltrim($3, '+'), ltrim($3, '+'))
+         AND NOT EXISTS (SELECT 1 FROM patient_contact_events e WHERE e.contact_id = c.id)
+   ))
+ ORDER BY p.id DESC LIMIT 100`, code, name, phone)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -47,6 +83,7 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 		FullName        *string
 		BirthDate       *string
 		ConfirmDistinct bool
+		DistinctReason  string
 		ReviewToken     string
 		ReviewAfter     int
 		Temporary       bool
@@ -96,6 +133,8 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 	}
 	principal, key := requestStaffPrincipal(r), r.Header.Get("Idempotency-Key")
 	var digest string
+	var distinctReason *string
+	input.DistinctReason = strings.TrimSpace(input.DistinctReason)
 	if key != "" && principal.StaffID != "" {
 		if !requestKey.MatchString(key) {
 			problem(w, 400, "Provide a valid registration request key.")
@@ -116,12 +155,13 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 				ConfirmDistinct, Temporary bool
 				ReviewToken                string
 				ReviewAfter                int
-			}{input.Code, name, born, input.ConfirmDistinct, input.Temporary, input.ReviewToken, input.ReviewAfter})
+				DistinctReason             string `json:",omitempty"`
+			}{input.Code, name, born, input.ConfirmDistinct, input.Temporary, input.ReviewToken, input.ReviewAfter, input.DistinctReason})
 		}
 		sum := sha256.Sum256(payload)
 		digest = hex.EncodeToString(sum[:])
 		var savedHash string
-		err = tx.QueryRow(r.Context(), `SELECT q.payload_hash,p.id,p.alias,q.instance_id::text FROM patient_registration_requests q JOIN patients p ON p.id=q.patient_id WHERE q.instance_id=$1::text::uuid AND q.staff_id=$2::text::uuid AND q.request_key=$3`, principal.instanceID, principal.StaffID, key).Scan(&savedHash, &p.ID, &p.Alias, &p.Instance)
+		err = tx.QueryRow(r.Context(), `SELECT q.payload_hash,p.id,p.alias,q.instance_id::text,p.full_name FROM patient_registration_requests q JOIN patients p ON p.id=q.patient_id WHERE q.instance_id=$1::text::uuid AND q.staff_id=$2::text::uuid AND q.request_key=$3`, principal.instanceID, principal.StaffID, key).Scan(&savedHash, &p.ID, &p.Alias, &p.Instance, &p.FullName)
 		if err == nil {
 			if savedHash != digest {
 				problem(w, 409, "This registration key was already used for different details.")
@@ -138,18 +178,29 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 	if name != nil {
 		// Hash the complete ordered set while keeping only one page in memory.
 		// A changed set restarts review and cannot be confirmed from a stale page.
-		rows, qerr := tx.Query(r.Context(), `SELECT id, alias, full_name, to_char(birth_date,'YYYY-MM-DD') FROM patients
+		rows, qerr := tx.Query(r.Context(), `SELECT p.id, p.alias, p.full_name, to_char(p.birth_date,'YYYY-MM-DD'),
+ CASE WHEN $3 THEN (SELECT to_char(max(a.starts_at) AT TIME ZONE $4::text,'YYYY-MM-DD')
+      FROM appointments a WHERE a.patient_id=p.id AND a.status='handed_off') END,
+ ARRAY(SELECT DISTINCT right(c.value,4) FROM patient_contacts c JOIN demo_instance d ON d.id=c.instance_id
+       WHERE $3 AND c.patient_id=p.id AND c.kind='phone'
+         AND NOT EXISTS (SELECT 1 FROM patient_contact_events e WHERE e.contact_id=c.id)
+       ORDER BY 1 LIMIT 3)
+ FROM patients p
  WHERE lower(regexp_replace(btrim(full_name),'\s+',' ','g')) = lower($1)
     OR ($2::date IS NOT NULL AND birth_date = $2::date AND full_name IS NOT NULL
         AND split_part(lower(btrim(full_name)),' ',1) = split_part(lower($1),' ',1))
- ORDER BY id`, *name, born)
+ ORDER BY p.id`, *name, born, principal.StaffID != "", a.zone.String())
 		if qerr != nil {
 			databaseError(w, qerr)
 			return
 		}
 		type candidate struct {
-			ID    int    `json:"id"`
-			Alias string `json:"alias"`
+			ID            int      `json:"id"`
+			Alias         string   `json:"alias"`
+			FullName      *string  `json:"fullName"`
+			BirthDate     *string  `json:"birthDate"`
+			LastHandoff   *string  `json:"lastHandoff,omitempty"`
+			PhoneSuffixes []string `json:"phoneSuffixes,omitempty"`
 		}
 		first, page := []candidate{}, []candidate{}
 		hash := sha256.New()
@@ -160,15 +211,10 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 		var firstPrefix, pagePrefix, cursorPrefix []byte
 		for rows.Next() {
 			var item candidate
-			var full, birth *string
-			if qerr = rows.Scan(&item.ID, &item.Alias, &full, &birth); qerr != nil {
+			if qerr = rows.Scan(&item.ID, &item.Alias, &item.FullName, &item.BirthDate, &item.LastHandoff, &item.PhoneSuffixes); qerr != nil {
 				break
 			}
-			data, _ := json.Marshal(struct {
-				ID          int
-				Alias       string
-				Full, Birth *string
-			}{item.ID, item.Alias, full, birth})
+			data, _ := json.Marshal(item)
 			hash.Write(data)
 			hash.Write([]byte{'\n'})
 			if len(first) < 11 {
@@ -226,6 +272,13 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 			}{"Possible existing patient. Review the listed records before registering separately.", page, more, tokenFor(pagePrefix), restarted})
 			return
 		}
+		if count > 0 && principal.StaffID != "" {
+			if key == "" || input.DistinctReason == "" || len(input.DistinctReason) > 500 {
+				problem(w, 400, "Provide a reason of up to 500 bytes and a registration request key.")
+				return
+			}
+			distinctReason = &input.DistinctReason
+		}
 	}
 
 	err = tx.QueryRow(r.Context(), `WITH registered AS (
@@ -241,7 +294,7 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if digest != "" {
-		if _, err = tx.Exec(r.Context(), `INSERT INTO patient_registration_requests(instance_id,staff_id,request_key,payload_hash,patient_id) VALUES($1::text::uuid,$2::text::uuid,$3,$4,$5)`, principal.instanceID, principal.StaffID, key, digest, p.ID); err != nil {
+		if _, err = tx.Exec(r.Context(), `INSERT INTO patient_registration_requests(instance_id,staff_id,request_key,payload_hash,patient_id,distinct_reason) VALUES($1::text::uuid,$2::text::uuid,$3,$4,$5,$6)`, principal.instanceID, principal.StaffID, key, digest, p.ID, distinctReason); err != nil {
 			databaseError(w, err)
 			return
 		}
@@ -251,6 +304,7 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setAuditRequestID(w, requestID)
+	p.FullName = name
 	respond(w, 201, p)
 }
 
