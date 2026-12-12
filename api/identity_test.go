@@ -95,9 +95,12 @@ func checkPatientAmendments(t *testing.T, ctx context.Context, db *pgxpool.Pool,
 func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff app, reception, instance string) {
 	t.Helper()
 	handler := staff.routes()
+	request := 0
 	post := func(body string, want int) string {
 		t.Helper()
 		r := httptest.NewRequest("POST", "/api/patients", strings.NewReader(body)).WithContext(ctx)
+		request++
+		r.Header.Set("Idempotency-Key", fmt.Sprintf("near-match-%d", request))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Demo-Instance", instance)
 		r.AddCookie(staffSessionCookie(reception))
@@ -134,7 +137,13 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 	if err := json.Unmarshal([]byte(review), &firstReview); err != nil {
 		t.Fatal(err)
 	}
-	post(fmt.Sprintf(`{"code":"7702","fullName":"asha rao","confirmDistinct":true,"reviewToken":%q,"reviewAfter":%d}`, firstReview.ReviewToken, firstReview.Candidates[len(firstReview.Candidates)-1].ID), 201)
+	separate := fmt.Sprintf(`{"code":"7702","fullName":"asha rao","confirmDistinct":true,"distinctReason":"Confirmed a different birth date","reviewToken":%q,"reviewAfter":%d}`, firstReview.ReviewToken, firstReview.Candidates[len(firstReview.Candidates)-1].ID)
+	post(strings.Replace(separate, "Confirmed a different birth date", "", 1), 400)
+	post(separate, 201)
+	var reason string
+	if err := db.QueryRow(ctx, `SELECT q.distinct_reason FROM patient_registration_requests q JOIN patients p ON p.id=q.patient_id WHERE p.alias='Demo Patient 7702'`).Scan(&reason); err != nil || reason != "Confirmed a different birth date" {
+		t.Fatalf("missing separate registration reason: %q, %v", reason, err)
+	}
 	// Pages are complete before confirmation; a changed match set restarts review.
 	func() {
 		defer func() {
@@ -168,20 +177,20 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 			t.Fatal("first page incomplete or chart created")
 		}
 		cursor := first.Candidates[len(first.Candidates)-1].ID
-		premature := fmt.Sprintf(`{"code":"7815","fullName":"Common Test Name","confirmDistinct":true,"reviewToken":%q,"reviewAfter":%d}`, first.ReviewToken, cursor)
+		premature := fmt.Sprintf(`{"code":"7815","fullName":"Common Test Name","confirmDistinct":true,"distinctReason":"Confirmed a different birth date","reviewToken":%q,"reviewAfter":%d}`, first.ReviewToken, cursor)
 		second := parse(post(premature, 409))
 		if second.More || len(second.Candidates) != 1 {
 			t.Fatal("last page not returned")
 		}
 		last := second.Candidates[0].ID
-		skipped := parse(post(fmt.Sprintf(`{"code":"7815","fullName":"Common Test Name","confirmDistinct":true,"reviewToken":%q,"reviewAfter":%d}`, first.ReviewToken, last), 409))
+		skipped := parse(post(fmt.Sprintf(`{"code":"7815","fullName":"Common Test Name","confirmDistinct":true,"distinctReason":"Confirmed a different birth date","reviewToken":%q,"reviewAfter":%d}`, first.ReviewToken, last), 409))
 		if !skipped.Restarted {
 			t.Fatal("first-page token accepted for a later cursor")
 		}
 		if _, err := db.Exec(ctx, `INSERT INTO patients(alias, full_name) VALUES ('Demo Patient 7811', 'Common Test Name')`); err != nil {
 			t.Fatal(err)
 		}
-		stale := fmt.Sprintf(`{"code":"7815","fullName":"Common Test Name","confirmDistinct":true,"reviewToken":%q,"reviewAfter":%d}`, second.ReviewToken, last)
+		stale := fmt.Sprintf(`{"code":"7815","fullName":"Common Test Name","confirmDistinct":true,"distinctReason":"Confirmed a different birth date","reviewToken":%q,"reviewAfter":%d}`, second.ReviewToken, last)
 		restarted := parse(post(stale, 409))
 		if !restarted.Restarted || !restarted.More || len(restarted.Candidates) != 10 {
 			t.Fatal("changed set did not restart")
@@ -192,7 +201,7 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 			t.Fatal("last page incomplete")
 		}
 		last = second.Candidates[len(second.Candidates)-1].ID
-		post(fmt.Sprintf(`{"code":"7815","fullName":"Common Test Name","confirmDistinct":true,"reviewToken":%q,"reviewAfter":%d}`, second.ReviewToken, last), 201)
+		post(fmt.Sprintf(`{"code":"7815","fullName":"Common Test Name","confirmDistinct":true,"distinctReason":"Confirmed a different birth date","reviewToken":%q,"reviewAfter":%d}`, second.ReviewToken, last), 201)
 	}()
 
 	// Unrelated people and legacy code-only registration are unaffected.

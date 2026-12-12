@@ -37,12 +37,13 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     // An administrator publishes an absence template and declares the absence.
     await page.getByRole("button", { name: "Demo scheduling administrator", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
+    await openTab(page, "Policy and absences");
     await page.getByLabel("Purpose").selectOption("absence");
     await page.getByLabel("Template text").fill("Your clinician is away that day. Reception will help you rebook.");
     await page.getByRole("button", { name: "Publish template" }).click();
     await page.getByText("Published.").waitFor();
-    await page.getByLabel("Provider ID", { exact: true }).fill("general");
     await page.getByLabel("Facility date").fill(date);
+    await page.getByLabel("Provider", { exact: true }).selectOption("general");
     await page.getByRole("button", { name: "Declare absence" }).click();
     await page.getByText("Published.").waitFor();
     await signOut(page);
@@ -61,7 +62,7 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     await page.getByRole("button", { name: "Sign out" }).waitFor();
     await openTab(page, "Follow-up");
     await page.getByRole("tabpanel", { name: "Follow-up" }).getByLabel("Facility date").fill(date);
-    await page.getByLabel("Provider ID for affected visits").fill("general");
+    await page.getByLabel("Provider for affected visits").selectOption("general");
     await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByText(/A clinician absence is declared/).waitFor();
     const row = page.getByRole("listitem").filter({ hasText: "Demo Patient 7731" });
@@ -79,7 +80,7 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     await page.getByRole("button", { name: "Sign out" }).waitFor();
     await openTab(page, "Follow-up");
     await page.getByRole("tabpanel", { name: "Follow-up" }).getByLabel("Facility date").fill(date);
-    await page.getByLabel("Provider ID for affected visits").fill("general");
+    await page.getByLabel("Provider for affected visits").selectOption("general");
     await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByLabel("Absence message template").selectOption({ index: 1 });
     const all = page.getByRole("button", { name: "Draft absence notices for all 2 affected visits" });
@@ -103,16 +104,27 @@ test("a signed-in receptionist can use the front desk for the daily flow", { tim
     await page.getByLabel("New demo patient code").fill("5521");
     await page.getByRole("button", { name: "Register patient" }).click();
     await page.getByText("Patient registered.").waitFor();
-    await page.getByLabel("Find by patient code").fill("5521");
+    await page.getByLabel("Name, patient code or phone").fill("5521");
     await page.getByRole("button", { name: "Find patients" }).click();
     await page.getByLabel("Patient", { exact: true }).selectOption({ label: "Demo Patient 5521" });
     await page.getByLabel("Booking and queue date").fill("2031-04-07");
     await page.getByLabel("Time", { exact: true }).selectOption("08:00");
     await page.getByRole("button", { name: "Book appointment" }).click();
-    const row = page.getByRole("row").filter({ hasText: "Demo Patient 5521" });
+    await page.getByRole("link", { name: "Reschedule this appointment" }).click();
+    await page.getByText("Find a replacement time for Demo Patient 5521").click();
+    await page.getByLabel("Replacement date").fill("2031-04-07");
+    await page.getByRole("button", { name: "Find times" }).click();
+    await page.getByLabel("Replacement time").selectOption("09:00");
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Move appointment" }).click();
+    await page.getByText("Appointment rescheduled.").waitFor();
+    await page.goto(baseURL);
+    await page.getByLabel("Booking and queue date").fill("2031-04-07");
+    const row = page.getByRole("row").filter({ hasText: "Demo Patient 5521" })
+      .filter({ has: page.getByRole("cell", { name: "Scheduled", exact: true }) });
     await row.getByRole("cell", { name: "Scheduled", exact: true }).waitFor();
     await row.getByRole("button", { name: "Check in" }).click();
-    await row.getByRole("cell", { name: "Checked in", exact: true }).waitFor();
+    await page.getByRole("row").filter({ hasText: "Demo Patient 5521" }).getByText("Checked in", { exact: true }).waitFor();
   } finally {
     await browser.close();
   }
@@ -132,16 +144,17 @@ test("receptionist and identity steward split identity and caregiver decisions",
       assert.equal(response.status(), 201, await response.text());
       return response.json();
     };
-    const permanent = await create({ code: "6601" });
+    const permanent = await create({ code: "6601", fullName: "Kiran Example" });
     const temporary = await create({ code: "6602", temporary: true });
     const open = async (code) => {
-      await page.getByLabel("Patient code").fill(code);
+      await page.getByLabel("Name, patient code or phone").fill(code);
       await page.getByRole("button", { name: "Find patient" }).click();
       await page.getByRole("button", { name: "Open record" }).click();
     };
 
     // Receptionist: correct a birth date, record a phone, grant and suspend access.
-    await open("6601");
+    await open("kiran");
+    await page.getByRole("heading", { name: /Kiran Example/ }).waitFor();
     await page.getByLabel("Corrected birth date").fill("1990-05-17");
     await page.getByLabel("Reason", { exact: true }).first().fill("Checked against the registration form");
     await page.getByRole("button", { name: "Record correction" }).click();
@@ -151,6 +164,9 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByRole("button", { name: "Add phone number" }).click();
     await page.getByText("Phone number recorded.").waitFor();
     await page.getByText("+919800000001 · self").waitFor();
+
+    await open("+91 98000 00001");
+    await page.getByRole("heading", { name: /Kiran Example/ }).waitFor();
 
     // Replace the number, then remove its replacement; both stay on record.
     await page.getByLabel("Reason to remove or replace a number").fill("Number changed");
@@ -188,6 +204,9 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByRole("button", { name: "Open record" }).click();
     await page.getByText("No birth date recorded.").waitFor();
     assert.equal(await page.getByLabel("Corrected birth date").inputValue(), "");
+    await page.getByLabel("Name, patient code or phone").fill("+919800000001");
+    await page.getByRole("button", { name: "Find patient" }).click();
+    await page.getByText(/No matching patient records/).waitFor();
     await signOut(page);
 
     // Steward: reinstate the grant, then link the temporary chart.
@@ -196,7 +215,7 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByLabel("Reason for suspend, revoke or reinstate").fill("Authority confirmed");
     await page.getByRole("button", { name: "Reinstate" }).click();
     await page.getByText("Access reinstated.").waitFor();
-    await page.getByLabel("Patient code").fill("6602");
+    await page.getByLabel("Name, patient code or phone").fill("6602");
     await page.getByRole("button", { name: "Find patient" }).click();
     await page.getByRole("button", { name: "Open record" }).click();
     await page.getByLabel("Link this temporary chart to patient ID").fill(String(permanent.id));
@@ -218,6 +237,18 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     await signIn(otherPage, "Second demo receptionist", "Tasks");
 
     await signIn(page, "Demo receptionist", "Tasks");
+    const api = page.context().request;
+    const session = await (await api.get(baseURL + "/api/staff/session")).json();
+    const headers = { ...json, "X-CSRF-Token": session.csrfToken, "Demo-Instance": session.instance };
+    const registration = await api.post(baseURL + "/api/patients", { headers, data: { code: "6644", fullName: "Hari Example" } });
+    assert.equal(registration.status(), 201);
+    const patient = await registration.json();
+    const booking = await api.post(baseURL + "/api/appointments", { headers, data: { patientId: patient.id, service: "general", localTime: "2031-03-15T09:00" } });
+    assert.equal(booking.status(), 201);
+    await page.getByText("Attach an appointment (optional)", { exact: true }).click();
+    await page.getByLabel("Visit date").fill("2031-03-15");
+    await page.getByLabel("Appointment", { exact: true }).selectOption(String((await booking.json()).id));
+    await page.getByText(/Visit: Hari Example/).waitFor();
     await page.getByLabel("Title").fill("Call the family about the rebooked visit");
     await page.getByLabel("Due", { exact: true }).fill(new Date(Date.now() + 86_400_000).toISOString().slice(0, 16));
     await page.getByRole("button", { name: "Create task" }).click();
@@ -268,12 +299,16 @@ test("registration stops at a near match and the receptionist reviews it", { tim
     await register.getByText("Demo Patient 7741").waitFor();
     assert.equal(await page.getByText("Registered Demo Patient 7742.").count(), 0);
 
+    await register.getByText("Meera Nair", { exact: true }).waitFor();
+    await register.getByText(/Birth date: 2016-04-02/).waitFor();
     // The candidate can be opened for comparison.
     await register.getByRole("button", { name: "Open record" }).click();
     await page.getByText("Recorded: 2016-04-02").waitFor();
 
     // After review, a different person is registered separately.
     await fill("7742", "Meera Nair", "2011-09-09");
+    await register.getByLabel("Reason for a separate chart").fill("Confirmed a different birth date");
+    page.once("dialog", dialog => dialog.accept());
     await register.getByRole("button", { name: /different person/ }).click();
     await page.getByText("Registered Demo Patient 7742.").waitFor();
 
@@ -324,6 +359,7 @@ test("registration stops at a near match and the receptionist reviews it", { tim
     await register.getByRole("button", { name: "Load more possible matches" }).click();
     await register.getByText("Demo Patient 7801").waitFor();
     assert.equal(await register.getByRole("button", { name: "Open record" }).count(), 11);
+    await register.getByLabel("Reason for a separate chart").fill("Confirmed a different identity");
     assert.equal(await register.getByRole("button", { name: /different person/ }).isEnabled(), true);
     // A recovered later-page request cannot substitute for pages lost on reload.
     interruptNextPage = true;
@@ -340,7 +376,7 @@ test("registration stops at a near match and the receptionist reviews it", { tim
     await page.unroute("**/api/patients");
     await signOut(page);
     await signIn(page, "Demo identity steward", "Patients");
-    await page.getByLabel("Patient code").fill("7743");
+    await page.getByLabel("Name, patient code or phone").fill("7743");
     await page.getByRole("button", { name: "Find patient" }).click();
     await page.getByRole("button", { name: "Open record" }).click();
     await page.getByLabel("Link this temporary chart to patient ID").fill(String(target.id));
@@ -357,10 +393,10 @@ test("an administrator withdraws a mistaken absence and records an early return"
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10_000);
-    await signIn(page, "Demo scheduling administrator");
+    await signIn(page, "Demo scheduling administrator", "Policy and absences");
     const declare = async (date, reason) => {
-      await page.getByLabel("Provider ID", { exact: true }).fill("general");
       await page.getByLabel("Facility date", { exact: true }).fill(date);
+      await page.getByLabel("Provider", { exact: true }).selectOption("general");
       await page.locator("select").filter({ has: page.locator("option[value=training]") }).first().selectOption(reason);
       await page.getByRole("button", { name: "Declare absence" }).click();
       await page.getByText("Published.").waitFor();
@@ -405,9 +441,11 @@ test("staff sections are tabs with keyboard navigation and a shareable link", { 
     page.setDefaultTimeout(10_000);
     await signIn(page, "Demo receptionist");
     const names = await page.getByRole("tab").allTextContents();
-    assert.deepEqual(names, ["Queue", "Follow-up", "Patients", "Tasks", "Cancellation reviews"]);
-    await page.getByRole("tab", { name: "Queue", exact: true }).waitFor();
-    assert.equal(await page.getByRole("tab", { name: "Queue" }).getAttribute("aria-selected"), "true");
+    assert.deepEqual(names, ["Overview", "AI intake", "Queue", "Follow-up", "Patients", "Tasks", "Cancellation reviews"]);
+    await page.getByRole("tab", { name: "Overview", exact: true }).waitFor();
+    assert.equal(await page.getByRole("tab", { name: "Overview" }).getAttribute("aria-selected"), "true");
+    await page.getByRole("heading", { name: "Overview", exact: true }).waitFor();
+    await openTab(page, "Queue");
     assert.equal(await page.getByRole("tabpanel", { name: "Patients", includeHidden: true }).count(), 1);
     assert.equal(await page.getByRole("heading", { name: "Patient identity and caregiver access" }).isVisible(), false);
 
@@ -431,7 +469,7 @@ test("staff sections are tabs with keyboard navigation and a shareable link", { 
     // Roles see only their own sections.
     await page.getByRole("button", { name: "Demo reception viewer", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Queue", "Follow-up", "Patients", "Cancellation reviews"]);
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Queue", "Follow-up", "Patients", "Cancellation reviews"]);
     assert.equal(await page.getByLabel("Action reason or evidence").count(), 0);
     await signOut(page);
     let reviewRequests = 0;
@@ -456,7 +494,8 @@ test("staff sections are tabs with keyboard navigation and a shareable link", { 
     await signOut(page);
     await page.getByRole("button", { name: "Demo scheduling administrator", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Policy and absences"]);
+    await openTab(page, "Policy and absences");
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Policy and absences"]);
   } finally {
     await browser.close();
   }
@@ -468,11 +507,12 @@ test("stores catalogue records an item without creating stock", { timeout: 60_00
     const page = await browser.newPage();
     page.setDefaultTimeout(10_000);
     await signIn(page, "Demo stores manager", "Inventory");
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Inventory"]);
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Inventory"]);
     await signOut(page);
     await page.getByRole("button", { name: "Demo stores viewer", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Inventory"]);
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Inventory"]);
+    await openTab(page, "Inventory");
     await page.getByRole("heading", { name: "Stock and transfers" }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Add item" }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Record receipt" }).count(), 0);
@@ -537,4 +577,49 @@ test("stores catalogue records an item without creating stock", { timeout: 60_00
     await page.reload();
     await page.getByRole("listitem").filter({ hasText: "resolved: Documented shortage" }).waitFor();
   } finally { await browser.close(); }
+});
+
+test("AI intake assistant suggests urgency and never lowers a red flag", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10_000);
+    await signIn(page, "Demo receptionist", "AI intake");
+    await page.getByLabel("Reason for visit").fill("Sudden chest pain and short of breath");
+    await page.getByRole("button", { name: "Suggest", exact: true }).click();
+    const result = page.getByRole("status").filter({ hasText: "Possible emergency" });
+    await result.waitFor();
+    assert.match(await result.textContent(), /Chest pain/);
+    assert.match(await result.textContent(), /not a diagnosis/);
+    await page.getByRole("button", { name: "Mild cough and sore throat for two days" }).click();
+    await page.getByText("No warning signs found").waitFor();
+    assert.equal(await page.getByText("Possible emergency").count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("language follows the browser preference and can be changed from the menu", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ locale: "bn-BD" });
+    const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    await page.goto(`${baseURL}/staff/`);
+    await page.getByRole("button", { name: "Demo receptionist", exact: true }).click();
+    await page.getByRole("tab", { name: "সারসংক্ষেপ" }).waitFor();
+    assert.equal(await page.locator("html").getAttribute("lang"), "bn");
+    await page.getByRole("tab", { name: "এআই ইনটেক" }).click();
+    await page.getByLabel("আসার কারণ").fill("হঠাৎ বুকে ব্যথা এবং শ্বাসকষ্ট");
+    await page.getByRole("button", { name: "প্রস্তাব দিন", exact: true }).click();
+    await page.getByText("সম্ভাব্য জরুরি অবস্থা").waitFor();
+    // The menu overrides the browser preference and the choice is remembered.
+    await page.getByLabel("Language / ভাষা").selectOption("en");
+    await page.getByRole("tab", { name: "Overview" }).waitFor();
+    await page.reload();
+    await page.getByRole("tab", { name: "Overview" }).waitFor();
+    assert.equal(await page.locator("html").getAttribute("lang"), "en");
+  } finally {
+    await browser.close();
+  }
 });

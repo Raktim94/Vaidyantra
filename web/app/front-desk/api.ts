@@ -7,13 +7,13 @@ export class ApiError extends Error {
 }
 
 // Staff mode requires the session's CSRF token on writes. The token endpoint
-// does not exist in anonymous demo mode, so its absence simply means no token.
+// returns no content in anonymous demo mode.
 let csrf: string | undefined;
 async function csrfHeader(signal?: AbortSignal): Promise<Record<string, string>> {
   if (!csrf) {
     try {
       const response = await fetch("/api/staff/session", { signal, cache: "no-store" });
-      if (response.ok) csrf = (await response.json()).csrfToken;
+      if (response.status === 200) csrf = (await response.json()).csrfToken;
     } catch { /* a failed lookup leaves the write to be rejected by the server */ }
   }
   return csrf ? { "X-CSRF-Token": csrf } : {};
@@ -42,13 +42,13 @@ export async function api<T>(path: string, signal?: AbortSignal, change?: { meth
 }
 
 // Returning to an earlier filter still starts a fresh request.
-export function useResource<T>(path: string | null, revision: number) {
-  const request = useMemo(() => ({ path, revision }), [path, revision]);
+export function useResource<T>(path: string | null, revision: number, query?: string) {
+  const request = useMemo(() => ({ path, revision, query }), [path, revision, query]);
   const [state, setState] = useState<{ request: typeof request; data?: T; error?: string; updated?: Date }>();
   useEffect(() => {
     if (!request.path) return;
     const controller = new AbortController();
-    api<T>(request.path, controller.signal).then((data) => {
+    api<T>(request.path, controller.signal, request.query === undefined ? undefined : { method: "POST", data: { query: request.query } }).then((data) => {
       if (!controller.signal.aborted) setState({ request, data, updated: new Date() });
     }).catch((error) => {
       if (!controller.signal.aborted) setState({ request, error: error instanceof Error ? error.message : "Could not load records." });

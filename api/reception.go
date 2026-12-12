@@ -24,7 +24,7 @@ func (a app) demoInstance(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	respond(w, 200, map[string]string{"id": id})
+	respond(w, 200, map[string]any{"id": id, "canWrite": !a.staffAccess || requestStaffPrincipal(r).allows(receptionWrite), "staffMode": a.staffAccess})
 }
 
 // Bind references to the database that supplied them, including while a write commits.
@@ -92,6 +92,7 @@ func (a app) availability(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 	data := make([]slot, 0, (policy.ClosesMinute-policy.OpensMinute)/policy.SlotMinutes)
+	now := time.Now()
 	for rows.Next() {
 		var minute int
 		item := slot{PolicyVersion: policy.Version, DurationMinutes: duration}
@@ -100,6 +101,9 @@ func (a app) availability(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		item.LocalTime = clockTime(minute)
+		if !day.Add(time.Duration(minute) * time.Minute).After(now) {
+			item.Remaining, item.Reason = 0, "Time has passed"
+		}
 		item.Available = item.Remaining > 0
 		data = append(data, item)
 	}
