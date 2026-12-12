@@ -54,7 +54,6 @@ const bn: Record<string, string> = {
   "Visits needing action": "যেসব ভিজিটে কাজ বাকি",
   "No visits need action right now.": "এই মুহূর্তে কোনো ভিজিটে কাজ বাকি নেই।",
   "More visits are in the queue.": "সারিতে আরও ভিজিট আছে।",
-  "General outpatient": "সাধারণ বহির্বিভাগ",
   // AI intake
   "AI intake assistant": "এআই ইনটেক সহায়ক",
   "Type why the patient is visiting. The assistant suggests a service, an urgency and a handoff note. Staff make the decision. Do not type names or phone numbers.": "রোগী কেন এসেছেন তা লিখুন। সহায়ক একটি সেবা, জরুরিত্বের মাত্রা ও হস্তান্তর নোট প্রস্তাব করবে। সিদ্ধান্ত নেবেন স্টাফ। নাম বা ফোন নম্বর লিখবেন না।",
