@@ -1,6 +1,6 @@
 # Facility scoping: implementation boundary
 
-Status: planned. The current application supports one synthetic installation, not multiple facilities. The database enforces a singleton `staff_facility`; the staff session is bound to that facility and the current database instance. Do not add a facility selector until the underlying records and authorization are isolated.
+Status: in progress. The current application supports one synthetic installation, not multiple facilities. The database enforces a singleton `staff_facility`; the staff session is bound to that facility and the current database instance. Do not add a facility selector until the underlying records and authorization are isolated.
 
 ## Work required before switching facilities
 
