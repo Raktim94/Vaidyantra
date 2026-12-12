@@ -101,7 +101,7 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 	// Directly exercise the query boundary with a different facility scope;
 	// normal session issuance still forbids a second facility.
 	for name, handler := range map[string]func(http.ResponseWriter, *http.Request){
-		"items": staff.listInventoryItems, "receipts": staff.listInventoryReceipts,
+		"items": staff.listInventoryItems, "receipts": staff.listInventoryReceipts, "worklist": staff.listInventoryWorklist,
 	} {
 		req := httptest.NewRequest("GET", "/", nil).WithContext(context.WithValue(ctx, staffPrincipalKey{}, staffPrincipal{FacilityID: "00000000-0000-0000-0000-000000000001"}))
 		rec := httptest.NewRecorder()
