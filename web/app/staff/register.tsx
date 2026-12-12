@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 
-type Candidate = { id: number; alias: string };
+type Candidate = { id: number; alias: string; fullName: string | null; birthDate: string | null };
 type Registered = { id: number; alias: string; instance: string };
 type Intent = { actor: string; instance: string; key: string; body: string };
 const storageKey = "vaidyantra.staff.registration.pending.v1";
@@ -94,7 +94,7 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
       if (!result || typeof result.id !== "number" || typeof result.alias !== "string" || result.instance !== intent.instance) throw new Error("The server response could not be confirmed.");
       clearSaved(intent);
       setCandidates([]); setCode(""); setName(""); setBorn(""); setTemporary(false);
-      setMessage(`Registered ${result.alias}.`); onRegistered(result);
+      setMessage(`Registered ${result.alias}. ${JSON.parse(intent.body).fullName || ""}`); onRegistered(result);
     } catch (failure) { setError(`${failure instanceof Error ? failure.message : "Registration failed."} If the result is unknown, retry the saved registration.`); }
     finally { setBusy(false); }
   }
@@ -116,13 +116,13 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
       {temporary && <p>Use a temporary chart only when identity is unavailable or uncertain. An identity steward must review and link it later.</p>}
       <label>Full name {temporary && "(if known)"} <input value={name} maxLength={120} onChange={(event) => { setName(event.target.value); setCandidates([]); }} required={!temporary} /></label>
       <label>Birth date (optional) <input type="date" value={born} onChange={(event) => { setBorn(event.target.value); setCandidates([]); }} /></label>
-      <button disabled={busy || !storageReady || pending.length > 0 || !/^\d{4}$/.test(code) || (!temporary && !name.trim())}>Register patient</button>
+      <button disabled={busy || !storageReady || pending.length > 0 || !/^\d{4}$/.test(code) || (!temporary && !name.trim())}>Register patient</button><p className="help">Enter a four-digit chart code and a name, or choose a temporary chart.</p>
     </fieldset></form>
     {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
     {candidates.length > 0 && <div role="group" aria-labelledby="near-heading"><h4 id="near-heading">Possible existing patient</h4>
       <p>Nothing was registered. A chart with the same name, or the same first name and birth date, already exists. Open each record and compare its birth date and contacts before deciding.</p>
-      <ul>{candidates.map((item) => <li key={item.id}>{item.alias} <button type="button" className="secondary" disabled={busy} onClick={() => onOpenCode(codeOf(item.alias))}>Open record</button></li>)}</ul>
-      {moreMatches ? <><p>More possible matches exist. Review all pages before registering separately.</p>{reviewToken && <button type="button" disabled={busy || !storageReady || pending.length > 0} onClick={() => void register(false, true)}>Load more possible matches</button>}</> : <button type="button" disabled={busy || !storageReady || pending.length > 0 || !reviewToken} onClick={() => void register(true)}>This is a different person — register separately</button>}
+      <ul>{candidates.map((item) => <li key={item.id}><strong>{item.fullName || item.alias}</strong> · {item.alias} · Birth date: {item.birthDate || "not recorded"} <button type="button" disabled={busy} onClick={() => onOpenCode(codeOf(item.alias))}>Open record</button></li>)}</ul>
+      {moreMatches ? <><p>More possible matches exist. Review all pages before registering separately.</p>{reviewToken && <button type="button" disabled={busy || !storageReady || pending.length > 0} onClick={() => void register(false, true)}>Load more possible matches</button>}</> : <button type="button" className="secondary" disabled={busy || !storageReady || pending.length > 0 || !reviewToken} onClick={() => { if (window.confirm("Have you compared all possible matches and confirmed this is a different person?")) void register(true); }}>This is a different person — register separately</button>}
     </div>}
   </section>;
 }

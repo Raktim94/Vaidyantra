@@ -65,7 +65,7 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
     catch { setError("Could not save recovery information. No action was sent."); }
   }
   async function load(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError(""); setLoaded(false); setPreparationVisits(null); setBulk(null);
+    event.preventDefault(); if (!date) { setError("Choose a date to load follow-up visits."); return; } setBusy(true); setError(""); setLoaded(false); setPreparationVisits(null); setBulk(null);
     setDelays([]); setNotices([]); setAffected([]);
     try {
       const query = encodeURIComponent(date);
@@ -113,7 +113,7 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
   return <section aria-labelledby="follow-up-heading">
     <h2 id="follow-up-heading">Reception follow-up</h2>
     <form onSubmit={(event) => void load(event)}>
-      <label>Facility date <input disabled={busy} type="date" value={date} onChange={(event) => { setDate(event.target.value); setLoaded(false); setPreparationVisits(null); }} required /></label>
+      <label>Facility date <input disabled={busy} type="date" value={date} onChange={(event) => { setDate(event.target.value); setLoaded(false); setPreparationVisits(null); }} /></label>
       <label>Provider ID for affected visits <input disabled={busy} value={provider} onChange={(event) => { setProvider(event.target.value); setLoaded(false); }} maxLength={128} /></label>
       <button disabled={busy || !recoveryReady}>Load follow-up</button>
     </form>
