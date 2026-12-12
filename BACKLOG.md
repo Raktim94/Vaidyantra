@@ -6,7 +6,7 @@ Owner priority (12 December 2026): a demonstrable MVP, submitted on time. Read t
 
 Owner-only (needs the owner's accounts or decisions; an agent cannot do these):
 - [ ] Confirm the **workshop date** and submission deadline. The owner said "6 December", which is already past; do not infer a date.
-- [ ] Confirm the organizer **submission form** fields and open it (it was not reachable by the web tool).
+- [ ] Confirm the organizer **submission form** is accessible in the owner’s browser. The linked form fields were read and recorded on 12 December.
 - [ ] AWS: enable the Bedrock model, create the instance role, launch EC2, point DNS. Steps in `docs/AWS_DEPLOYMENT.md`.
 - [ ] Choose and record the judge-accessible **Evidence Pack link** and the **live demo link**.
 - [ ] Set an AWS Budget alert before making the demo public.
@@ -14,9 +14,9 @@ Owner-only (needs the owner's accounts or decisions; an agent cannot do these):
 Agent tasks, in order:
 - [ ] Deploy to AWS using `deploy/aws/` and fix whatever breaks; record the result in the Evidence Pack. Never claim it works until `https://<host>/healthz` and one Bedrock-backed suggestion succeed.
 - [ ] One real Bedrock call: confirm the badge shows `AI · <model>`; check Bengali output quality.
-- [ ] Bengali for the remaining screens: patient records, tasks, follow-up, inventory, front-desk booking and queue details, buttons, errors. Use `t()` and the `bn` map in `web/app/i18n.tsx`.
+- [ ] Bengali for the remaining screens: patient records, tasks, follow-up, inventory, remaining buttons and errors. Use `t()` and the `bn` map in `web/app/i18n.tsx`. Booking, the front-desk queue and its visit history were verified in Bengali on LOQ.
 - [ ] README: add Overview, AI intake, language menu and AWS sections, with screenshots in English and Bengali (take them on the LOQ with Playwright).
-- [ ] 3-minute demo script in the README: sign in, Overview, AI intake (routine, then emergency), register and book, queue check-in and handoff, switch to Bengali.
+- [x] 3-minute demo script in the README: sign in, Overview, AI intake (routine, then emergency), register and book, queue check-in and handoff, switch to Bengali.
 - [ ] Evidence Pack: verification output, limitations, model and AWS evidence, requirement-to-feature map.
 - [ ] Record a backup demo video in case the live site is down.
 
