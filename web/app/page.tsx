@@ -20,6 +20,7 @@ export default function FrontDesk() {
   const [busy, setBusy] = useState(false);
   const mutationLock = useRef(false);
   const [notice, setNotice] = useState("");
+  const [booked, setBooked] = useState<{ id: number; date: string; instance: string } | null>(null);
   const [failure, setFailure] = useState("");
   const recovery = useBookingRecovery();
   const demo = useResource<{ id: string; canWrite?: boolean; staffMode?: boolean }>("demo-instance", revision);
@@ -74,7 +75,7 @@ export default function FrontDesk() {
   async function change(action: () => Promise<void>, message: string) {
     if (mutationLock.current) return;
     mutationLock.current = true;
-    setBusy(true); setNotice(""); setFailure("");
+    setBusy(true); setNotice(""); setBooked(null); setFailure("");
     try { await action(); setNotice(message); }
     catch (error) { setFailure(error instanceof Error ? error.message : "The request failed. Refresh and try again."); }
     finally { refresh(); mutationLock.current = false; setBusy(false); }
@@ -91,7 +92,8 @@ export default function FrontDesk() {
 
   async function sendBooking(intent: BookingIntent) {
     try {
-      await api("appointments", undefined, { method: "POST", data: intent.data, key: intent.key, instance: intent.instance });
+      const receipt = await api<{ id: number }>("appointments", undefined, { method: "POST", data: intent.data, key: intent.key, instance: intent.instance });
+      if (Number.isSafeInteger(receipt.id) && receipt.id > 0) setBooked({ id: receipt.id, date: intent.data.localTime.slice(0, 10), instance: intent.instance });
       setSlot("");
     } catch (error) {
       if (error instanceof ApiError && !error.uncertain) recovery.clear(intent);
@@ -123,7 +125,7 @@ export default function FrontDesk() {
           <div className="day-context">{clock && <strong>{clock.name}</strong>}{policy.data && <span>{clockTime(policy.data.opensMinute)}–{clockTime(policy.data.closesMinute)} · Starts every {policy.data.slotMinutes} minutes</span>}{(policy.error || facility.error) && <span role="alert">{(policy.error || facility.error)?.includes("Sign in") ? <>Sign in on the <a href="/staff/">staff workspace</a> to load the schedule.</> : "Schedule details could not load. Refresh to retry."}</span>}</div>
           <button className="secondary" onClick={refresh} disabled={busy}>Refresh</button>
         </div>
-        <div className="feedback" aria-live="polite">{busy && <p>Saving changes…</p>}{notice && <p className="success">{notice}</p>}</div>
+        <div className="feedback" aria-live="polite">{busy && <p>Saving changes…</p>}{notice && <p className="success">{notice}{booked && demo.data?.staffMode && <> <a href={`/staff/?visit=${booked.id}&date=${booked.date}&instance=${encodeURIComponent(booked.instance)}#follow-up`}>Reschedule this appointment</a></>}</p>}</div>
         {failure && <p role="alert" className="error">{failure} {!pending && "Your entries are preserved. Refresh to check the current records before retrying."}</p>}
         {demo.error && <p role="alert" className="error">{demo.error.includes("Sign in") ? <>Sign in on the <a href="/staff/">staff workspace</a> to use the front desk.</> : "The demo database could not be identified. Changes are paused. Refresh to retry."}</p>}
         {demo.data?.canWrite === false && <p className="help">Your role can view reception records. An authorized colleague can register patients and manage visits.</p>}
