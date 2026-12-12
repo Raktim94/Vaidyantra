@@ -118,7 +118,7 @@ func (a app) pendingNotices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := a.db.Query(r.Context(), `
-		SELECT a.id, d.id::text, p.alias, a.service, a.starts_at, a.status,
+		SELECT a.id, d.id::text, p.alias, a.service, a.starts_at, a.status, p.full_name,
 			last_attempt.outcome, last_attempt.recorded_at, last_attempt.id
 		FROM appointments a
 		JOIN patients p ON p.id = a.patient_id
@@ -146,7 +146,7 @@ func (a app) pendingNotices(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var f followUp
 		a := &f.Appointment
-		if err := rows.Scan(&a.ID, &a.Instance, &a.Alias, &a.Service, &a.StartsAt, &a.Status,
+		if err := rows.Scan(&a.ID, &a.Instance, &a.Alias, &a.Service, &a.StartsAt, &a.Status, &a.FullName,
 			&f.Outcome, &f.RecordedAt, &f.ID); err != nil {
 			databaseError(w, err)
 			return

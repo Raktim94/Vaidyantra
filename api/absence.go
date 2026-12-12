@@ -136,7 +136,7 @@ func (a app) affectedAppointments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := a.db.Query(r.Context(), `
-		SELECT a.id, d.id::text, p.alias, a.service, a.starts_at, a.status,
+		SELECT a.id, d.id::text, p.alias, a.service, a.starts_at, a.status, p.full_name,
         COALESCE((SELECT max(id) FROM appointment_delays WHERE appointment_id=a.id AND instance_id=d.id),0),
         COALESCE((SELECT max(id) FROM appointment_notice_attempts WHERE appointment_id=a.id AND instance_id=d.id),0),
         (SELECT pa.id FROM provider_absences pa WHERE pa.instance_id=d.id AND pa.provider=$3 AND pa.absence_date=$4::date
@@ -161,6 +161,7 @@ func (a app) affectedAppointments(w http.ResponseWriter, r *http.Request) {
 		Service        string    `json:"service"`
 		StartsAt       time.Time `json:"startsAt"`
 		Status         string    `json:"status"`
+		FullName       *string   `json:"fullName,omitempty"`
 		LatestDelayID  int64     `json:"latestDelayId"`
 		LatestNoticeID int64     `json:"latestNoticeId"`
 		AbsenceID      *int64    `json:"absenceId"`
@@ -168,7 +169,7 @@ func (a app) affectedAppointments(w http.ResponseWriter, r *http.Request) {
 	result := []affectedRow{}
 	for rows.Next() {
 		var item affectedRow
-		if err := rows.Scan(&item.ID, &item.Instance, &item.Alias, &item.Service, &item.StartsAt, &item.Status, &item.LatestDelayID, &item.LatestNoticeID, &item.AbsenceID); err != nil {
+		if err := rows.Scan(&item.ID, &item.Instance, &item.Alias, &item.Service, &item.StartsAt, &item.Status, &item.FullName, &item.LatestDelayID, &item.LatestNoticeID, &item.AbsenceID); err != nil {
 			databaseError(w, err)
 			return
 		}

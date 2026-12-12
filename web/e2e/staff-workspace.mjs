@@ -109,10 +109,21 @@ test("a signed-in receptionist can use the front desk for the daily flow", { tim
     await page.getByLabel("Booking and queue date").fill("2031-04-07");
     await page.getByLabel("Time", { exact: true }).selectOption("08:00");
     await page.getByRole("button", { name: "Book appointment" }).click();
-    const row = page.getByRole("row").filter({ hasText: "Demo Patient 5521" });
+    await page.getByRole("link", { name: "Reschedule this appointment" }).click();
+    await page.getByText("Find a replacement time for Demo Patient 5521").click();
+    await page.getByLabel("Replacement date").fill("2031-04-07");
+    await page.getByRole("button", { name: "Find times" }).click();
+    await page.getByLabel("Replacement time").selectOption("09:00");
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Move appointment" }).click();
+    await page.getByText("Appointment rescheduled.").waitFor();
+    await page.goto(baseURL);
+    await page.getByLabel("Booking and queue date").fill("2031-04-07");
+    const row = page.getByRole("row").filter({ hasText: "Demo Patient 5521" })
+      .filter({ has: page.getByRole("cell", { name: "Scheduled", exact: true }) });
     await row.getByRole("cell", { name: "Scheduled", exact: true }).waitFor();
     await row.getByRole("button", { name: "Check in" }).click();
-    await row.getByText("Checked in", { exact: true }).waitFor();
+    await page.getByRole("row").filter({ hasText: "Demo Patient 5521" }).getByText("Checked in", { exact: true }).waitFor();
   } finally {
     await browser.close();
   }
