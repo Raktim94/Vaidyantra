@@ -15,7 +15,7 @@ Agent tasks, in order:
 - [ ] Deploy to AWS using `deploy/aws/` and fix whatever breaks; record the result in the Evidence Pack. Never claim it works until `https://<host>/healthz` and one Bedrock-backed suggestion succeed.
 - [ ] One real Bedrock call: confirm the badge shows `AI · <model>`; check Bengali output quality.
 - [ ] Bengali for the remaining screens: patient records, tasks, follow-up, inventory, remaining buttons and errors. Use `t()` and the `bn` map in `web/app/i18n.tsx`. Booking, the front-desk queue and its visit history were verified in Bengali on LOQ.
-- [ ] README: add Overview, AI intake, language menu and AWS sections, with screenshots in English and Bengali (take them on the LOQ with Playwright).
+- [ ] README: add Overview, AI intake, language menu and AWS sections, with screenshots as needed (bilingual screenshots are not required by the owner).
 - [x] 3-minute demo script in the README: sign in, Overview, AI intake (routine, then emergency), register and book, queue check-in and handoff, switch to Bengali.
 - [ ] Evidence Pack: verification output, limitations, model and AWS evidence, requirement-to-feature map.
 - [ ] Record a backup demo video in case the live site is down.
