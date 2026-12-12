@@ -2,6 +2,7 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { Register } from "./register";
+import { useT } from "../i18n";
 
 import { patientLabel, patientSearch, type Patient } from "../front-desk/model";
 type Amendment = { id: number; field: string; priorValue: string | null; newValue: string; reason: string; recordedAt: string };
@@ -18,6 +19,7 @@ const words = (value: string) => value.replaceAll("_", " ");
 // hiding a control here is only guidance. A retried identical request reuses its
 // key and so cannot apply twice.
 export function PatientRecords({ role, actor, instance, csrf, onExpired }: { role: string; actor: string; instance: string; csrf: string; onExpired: () => void }) {
+  const { t } = useT();
   const canWrite = role === "receptionist" || role === "identity_steward";
   const steward = role === "identity_steward";
   const keys = useRef(new Map<string, string>());
@@ -80,7 +82,7 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
     try {
       const search = patientSearch(value.trim());
       const found = (await read<Patient[]>("/api/" + search.path, search.query)).filter(item => item.instance === instance);
-      if (!found.length && selection.current === generation) setMessage("No matching patient records. Check the search and try again.");
+      if (!found.length && selection.current === generation) setMessage(t("No matching patient records. Check the search and try again."));
       if (selection.current !== generation) return;
       setPatients(found);
       if (openOnly && found.length === 1 && await load(found[0], generation)) setPatient(found[0]);
@@ -116,62 +118,62 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
   const latestBirth = recordedBirth;
   const toggleScope = (scope: string) => setScopes((current) => current.includes(scope) ? current.filter((item) => item !== scope) : [...current, scope]);
 
-  return <section aria-labelledby="records-heading"><h2 id="records-heading">Patient identity and caregiver access</h2>
+  return <section aria-labelledby="records-heading"><h2 id="records-heading">{t("Patient identity and caregiver access")}</h2>
     {canWrite && <Register actor={actor} instance={instance} csrf={csrf} onExpired={onExpired} onOpenCode={(value) => void findCode(value, true)} onRegistered={(item) => { setPatients([item]); void choose(item); }} />}
     <form onSubmit={(event) => void find(event)}>
-      <label>Name, patient code or phone <input value={code} maxLength={120} onChange={(event) => setCode(event.target.value)} /></label>
-      <button disabled={busy || code.trim().length < 2}>Find patient</button>
-    <p className="help">Enter a name, a four-digit chart code or a full phone number. Confirm the patient before opening the chart.</p>
+      <label>{t("Name, patient code or phone")} <input value={code} maxLength={120} onChange={(event) => setCode(event.target.value)} /></label>
+      <button disabled={busy || code.trim().length < 2}>{t("Find patient")}</button>
+    <p className="help">{t("Enter a name, a four-digit chart code or a full phone number. Confirm the patient before opening the chart.")}</p>
     </form>
     {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
-    {!patient && patients.length > 0 && <ul>{patients.map((item) => <li key={item.id}>{patientLabel(item)} <button className="secondary" disabled={busy} onClick={() => void choose(item)}>Open record</button></li>)}</ul>}
+    {!patient && patients.length > 0 && <ul>{patients.map((item) => <li key={item.id}>{patientLabel(item)} <button className="secondary" disabled={busy} onClick={() => void choose(item)}>{t("Open record")}</button></li>)}</ul>}
     {patient && <>
       <h3>{patientLabel(patient)}</h3>
-      <h4>Birth date</h4>
+      <h4>{t("Birth date")}</h4>
       <p>{latestBirth ? `Recorded: ${latestBirth}` : "No birth date recorded."}</p>
       {canWrite && <form onSubmit={(event) => { event.preventDefault(); void submit(`/api/patients/${patient.id}/birth-date`, { birthDate, reason: birthReason.trim(), expectedPrior: latestBirth }, "Birth date recorded.", () => { setBirthDate(""); setBirthReason(""); }); }}>
-        <label>Corrected birth date <input type="date" value={birthDate} onChange={(event) => setBirthDate(event.target.value)} required /></label>
-        <label>Reason <input value={birthReason} maxLength={500} onChange={(event) => setBirthReason(event.target.value)} required /></label>
-        <button disabled={busy || !birthDate || !birthReason.trim()}>Record correction</button></form>}
+        <label>{t("Corrected birth date")} <input type="date" value={birthDate} onChange={(event) => setBirthDate(event.target.value)} required /></label>
+        <label>{t("Reason")} <input value={birthReason} maxLength={500} onChange={(event) => setBirthReason(event.target.value)} required /></label>
+        <button disabled={busy || !birthDate || !birthReason.trim()}>{t("Record correction")}</button></form>}
       {amendments.length > 0 && <ul>{amendments.map((item) => <li key={item.id}>{item.priorValue ?? "none"} → {item.newValue} · {item.reason} · {new Date(item.recordedAt).toLocaleString()}</li>)}</ul>}
 
-      <h4>Phone numbers</h4>
-      <p>A shared number never identifies a single chart.</p>
+      <h4>{t("Phone numbers")}</h4>
+      <p>{t("A shared number never identifies a single chart.")}</p>
       {contacts.some((item) => item.status === "current") ? <ul>{contacts.filter((item) => item.status === "current").map((item) => <li key={item.id}>{item.phone} · {words(item.relationship)}
-        {canWrite && <><button className="secondary" disabled={busy || !phoneReason.trim()} aria-label={`Remove ${item.phone}`} onClick={() => void submit(`/api/patients/${patient.id}/contacts/${item.id}/retire`, { reason: phoneReason.trim() }, "Phone number removed. It stays in the record.", () => setPhoneReason(""))}>Remove</button>
-          <button className="secondary" disabled={busy || !phoneReason.trim() || !newPhone.trim()} aria-label={`Replace ${item.phone}`} onClick={() => void submit(`/api/patients/${patient.id}/contacts/${item.id}/retire`, { reason: phoneReason.trim(), replacementPhone: newPhone, replacementRelationship: newPhoneKind }, "Phone number replaced. The old number stays in the record.", () => { setPhoneReason(""); setNewPhone(""); })}>Replace</button></>}
-      </li>)}</ul> : <p>No current phone numbers.</p>}
-      {canWrite && contacts.some((item) => item.status === "current") && <><label>Reason to remove or replace a number <input value={phoneReason} maxLength={500} onChange={(event) => setPhoneReason(event.target.value)} /></label>
-        <label>Replacement number (for Replace) <input value={newPhone} inputMode="tel" onChange={(event) => setNewPhone(event.target.value)} /></label>
-        <label>Replacement belongs to <select value={newPhoneKind} onChange={(event) => setNewPhoneKind(event.target.value)}>{phoneRelationships.map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label></>}
-      {contacts.some((item) => item.status !== "current") && <details><summary>Earlier numbers kept on record</summary><ul>{contacts.filter((item) => item.status !== "current").map((item) => <li key={item.id}>{item.phone} · {words(item.relationship)} · {item.status} · {item.reason}</li>)}</ul></details>}
+        {canWrite && <><button className="secondary" disabled={busy || !phoneReason.trim()} aria-label={`Remove ${item.phone}`} onClick={() => void submit(`/api/patients/${patient.id}/contacts/${item.id}/retire`, { reason: phoneReason.trim() }, "Phone number removed. It stays in the record.", () => setPhoneReason(""))}>{t("Remove")}</button>
+          <button className="secondary" disabled={busy || !phoneReason.trim() || !newPhone.trim()} aria-label={`Replace ${item.phone}`} onClick={() => void submit(`/api/patients/${patient.id}/contacts/${item.id}/retire`, { reason: phoneReason.trim(), replacementPhone: newPhone, replacementRelationship: newPhoneKind }, "Phone number replaced. The old number stays in the record.", () => { setPhoneReason(""); setNewPhone(""); })}>{t("Replace")}</button></>}
+      </li>)}</ul> : <p>{t("No current phone numbers.")}</p>}
+      {canWrite && contacts.some((item) => item.status === "current") && <><label>{t("Reason to remove or replace a number")} <input value={phoneReason} maxLength={500} onChange={(event) => setPhoneReason(event.target.value)} /></label>
+        <label>{t("Replacement number (for Replace)")} <input value={newPhone} inputMode="tel" onChange={(event) => setNewPhone(event.target.value)} /></label>
+        <label>{t("Replacement belongs to")} <select value={newPhoneKind} onChange={(event) => setNewPhoneKind(event.target.value)}>{phoneRelationships.map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label></>}
+      {contacts.some((item) => item.status !== "current") && <details><summary>{t("Earlier numbers kept on record")}</summary><ul>{contacts.filter((item) => item.status !== "current").map((item) => <li key={item.id}>{item.phone} · {words(item.relationship)} · {item.status} · {item.reason}</li>)}</ul></details>}
       {canWrite && <form onSubmit={(event) => { event.preventDefault(); void submit(`/api/patients/${patient.id}/contacts`, { phone, relationship: phoneKind }, "Phone number recorded.", () => setPhone("")); }}>
-        <label>Phone number <input value={phone} inputMode="tel" onChange={(event) => setPhone(event.target.value)} required /></label>
-        <label>Belongs to <select value={phoneKind} onChange={(event) => setPhoneKind(event.target.value)}>{phoneRelationships.map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label>
-        <button disabled={busy || !phone.trim()}>Add phone number</button></form>}
+        <label>{t("Phone number")} <input value={phone} inputMode="tel" onChange={(event) => setPhone(event.target.value)} required /></label>
+        <label>{t("Belongs to")} <select value={phoneKind} onChange={(event) => setPhoneKind(event.target.value)}>{phoneRelationships.map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label>
+        <button disabled={busy || !phone.trim()}>{t("Add phone number")}</button></form>}
 
-      <h4>Temporary chart reconciliation</h4>
-      {links.length > 0 ? <ul>{links.map((item) => <li key={item.id}>Temporary patient {item.temporaryPatientId} linked to patient {item.targetPatientId} · {item.reason}</li>)}</ul> : <p>No reconciliation recorded.</p>}
+      <h4>{t("Temporary chart reconciliation")}</h4>
+      {links.length > 0 ? <ul>{links.map((item) => <li key={item.id}>Temporary patient {item.temporaryPatientId} linked to patient {item.targetPatientId} · {item.reason}</li>)}</ul> : <p>{t("No reconciliation recorded.")}</p>}
       {steward ? <form onSubmit={(event) => { event.preventDefault(); void submit(`/api/patients/${patient.id}/reconcile`, { targetPatientId: Number(target), reason: linkReason.trim() }, "Charts linked. No record was rewritten.", () => { setTarget(""); setLinkReason(""); }); }}>
-        <label>Link this temporary chart to patient ID <input type="number" min={1} value={target} onChange={(event) => setTarget(event.target.value)} required /></label>
-        <label>Reason <input value={linkReason} maxLength={500} onChange={(event) => setLinkReason(event.target.value)} required /></label>
-        <button disabled={busy || !target || !linkReason.trim()}>Link charts</button></form> : <p>Only an identity steward can reconcile a temporary chart.</p>}
+        <label>{t("Link this temporary chart to patient ID")} <input type="number" min={1} value={target} onChange={(event) => setTarget(event.target.value)} required /></label>
+        <label>{t("Reason")} <input value={linkReason} maxLength={500} onChange={(event) => setLinkReason(event.target.value)} required /></label>
+        <button disabled={busy || !target || !linkReason.trim()}>{t("Link charts")}</button></form> : <p>{t("Only an identity steward can reconcile a temporary chart.")}</p>}
 
-      <h4>Caregiver access</h4>
+      <h4>{t("Caregiver access")}</h4>
       {grants.length > 0 ? <ul>{grants.map((grant) => <li key={grant.id}><strong>{grant.caregiver}</strong> · {words(grant.relationship)} · {grant.scopes.map(words).join(", ")} · verified by {words(grant.verificationMethod)} · {grant.status} · expires {new Date(grant.expiresAt).toLocaleDateString()}
-        {canWrite && grant.status === "active" && <><button className="secondary" disabled={busy || !grantReason.trim()} onClick={() => void submit(`/api/proxy-grants/${grant.id}/actions`, { action: "suspend", reason: grantReason.trim() }, "Access suspended.", () => setGrantReason(""))}>Suspend</button><button className="secondary" disabled={busy || !grantReason.trim()} onClick={() => { if (window.confirm(`Revoke ${grant.caregiver}'s access permanently?`)) void submit(`/api/proxy-grants/${grant.id}/actions`, { action: "revoke", reason: grantReason.trim() }, "Access revoked.", () => setGrantReason("")); }}>Revoke</button></>}
-        {steward && grant.status === "suspended" && <button disabled={busy || !grantReason.trim()} onClick={() => void submit(`/api/proxy-grants/${grant.id}/actions`, { action: "reinstate", reason: grantReason.trim() }, "Access reinstated.", () => setGrantReason(""))}>Reinstate</button>}
+        {canWrite && grant.status === "active" && <><button className="secondary" disabled={busy || !grantReason.trim()} onClick={() => void submit(`/api/proxy-grants/${grant.id}/actions`, { action: "suspend", reason: grantReason.trim() }, "Access suspended.", () => setGrantReason(""))}>{t("Suspend")}</button><button className="secondary" disabled={busy || !grantReason.trim()} onClick={() => { if (window.confirm(`Revoke ${grant.caregiver}'s access permanently?`)) void submit(`/api/proxy-grants/${grant.id}/actions`, { action: "revoke", reason: grantReason.trim() }, "Access revoked.", () => setGrantReason("")); }}>{t("Revoke")}</button></>}
+        {steward && grant.status === "suspended" && <button disabled={busy || !grantReason.trim()} onClick={() => void submit(`/api/proxy-grants/${grant.id}/actions`, { action: "reinstate", reason: grantReason.trim() }, "Access reinstated.", () => setGrantReason(""))}>{t("Reinstate")}</button>}
         {!steward && grant.status === "suspended" && <> · Only an identity steward can reinstate</>}
-      </li>)}</ul> : <p>No caregiver access granted.</p>}
-      {canWrite && <><label>Reason for suspend, revoke or reinstate <input value={grantReason} maxLength={500} onChange={(event) => setGrantReason(event.target.value)} /></label>
+      </li>)}</ul> : <p>{t("No caregiver access granted.")}</p>}
+      {canWrite && <><label>{t("Reason for suspend, revoke or reinstate")} <input value={grantReason} maxLength={500} onChange={(event) => setGrantReason(event.target.value)} /></label>
         <form onSubmit={(event) => { event.preventDefault(); void submit(`/api/patients/${patient.id}/proxy-grants`, { caregiver: caregiver.trim(), relationship, verificationMethod: method, verificationReference: reference.trim(), expiresAt: new Date(expires).toISOString(), scopes }, "Caregiver access granted.", () => { setCaregiver(""); setReference(""); setExpires(""); }); }}>
-          <label>Caregiver (Demo Caregiver 0000) <input value={caregiver} onChange={(event) => setCaregiver(event.target.value)} required /></label>
-          <label>Relationship <select value={relationship} onChange={(event) => setRelationship(event.target.value)}>{relationships.map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label>
-          <label>Authority verified by <select value={method} onChange={(event) => setMethod(event.target.value)}>{verifications.map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label>
-          <label>Verification reference <input value={reference} maxLength={200} onChange={(event) => setReference(event.target.value)} required /></label>
-          <label>Access expires <input type="datetime-local" value={expires} onChange={(event) => setExpires(event.target.value)} required /></label>
-          <fieldset><legend>Caregiver may see</legend>{["appointments", "appointment_events"].map((scope) => <label key={scope}><input type="checkbox" checked={scopes.includes(scope)} onChange={() => toggleScope(scope)} /> {words(scope)}</label>)}</fieldset>
-          <button disabled={busy || !caregiver.trim() || !reference.trim() || !expires || scopes.length === 0}>Grant access</button></form></>}
+          <label>{t("Caregiver (Demo Caregiver 0000)")} <input value={caregiver} onChange={(event) => setCaregiver(event.target.value)} required /></label>
+          <label>{t("Relationship")} <select value={relationship} onChange={(event) => setRelationship(event.target.value)}>{relationships.map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label>
+          <label>{t("Authority verified by")} <select value={method} onChange={(event) => setMethod(event.target.value)}>{verifications.map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label>
+          <label>{t("Verification reference")} <input value={reference} maxLength={200} onChange={(event) => setReference(event.target.value)} required /></label>
+          <label>{t("Access expires")} <input type="datetime-local" value={expires} onChange={(event) => setExpires(event.target.value)} required /></label>
+          <fieldset><legend>{t("Caregiver may see")}</legend>{["appointments", "appointment_events"].map((scope) => <label key={scope}><input type="checkbox" checked={scopes.includes(scope)} onChange={() => toggleScope(scope)} /> {words(scope)}</label>)}</fieldset>
+          <button disabled={busy || !caregiver.trim() || !reference.trim() || !expires || scopes.length === 0}>{t("Grant access")}</button></form></>}
     </>}
   </section>;
 }
