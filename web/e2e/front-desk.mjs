@@ -20,23 +20,24 @@ test("reception can register, book, check in, and hand off a patient", { timeout
     await page.getByLabel("Name, patient code or phone").fill("0042");
     await page.getByRole("button", { name: "Find patients" }).click();
     await page.getByLabel("Patient", { exact: true }).selectOption({ label: "Demo Patient 0042" });
-    await page.getByLabel("Booking and queue date").fill("2030-01-12");
-    await page.getByLabel("Time", { exact: true }).selectOption("08:00");
-    await page.getByText(/30 minutes · 1 place available at 08:00/).waitFor();
-    await page.getByRole("button", { name: "Book appointment" }).click();
+    await page.getByLabel("Language / ভাষা").selectOption("bn");
+    await page.getByLabel("বুকিং ও সারির তারিখ").fill("2030-01-12");
+    await page.getByLabel("সময়", { exact: true }).selectOption("08:00");
+    await page.getByText(/30 মিনিট · 08:00/).waitFor();
+    await page.getByRole("button", { name: "অ্যাপয়েন্টমেন্ট বুক করুন" }).click();
     const row = page.getByRole("row").filter({ hasText: "Demo Patient 0042" });
-    await row.getByRole("cell", { name: "Scheduled", exact: true }).waitFor();
-    await row.getByRole("button", { name: "Check in" }).click();
-    await row.getByText("Checked in", { exact: true }).waitFor();
-    await row.getByText(/Waiting \d+ min/).waitFor();
-    await row.getByRole("button", { name: "Hand off" }).click();
-    await row.getByRole("cell", { name: "Handed off", exact: true }).waitFor();
+    await row.getByRole("cell", { name: "নির্ধারিত", exact: true }).waitFor();
+    await row.getByRole("button", { name: "উপস্থিতি নথিভুক্ত করুন" }).click();
+    await row.getByText("উপস্থিতি নথিভুক্ত", { exact: true }).waitFor();
+    await row.getByText(/\d+ মিনিট ধরে অপেক্ষায়/).waitFor();
+    await row.getByRole("button", { name: "হস্তান্তর করুন" }).click();
+    await row.getByRole("cell", { name: "হস্তান্তরিত", exact: true }).waitFor();
     await page.reload();
-    await page.getByLabel("Booking and queue date").fill("2030-01-12");
-    await row.getByRole("cell", { name: "Handed off", exact: true }).waitFor();
-    await row.getByText("History", { exact: false }).click();
+    await page.getByLabel("বুকিং ও সারির তারিখ").fill("2030-01-12");
+    await row.getByRole("cell", { name: "হস্তান্তরিত", exact: true }).waitFor();
+    await row.getByText("ইতিহাস", { exact: false }).click();
     await row.getByRole("list").waitFor();
-    assert.deepEqual(await row.getByRole("listitem").locator("strong").allTextContents(), ["Scheduled", "Checked in", "Handed off"]);
+    assert.deepEqual(await row.getByRole("listitem").locator("strong").allTextContents(), ["নির্ধারিত", "উপস্থিতি নথিভুক্ত", "হস্তান্তরিত"]);
   } finally {
     await browser.close();
   }
