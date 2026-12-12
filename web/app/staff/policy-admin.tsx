@@ -49,26 +49,32 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
     finally { setBusy(false); }
   }
   return <section aria-labelledby="policy-heading"><h2 id="policy-heading">Reception policy administration</h2>
-    {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
+    {error && <p role="alert">{error}</p>}{message && <p className="success" role="status">{message}</p>}
     {pending && <div role="region" aria-label="Unconfirmed policy action"><p>Retry the original request to confirm its result. Keep this tab open.</p><button disabled={busy} onClick={() => void send(pending)}>Retry policy action</button>{rejected && <><p>Check the <a href={`/api/${pending.path}`} target="_blank" rel="noreferrer">published records</a> before clearing this request; an earlier attempt may have succeeded.</p><button disabled={busy} onClick={() => { if (!window.confirm("Have you checked the published records and want to clear this request?")) return; try { sessionStorage.removeItem(recoveryKey); setPending(null); setRejected(false); } catch { setError("Could not clear saved recovery information."); } }}>Clear checked policy request</button></>}</div>}
-    <h3>Outpatient queue policy</h3><label className="checkbox-row"><input type="checkbox" checked={expedited} onChange={(event) => setExpedited(event.target.checked)} /> Permit expedited ordering</label>
+    <div className="policy-grid">
+    <section aria-labelledby="queue-policy"><h3 id="queue-policy">Outpatient queue policy</h3><label className="checkbox-row"><input type="checkbox" checked={expedited} onChange={(event) => setExpedited(event.target.checked)} /> Permit expedited ordering</label>
     <label>Policy reason <input value={reason} maxLength={200} onChange={(event) => setReason(event.target.value)} /></label>
     <button disabled={!ready || busy || Boolean(pending) || !reason.trim()} onClick={() => void start("queue-policy", { allowExpedited: expedited, reason: reason.trim() })}>Publish queue policy</button>
-    <h3>Cancellation review response target</h3>
+    </section>
+    <section aria-labelledby="response-target"><h3 id="response-target">Cancellation review response target</h3>
     <p>Applies to newly opened reviews. Existing reviews retain their original target, if any. This does not send an escalation.</p>
     <label>Response target in minutes <input type="number" min={1} max={10080} step={1} value={reviewMinutes} onChange={(event) => setReviewMinutes(event.target.value)} /></label>
     <PersonSelect label="Escalation contact (optional)" value={escalationStaffId} onChange={setEscalationStaffId} people={people} emptyLabel="No escalation contact" />
     <label>Response target reason <input value={reviewReason} maxLength={200} onChange={(event) => setReviewReason(event.target.value)} /></label>
     <button disabled={!ready || busy || Boolean(pending) || !reviewReason.trim() || !Number.isInteger(Number(reviewMinutes)) || Number(reviewMinutes) < 1 || Number(reviewMinutes) > 10080} onClick={() => void start("cancellation-review-policy", { dueMinutes: Number(reviewMinutes), reason: reviewReason.trim(), ...(escalationStaffId.trim() ? { escalationStaffId: escalationStaffId.trim() } : {}) })}>Publish response target</button>
-    <h3>Clinician absence</h3>
+    </section>
+    <section aria-labelledby="clinician-absence"><h3 id="clinician-absence">Clinician absence</h3>
     <p>Records that a provider cannot see patients on a date and marks their bookings as affected. It does not cancel, move or notify anyone.</p>
     <label>Facility date <input type="date" value={absenceDate} onChange={(event) => { setAbsenceDate(event.target.value); setAbsenceProvider(""); }} /></label>
     <ProviderSelect date={absenceDate} label="Provider" value={absenceProvider} onChange={setAbsenceProvider} disabled={busy} />
     <label>Reason <select value={absenceReason} onChange={(event) => setAbsenceReason(event.target.value)}><option value="sick">Sick</option><option value="leave">Leave</option><option value="training">Training</option><option value="other">Other</option></select></label>
     <button disabled={!ready || busy || Boolean(pending) || !absenceProvider.trim() || !absenceDate} onClick={() => void start("provider-absences", { provider: absenceProvider.trim(), date: absenceDate, reason: absenceReason })}>Declare absence</button>
     <AbsenceList csrf={csrf} instance={instance} onExpired={onExpired} />
-    <h3>Message template</h3><label>Purpose <select value={purpose} onChange={(event) => setPurpose(event.target.value)}><option value="delay">Delay</option><option value="preparation">Preparation</option><option value="absence">Clinician absence</option></select></label>
+    </section>
+    <section aria-labelledby="message-template"><h3 id="message-template">Message template</h3><label>Purpose <select value={purpose} onChange={(event) => setPurpose(event.target.value)}><option value="delay">Delay</option><option value="preparation">Preparation</option><option value="absence">Clinician absence</option></select></label>
     <label>Template text <textarea value={body} maxLength={1000} onChange={(event) => setBody(event.target.value)} /></label><p>Delay templates require the placeholder {"{{delay}}"}. Preparation text must be approved by the facility.</p>
     <button disabled={!ready || busy || Boolean(pending) || !body.trim()} onClick={() => void start("message-templates", { purpose, body: body.trim() })}>Publish template</button>
+    </section>
+    </div>
   </section>;
 }

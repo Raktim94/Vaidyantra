@@ -6,7 +6,7 @@ import { FollowUp } from "./follow-up";
 import { QueueWorkspace } from "./queue";
 import { PolicyAdmin } from "./policy-admin";
 import { ReviewHistory } from "./review-history";
-import { DemoSignIn, SignOut } from "./sign-in";
+import { DemoSignIn, roleSummary, SignOut } from "./sign-in";
 import { PatientRecords } from "./patient-records";
 import { Tasks } from "./tasks";
 import { Inventory } from "./inventory";
@@ -16,18 +16,11 @@ import { TabList, TabPanel, type Tab } from "./tabs";
 type Session = { staffId: string; role: string; csrfToken: string; instance: string };
 type Review = { id: number; instance: string; alias: string; reason: string; ownerId: string; receiverId: string | null; status: string; revision: number; lastEscalation: string | null; policyVersion?: number | null; dueAt?: string | null; overdue?: boolean | null; escalationStaffId?: string | null; escalationEligible?: boolean | null; escalationWorkId?: number | null; escalationWorkState?: string | null; notificationIntentStatus?: string | null };
 type Intent = { id: number; instance: string; actor: string; key: string; action: "accepted" | "declined" | "resolved" | "offered" | "unavailable" | "escalation_noted" | "escalation_acknowledged"; detail: string; receiverId?: string; expectedRevision?: number };
-const roleSummary: Record<string, string> = {
-  receptionist: "Manage the queue, patient records, follow-up and shared work.",
-  identity_steward: "Manage reception work and review patient identity decisions.",
-  reception_viewer: "View reception work. Changes require an authorized staff member.",
-  scheduling_admin: "Publish reception policies and record clinician absences.",
-  stores_manager: "Manage the item catalogue, receipts and transfers.",
-  stores_viewer: "View the item catalogue, receipts, stock and transfers.",
-};
 const storageKey = "vaidyantra.staff.review.pending.v1";
 
 export default function StaffWorkspace() {
   const [session, setSession] = useState<Session | null>(null);
+  const [demoMode, setDemoMode] = useState(false);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -51,6 +44,7 @@ export default function StaffWorkspace() {
     setLoading(true); setError("");
     try {
       const response = await fetch("/api/staff/session", { cache: "no-store" });
+      setDemoMode(response.status === 204);
       if (response.status === 204 || response.status === 401) { setSession(null); setReviews([]); return; }
       if (!response.ok) throw new Error("Staff access could not be checked. Try refreshing the workspace.");
       const current: Session = await response.json();
@@ -113,7 +107,7 @@ export default function StaffWorkspace() {
         {session && <SignOut csrf={session.csrfToken} onSignedOut={() => { setSession(null); setReviews([]); void refresh(); }} />}</div>
     </header>
     {session && <div className="staff-role-summary"><div><span className="eyebrow">Your role · single synthetic facility</span><p><strong>{nameOf(session.staffId)} · {session.role.replaceAll("_", " ")}</strong></p></div><p>{roleSummary[session.role] ?? "No workspace has been configured for this role."}</p></div>}
-    {!session && !loading && <DemoSignIn onSignedIn={() => void refresh()} />}
+    {!session && !loading && (demoMode ? <p>Open the front desk to use this demo. Staff workspaces require a staff-mode server.</p> : <DemoSignIn onSignedIn={() => void refresh()} />)}
     {loading && <p role="status">Checking staff access…</p>}
     {error && <p role="alert">{error}</p>}
     {storageError && <p role="alert">{storageError}</p>}
