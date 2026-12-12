@@ -37,3 +37,29 @@ func TestDemoBrowserBoundary(t *testing.T) {
 		})
 	}
 }
+
+func TestPublicHostsAreOptInAndHTTPSOriginMatches(t *testing.T) {
+	old := publicHosts
+	defer func() { publicHosts = old }()
+	call := func(host, origin string) int {
+		req := httptest.NewRequest("POST", "/", nil)
+		req.Host = host
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		rec := httptest.NewRecorder()
+		demoBoundary(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })).ServeHTTP(rec, req)
+		return rec.Code
+	}
+	publicHosts = loadPublicHosts("")
+	if call("demo.example.com", "") != 403 {
+		t.Fatal("public host must be rejected unless configured")
+	}
+	publicHosts = loadPublicHosts("Demo.Example.com")
+	if call("demo.example.com", "https://demo.example.com") != 204 || call("demo.example.com", "https://evil.example.com") != 403 || call("other.example.com", "") != 403 {
+		t.Fatal("configured public host must work and others must not")
+	}
+	if call("127.0.0.1:8080", "https://127.0.0.1:8080") != 403 {
+		t.Fatal("https origin is allowed only for configured public hosts")
+	}
+}

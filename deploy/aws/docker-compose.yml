@@ -1,0 +1,33 @@
+# One EC2 instance: Caddy (HTTPS) -> app -> PostgreSQL. Synthetic data only.
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: frontdesk
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      POSTGRES_DB: frontdesk
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U frontdesk"], interval: 5s, retries: 10 }
+  app:
+    build: { context: ../.., dockerfile: Dockerfile }
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgres://frontdesk:${DB_PASSWORD}@db:5432/frontdesk?sslmode=disable
+      FRONT_DESK_DEMO: "1"
+      FRONT_DESK_ACCESS_MODE: staff
+      FRONT_DESK_DEMO_STAFF_LOGIN: "1"
+      FRONT_DESK_LISTEN: 0.0.0.0:8080
+      FRONT_DESK_PUBLIC_HOSTS: ${PUBLIC_HOST:?set PUBLIC_HOST in .env}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      FRONT_DESK_BEDROCK_MODEL: ${BEDROCK_MODEL:-}
+      FRONT_DESK_AI_PER_MINUTE: ${AI_PER_MINUTE:-30}
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports: ["80:80", "443:443"]
+    environment: { PUBLIC_HOST: "${PUBLIC_HOST}" }
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, caddy_data:/data]
+volumes: { pgdata: {}, caddy_data: {} }
