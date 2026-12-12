@@ -173,3 +173,15 @@ footer { color: var(--muted); font-size: 12px; padding-top: 24px; }
  .tab-scroll-hint { display: block; margin-top: 16px; color: var(--secondary); font-size: 13px; }
  .tab-scroll-hint + .tabs { margin-top: 6px; }
 }
+
+.duplicate-comparison { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); margin: 12px 0; }
+.duplicate-comparison > div { display: grid; gap: 4px; align-content: start; border: 1px solid var(--line); border-radius: var(--radius-control); padding: 12px; }
+.duplicate-comparison h5 { font-size: inherit; margin: 0 0 4px; }
+.duplicate-comparison button { justify-self: start; }
+.mobile-tasks { display: none; }
+@media (max-width: 540px) {
+ .rail nav { position: fixed; z-index: 4; inset: auto 0 0; justify-content: center; margin: 0; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); }
+ .rail nav a { padding-inline: 8px; }
+ .rail .mobile-tasks { display: block; }
+ main { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
+}

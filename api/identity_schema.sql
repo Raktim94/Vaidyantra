@@ -73,5 +73,7 @@ CREATE TABLE IF NOT EXISTS patient_registration_requests (
  patient_id integer NOT NULL REFERENCES patients(id),
  PRIMARY KEY(instance_id,staff_id,request_key)
 );
+ALTER TABLE patient_registration_requests ADD COLUMN IF NOT EXISTS distinct_reason text
+ CHECK (distinct_reason IS NULL OR length(btrim(distinct_reason)) BETWEEN 1 AND 500);
 CREATE OR REPLACE TRIGGER immutable_patient_registration_requests BEFORE UPDATE OR DELETE ON patient_registration_requests
  FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();

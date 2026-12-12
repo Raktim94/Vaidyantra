@@ -115,7 +115,7 @@ export default function FrontDesk() {
     }, "Appointment marked " + statuses[status].toLowerCase() + ".");
   }
 
-  return <WorkspaceShell>
+  return <WorkspaceShell onToday={() => { setDate(null); setSlot(""); }}>
       <main id="workspace" aria-busy={busy}>
         <header className="page-header"><div><p className="eyebrow">Outpatient reception</p><h1>Front desk</h1><p>Find a patient, reserve a time, and manage arrivals.</p></div><span className="demo-label">Synthetic data demo</span></header>
         <div className="day-bar">
@@ -141,7 +141,7 @@ export default function FrontDesk() {
         </section>
         <div className="controls">
           <section id="patient-register" aria-labelledby="patients-heading">
-            <div className="section-heading"><span className="step">01</span><div><h2 id="patients-heading">Find a patient</h2><p>Search by name, chart code or full phone number.</p></div></div>
+            <div className="section-heading"><div><h2 id="patients-heading">Find a patient</h2><p>Search by name, chart code or full phone number.</p></div></div>
             <form onSubmit={(event) => { event.preventDefault(); setPatientCode(String(new FormData(event.currentTarget).get("patientCode")).trim()); setSelected(null); setSlot(""); }}>
               <label>Name, patient code or phone<input name="patientCode" maxLength={120} placeholder="e.g. Sharma or 0042" disabled={busy || paused} /></label>
               <button className="secondary" disabled={busy || paused}>Find patients</button>
@@ -157,7 +157,7 @@ export default function FrontDesk() {
             </form></div>
           </section>
           <section id="book" aria-labelledby="booking-heading">
-            <div className="section-heading"><span className="step">02</span><div><h2 id="booking-heading">Book an appointment</h2><p>Availability includes bookings and active holds.</p></div></div>
+            <div className="section-heading"><div><h2 id="booking-heading">Book an appointment</h2><p>Availability includes bookings and active holds.</p></div></div>
             <form onSubmit={book} className="booking-form">
               <div className="field"><label htmlFor="booking-patient">Patient</label><select id="booking-patient" value={patient?.id ?? ""} onChange={(event) => { setSelected(patientOptions.find((p) => String(p.id) === event.target.value) ?? null); setSlot(""); }} required disabled={busy || paused || !patients.ready}>
                 <option value="">Select a demo patient</option>{patientOptions.map((p) => <option key={p.id} value={p.id}>{patientLabel(p)}</option>)}

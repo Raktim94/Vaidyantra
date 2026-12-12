@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 
-type Candidate = { id: number; alias: string; fullName: string | null; birthDate: string | null };
+type Candidate = { id: number; alias: string; fullName: string | null; birthDate: string | null; lastHandoff?: string; phoneSuffixes?: string[] };
 import type { Patient } from "../front-desk/model";
 type Intent = { actor: string; instance: string; key: string; body: string };
 const storageKey = "vaidyantra.staff.registration.pending.v1";
@@ -22,6 +22,7 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [moreMatches, setMoreMatches] = useState(false);
   const [reviewToken, setReviewToken] = useState("");
+  const [distinctReason, setDistinctReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -85,7 +86,7 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
           setCandidates(items => append ? [...items, ...result.candidates] : result.candidates);
           setReviewToken(typeof result.reviewToken === "string" ? result.reviewToken : "");
           setMoreMatches(result.moreMatches === true);
-          if (result.restarted) setMessage("Possible matches changed. Review the list again.");
+          if (result.restarted) { setDistinctReason(""); setMessage("Possible matches changed. Review the list again."); }
           return;
         }
         if (response.status >= 400 && response.status < 500) setRejected(true);
@@ -93,20 +94,20 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
       }
       if (!result || typeof result.id !== "number" || typeof result.alias !== "string" || result.instance !== intent.instance) throw new Error("The server response could not be confirmed.");
       clearSaved(intent);
-      setCandidates([]); setCode(""); setName(""); setBorn(""); setTemporary(false);
+      setCandidates([]); setCode(""); setName(""); setBorn(""); setTemporary(false); setDistinctReason("");
       setMessage(`Registered ${result.alias}. ${JSON.parse(intent.body).fullName || ""}`); onRegistered(result);
     } catch (failure) { setError(`${failure instanceof Error ? failure.message : "Registration failed."} If the result is unknown, retry the saved registration.`); }
     finally { setBusy(false); }
   }
   function register(confirmDistinct: boolean, nextPage = false) {
     if (!storageReady || pending.length || busy) return;
-    const body = JSON.stringify({ code, ...(name.trim() ? { fullName: name.trim() } : {}), ...(born ? { birthDate: born } : {}), ...(temporary ? { temporary: true } : {}), ...((confirmDistinct || nextPage) ? { reviewToken, reviewAfter: candidates[candidates.length - 1]?.id } : {}), ...(confirmDistinct ? { confirmDistinct: true } : {}) });
+    const body = JSON.stringify({ code, ...(name.trim() ? { fullName: name.trim() } : {}), ...(born ? { birthDate: born } : {}), ...(temporary ? { temporary: true } : {}), ...((confirmDistinct || nextPage) ? { reviewToken, reviewAfter: candidates[candidates.length - 1]?.id } : {}), ...(confirmDistinct ? { confirmDistinct: true, distinctReason: distinctReason.trim() } : {}) });
     const intent = { actor, instance, key: crypto.randomUUID(), body };
     try { localStorage.setItem(storagePrefix + intent.key, JSON.stringify(intent)); setPending(items => [...items, intent]); void send(intent); }
     catch { setError("Could not save recovery information. No registration was sent."); }
   }
   const codeOf = (alias: string) => alias.replace("Demo Patient ", "");
-  function submit(event: FormEvent) { event.preventDefault(); setCandidates([]); void register(false); }
+  function submit(event: FormEvent) { event.preventDefault(); setCandidates([]); setDistinctReason(""); void register(false); }
 
   return <section aria-labelledby="register-heading"><h3 id="register-heading">Register a patient</h3>
     {pending.map(intent => <section key={intent.key} aria-label="Unconfirmed registration"><h4>Confirm registration for chart {JSON.parse(intent.body).code}</h4><p>Retry the saved request to confirm its result. It may create the original chart if the first request did not reach the server. Saved requests remain in this browser after closing the tab unless browser data is cleared.</p><button type="button" disabled={busy || intent.actor !== actor || intent.instance !== instance} onClick={() => void send(intent)}>Retry saved registration</button>{(rejected || intent.actor !== actor || intent.instance !== instance) && <><p>Check the original register before clearing this request. If the account or database has changed, sign in as the original staff member on the original database to retry.</p><button type="button" disabled={busy} onClick={() => { if (window.confirm("Have you checked the original register? Clearing loses the ability to retry this saved request.")) { try { clearSaved(intent); } catch { setError("Could not clear saved recovery information."); } } }}>Clear checked registration</button></>}</section>)}
@@ -120,9 +121,32 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
     </fieldset></form>
     {error && <p role="alert">{error}</p>}{message && <p className="success" role="status">{message}</p>}
     {candidates.length > 0 && <div role="group" aria-labelledby="near-heading"><h4 id="near-heading">Possible existing patient</h4>
-      <p>Nothing was registered. A chart with the same name, or the same first name and birth date, already exists. Open each record and compare its birth date and contacts before deciding.</p>
-      <ul>{candidates.map((item) => <li key={item.id}><strong>{item.fullName || item.alias}</strong> · {item.alias} · Birth date: {item.birthDate || "not recorded"} <button type="button" disabled={busy} onClick={() => onOpenCode(codeOf(item.alias))}>Open record</button></li>)}</ul>
-      {moreMatches ? <><p>More possible matches exist. Review all pages before registering separately.</p>{reviewToken && <button type="button" disabled={busy || !storageReady || pending.length > 0} onClick={() => void register(false, true)}>Load more possible matches</button>}</> : <button type="button" className="secondary" disabled={busy || !storageReady || pending.length > 0 || !reviewToken} onClick={() => { if (window.confirm("Have you compared all possible matches and confirmed this is a different person?")) void register(true); }}>This is a different person — register separately</button>}
+      <p>Compare the entered details with the possible matches. Open a record to verify its full contact details before deciding.</p>
+      <div className="duplicate-comparison">
+        <div><h5>Entered details</h5><p>{name}</p><p>Birth date: {born || "not entered"}</p></div>
+        {candidates.map((item) => <div key={item.id}>
+          <h5>{item.fullName || item.alias}</h5>
+          {item.fullName && <p>{item.alias}</p>}
+          <p>Birth date: {item.birthDate || "not recorded"}{born && item.birthDate === born && " · Matches"}</p>
+          {item.phoneSuffixes?.length ? <p>Phone ends in {item.phoneSuffixes.join(", ")}</p> : <p>No current phone on record</p>}
+          <p>Last reception handoff: {item.lastHandoff || "not recorded"}</p>
+          <button type="button" disabled={busy} onClick={() => onOpenCode(codeOf(item.alias))}>Open record</button>
+        </div>)}
+      </div>
+      {moreMatches ? <>
+        <p>More possible matches exist. Review all pages before registering separately.</p>
+        {reviewToken && <button type="button" disabled={busy || !storageReady || pending.length > 0}
+          onClick={() => void register(false, true)}>Load more possible matches</button>}
+      </> : <>
+        <label>Reason for a separate chart
+          <input value={distinctReason} maxLength={500} onChange={(event) => setDistinctReason(event.target.value)} />
+        </label>
+        <button type="button" className="secondary"
+          disabled={busy || !storageReady || pending.length > 0 || !reviewToken || !distinctReason.trim()}
+          onClick={() => {
+            if (window.confirm("Have you compared all possible matches and confirmed this is a different person?")) void register(true);
+          }}>This is a different person — register separately</button>
+      </>}
     </div>}
   </section>;
 }

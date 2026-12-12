@@ -11,6 +11,9 @@ test("reception can register, book, check in, and hand off a patient", { timeout
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(8_000);
     await page.goto(baseURL);
+    const navigation = page.getByRole("navigation");
+    await navigation.getByRole("link", { name: "Tasks", exact: true }).waitFor();
+    await navigation.getByRole("link", { name: "Search", exact: true }).click();
     await page.getByLabel("New demo patient code").fill("0042");
     await page.getByRole("button", { name: "Register patient" }).click();
     await page.getByText("Patient registered.").waitFor();

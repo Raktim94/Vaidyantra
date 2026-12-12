@@ -295,6 +295,7 @@ test("registration stops at a near match and the receptionist reviews it", { tim
 
     // After review, a different person is registered separately.
     await fill("7742", "Meera Nair", "2011-09-09");
+    await register.getByLabel("Reason for a separate chart").fill("Confirmed a different birth date");
     page.once("dialog", dialog => dialog.accept());
     await register.getByRole("button", { name: /different person/ }).click();
     await page.getByText("Registered Demo Patient 7742.").waitFor();
@@ -346,6 +347,7 @@ test("registration stops at a near match and the receptionist reviews it", { tim
     await register.getByRole("button", { name: "Load more possible matches" }).click();
     await register.getByText("Demo Patient 7801").waitFor();
     assert.equal(await register.getByRole("button", { name: "Open record" }).count(), 11);
+    await register.getByLabel("Reason for a separate chart").fill("Confirmed a different identity");
     assert.equal(await register.getByRole("button", { name: /different person/ }).isEnabled(), true);
     // A recovered later-page request cannot substitute for pages lost on reload.
     interruptNextPage = true;
