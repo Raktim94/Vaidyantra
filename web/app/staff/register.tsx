@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 type Candidate = { id: number; alias: string; fullName: string | null; birthDate: string | null; lastHandoff?: string; phoneSuffixes?: string[] };
+import { useT } from "../i18n";
 import type { Patient } from "../front-desk/model";
 type Intent = { actor: string; instance: string; key: string; body: string };
 const storageKey = "vaidyantra.staff.registration.pending.v1";
@@ -15,6 +16,7 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
   const [pending, setPending] = useState<Intent[]>([]);
   const [storageReady, setStorageReady] = useState(false);
   const [rejected, setRejected] = useState(false);
+  const { t } = useT();
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [born, setBorn] = useState("");
@@ -109,43 +111,43 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
   const codeOf = (alias: string) => alias.replace("Demo Patient ", "");
   function submit(event: FormEvent) { event.preventDefault(); setCandidates([]); setDistinctReason(""); void register(false); }
 
-  return <section aria-labelledby="register-heading"><h3 id="register-heading">Register a patient</h3>
+  return <section aria-labelledby="register-heading"><h3 id="register-heading">{t("Register a patient")}</h3>
     {pending.map(intent => <section key={intent.key} aria-label="Unconfirmed registration"><h4>Confirm registration for chart {JSON.parse(intent.body).code}</h4><p>Retry the saved request to confirm its result. It may create the original chart if the first request did not reach the server. Saved requests remain in this browser after closing the tab unless browser data is cleared.</p><button type="button" disabled={busy || intent.actor !== actor || intent.instance !== instance} onClick={() => void send(intent)}>Retry saved registration</button>{(rejected || intent.actor !== actor || intent.instance !== instance) && <><p>Check the original register before clearing this request. If the account or database has changed, sign in as the original staff member on the original database to retry.</p><button type="button" disabled={busy} onClick={() => { if (window.confirm("Have you checked the original register? Clearing loses the ability to retry this saved request.")) { try { clearSaved(intent); } catch { setError("Could not clear saved recovery information."); } } }}>Clear checked registration</button></>}</section>)}
     <form onSubmit={submit}><fieldset disabled={busy || !storageReady || pending.length > 0}>
-      <label>Code for the new chart <input value={code} inputMode="numeric" maxLength={4} onChange={(event) => { setCode(event.target.value); setCandidates([]); }} required /></label>
-      <label><input type="checkbox" checked={temporary} onChange={(event) => { setTemporary(event.target.checked); setCandidates([]); }} /> Temporary chart (identity not yet confirmed)</label>
-      {temporary && <p>Use a temporary chart only when identity is unavailable or uncertain. An identity steward must review and link it later.</p>}
-      <label>Full name {temporary && "(if known)"} <input value={name} maxLength={120} onChange={(event) => { setName(event.target.value); setCandidates([]); }} required={!temporary} /></label>
-      <label>Birth date (optional) <input type="date" value={born} onChange={(event) => { setBorn(event.target.value); setCandidates([]); }} /></label>
-      <button disabled={busy || !storageReady || pending.length > 0 || !/^\d{4}$/.test(code) || (!temporary && !name.trim())}>Register patient</button><p className="help">Enter a four-digit chart code and a name, or choose a temporary chart.</p>
+      <label>{t("Code for the new chart")} <input value={code} inputMode="numeric" maxLength={4} onChange={(event) => { setCode(event.target.value); setCandidates([]); }} required /></label>
+      <label><input type="checkbox" checked={temporary} onChange={(event) => { setTemporary(event.target.checked); setCandidates([]); }} /> {t("Temporary chart (identity not yet confirmed)")}</label>
+      {temporary && <p>{t("Use a temporary chart only when identity is unavailable or uncertain. An identity steward must review and link it later.")}</p>}
+      <label>{t("Full name")} {temporary && t("(if known)")} <input value={name} maxLength={120} onChange={(event) => { setName(event.target.value); setCandidates([]); }} required={!temporary} /></label>
+      <label>{t("Birth date (optional)")} <input type="date" value={born} onChange={(event) => { setBorn(event.target.value); setCandidates([]); }} /></label>
+      <button disabled={busy || !storageReady || pending.length > 0 || !/^\d{4}$/.test(code) || (!temporary && !name.trim())}>{t("Register patient")}</button><p className="help">{t("Enter a four-digit chart code and a name, or choose a temporary chart.")}</p>
     </fieldset></form>
     {error && <p role="alert">{error}</p>}{message && <p className="success" role="status">{message}</p>}
-    {candidates.length > 0 && <div role="group" aria-labelledby="near-heading"><h4 id="near-heading">Possible existing patient</h4>
-      <p>Compare the entered details with the possible matches. Open a record to verify its full contact details before deciding.</p>
+    {candidates.length > 0 && <div role="group" aria-labelledby="near-heading"><h4 id="near-heading">{t("Possible existing patient")}</h4>
+      <p>{t("Compare the entered details with the possible matches. Open a record to verify its full contact details before deciding.")}</p>
       <div className="duplicate-comparison">
-        <div><h5>Entered details</h5><p>{name}</p><p>Birth date: {born || "not entered"}</p></div>
+        <div><h5>{t("Entered details")}</h5><p>{name}</p><p>Birth date: {born || "not entered"}</p></div>
         {candidates.map((item) => <div key={item.id}>
           <h5>{item.fullName || item.alias}</h5>
           {item.fullName && <p>{item.alias}</p>}
           <p>Birth date: {item.birthDate || "not recorded"}{born && item.birthDate === born && " · Matches"}</p>
-          {item.phoneSuffixes?.length ? <p>Phone ends in {item.phoneSuffixes.join(", ")}</p> : <p>No current phone on record</p>}
+          {item.phoneSuffixes?.length ? <p>Phone ends in {item.phoneSuffixes.join(", ")}</p> : <p>{t("No current phone on record")}</p>}
           <p>Last reception handoff: {item.lastHandoff || "not recorded"}</p>
-          <button type="button" disabled={busy} onClick={() => onOpenCode(codeOf(item.alias))}>Open record</button>
+          <button type="button" disabled={busy} onClick={() => onOpenCode(codeOf(item.alias))}>{t("Open record")}</button>
         </div>)}
       </div>
       {moreMatches ? <>
-        <p>More possible matches exist. Review all pages before registering separately.</p>
+        <p>{t("More possible matches exist. Review all pages before registering separately.")}</p>
         {reviewToken && <button type="button" disabled={busy || !storageReady || pending.length > 0}
-          onClick={() => void register(false, true)}>Load more possible matches</button>}
+          onClick={() => void register(false, true)}>{t("Load more possible matches")}</button>}
       </> : <>
-        <label>Reason for a separate chart
+        <label>{t("Reason for a separate chart")}
           <input value={distinctReason} maxLength={500} onChange={(event) => setDistinctReason(event.target.value)} />
         </label>
         <button type="button" className="secondary"
           disabled={busy || !storageReady || pending.length > 0 || !reviewToken || !distinctReason.trim()}
           onClick={() => {
             if (window.confirm("Have you compared all possible matches and confirmed this is a different person?")) void register(true);
-          }}>This is a different person — register separately</button>
+          }}>{t("This is a different person — register separately")}</button>
       </>}
     </div>}
   </section>;
