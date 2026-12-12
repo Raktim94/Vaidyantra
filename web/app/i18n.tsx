@@ -49,6 +49,11 @@ const bn: Record<string, string> = {
   "Open queue": "সারি খুলুন", "Find a patient": "রোগী খুঁজুন", "Catalogue items": "তালিকাভুক্ত পণ্য", "Facility date": "সুবিধার তারিখ",
   "Manage policy and absences": "নীতি ও অনুপস্থিতি পরিচালনা", "Open inventory": "ইনভেন্টরি খুলুন",
   "scheduled": "নির্ধারিত", "checked in": "চেক-ইন হয়েছে", "late": "দেরি", "handed off": "হস্তান্তরিত", "cancelled": "বাতিল", "no show": "অনুপস্থিত",
+  "Loading overview…": "সারসংক্ষেপ লোড হচ্ছে…",
+  "Tasks could not be loaded. Refresh to retry.": "কাজের তালিকা লোড হয়নি। আবার চেষ্টা করতে রিফ্রেশ করুন।",
+  "Visits needing action": "যেসব ভিজিটে কাজ বাকি",
+  "No visits need action right now.": "এই মুহূর্তে কোনো ভিজিটে কাজ বাকি নেই।",
+  "More visits are in the queue.": "সারিতে আরও ভিজিট আছে।",
   // AI intake
   "AI intake assistant": "এআই ইনটেক সহায়ক",
   "Type why the patient is visiting. The assistant suggests a service, an urgency and a handoff note. Staff make the decision. Do not type names or phone numbers.": "রোগী কেন এসেছেন তা লিখুন। সহায়ক একটি সেবা, জরুরিত্বের মাত্রা ও হস্তান্তর নোট প্রস্তাব করবে। সিদ্ধান্ত নেবেন স্টাফ। নাম বা ফোন নম্বর লিখবেন না।",

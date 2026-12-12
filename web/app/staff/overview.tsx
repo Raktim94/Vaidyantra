@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { useT } from "../i18n";
+import { facilityClock, patientLabel, services, type Service } from "../front-desk/model";
 
-type Visit = { id: number; alias: string; service: string; status: string; startsAt?: string };
+type Visit = { id: number; alias: string; fullName?: string; service: Service; status: string; startsAt?: string };
 type Task = { id: number; title: string; status: string; overdue: boolean; dueAt: string };
 type Item = { id: number };
 type Review = { id: number; alias: string; reason: string; status: string; overdue?: boolean | null };
-type Data = { today: string; visits: Visit[] | null; queue: number | null; tasks: Task[] | null; items: number | null };
+type Data = { today: string; timeZone: string; visits: Visit[] | null; queue: number | null; tasks: Task[] | null; items: number | null };
 
 const label = (value: string) => value.replaceAll("_", " ");
 const statusOrder = ["scheduled", "checked_in", "late", "handed_off", "cancelled", "no_show"];
@@ -31,20 +32,21 @@ export function Overview({ role, reviews, onExpired, onOpen }: { role: string; r
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const reception = ["receptionist", "reception_viewer", "identity_steward"].includes(role);
+  const canManageTasks = role === "receptionist" || role === "identity_steward";
   const stores = role === "stores_manager" || role === "stores_viewer";
 
   async function load() {
     setBusy(true); setError("");
     try {
-      const policy = await read<{ today: string }>("/api/scheduling-policy", onExpired);
+      const policy = await read<{ today: string; timeZone: string }>("/api/scheduling-policy", onExpired);
       const today = policy?.today ?? "";
       const [visits, queue, tasks, items] = await Promise.all([
         reception && today ? read<Visit[]>(`/api/appointments?date=${encodeURIComponent(today)}`, onExpired) : null,
         reception ? read<unknown[]>("/api/outpatient-queue", onExpired) : null,
-        reception ? read<Task[]>("/api/tasks?status=open", onExpired) : null,
+        canManageTasks ? read<Task[]>("/api/tasks?status=open", onExpired) : null,
         stores ? read<Item[]>("/api/inventory/items", onExpired) : null,
       ]);
-      setData({ today, visits, queue: queue ? queue.length : null, tasks, items: items ? items.length : null });
+      setData({ today, timeZone: policy?.timeZone ?? "", visits, queue: queue ? queue.length : null, tasks, items: items ? items.length : null });
     } catch (failure) { if (!(failure instanceof Error && failure.message === "expired")) setError(t("Some summary figures could not be loaded.")); }
     finally { setBusy(false); }
   }
@@ -56,33 +58,46 @@ export function Overview({ role, reviews, onExpired, onOpen }: { role: string; r
   const statuses = [...statusOrder.filter((s) => counts.has(s)), ...[...counts.keys()].filter((s) => !statusOrder.includes(s))];
   const overdueTasks = data?.tasks?.filter((task) => task.overdue) ?? [];
   const urgentReviews = reviews.filter((review) => review.overdue);
+  const actionable = data?.visits?.filter(visit => ["scheduled", "checked_in", "late"].includes(visit.status)) ?? [];
+  const clock = data?.timeZone ? facilityClock(data.timeZone) : null;
   const waiting = (counts.get("checked_in") ?? 0) + (counts.get("late") ?? 0);
 
   return <section aria-labelledby="overview-heading">
     <div className="overview-head"><div><h2 id="overview-heading">{t("Overview")}</h2><p>{data?.today ? `${t("Facility date")} ${data.today} · ${t("Synthetic single facility")}` : t("Synthetic single facility")}</p></div>
       <button className="secondary" disabled={busy} onClick={() => void load()}>{busy ? t("Refreshing…") : t("Refresh figures")}</button></div>
     {error && <p role="alert" className="error">{error}</p>}
+    {busy && !data && <p role="status">{t("Loading overview…")}</p>}
+    {data && reception && (!data.visits || data.queue === null || (canManageTasks && !data.tasks)) &&
+      <p role="alert" className="error">{t("Some summary figures could not be loaded.")}</p>}
     {reception && <>
       <div className="stat-grid">
         <Stat title="Appointments today" value={data?.visits ? total : null} />
         <Stat title="Waiting at desk" value={data?.visits ? waiting : null} tone={waiting ? "warn" : ""} note="Checked in or late" />
         <Stat title="In outpatient queue" value={data?.queue ?? null} />
-        <Stat title="Open tasks" value={data?.tasks ? data.tasks.length : null} note={data?.tasks ? `${overdueTasks.length} overdue` : undefined} tone={overdueTasks.length ? "danger" : ""} />
+        {canManageTasks && <Stat title="Open tasks" value={data?.tasks ? data.tasks.length : null} note={data?.tasks ? `${overdueTasks.length} overdue` : undefined} tone={overdueTasks.length ? "danger" : ""} />}
         <Stat title="Cancellation reviews" value={reviews.length} note={`${urgentReviews.length} overdue`} tone={urgentReviews.length ? "danger" : ""} />
       </div>
       <div className="overview-grid">
         <div className="overview-panel"><h3>{t("Today by status")}</h3>
-          {!data?.visits ? <p className="help">{t("Today's appointments are unavailable.")}</p> : total === 0 ? <p className="help">{t("No appointments are booked today.")}</p> :
-            <><div className="status-bar" role="img" aria-label={statuses.map((s) => `${counts.get(s)} ${label(s)}`).join(", ")}>{statuses.map((s) => <span key={s} className={`seg status-${s}`} style={{ flexGrow: counts.get(s) }} />)}</div>
+          {!data?.visits ? <p className="help">{!busy && t("Today's appointments are unavailable.")}</p> : total === 0 ? <p className="help">{t("No appointments are booked today.")}</p> :
+            <><div className="status-bar" role="img" aria-label={statuses.map((s) => `${counts.get(s)} ${t(label(s))}`).join(", ")}>{statuses.map((s) => <span key={s} className={`seg status-${s}`} style={{ flexGrow: counts.get(s) }} />)}</div>
               <ul className="legend">{statuses.map((s) => <li key={s}><span className={`dot status-${s}`} />{t(label(s))} <strong>{counts.get(s)}</strong></li>)}</ul></>}
         </div>
         <div className="overview-panel"><h3>{t("Needs attention")}</h3>
-          {overdueTasks.length + urgentReviews.length === 0 ? <p className="help">{t("Nothing is overdue.")}</p> : <ul className="attention">
+          {canManageTasks && !data?.tasks ? <p className="help">{!busy && t("Tasks could not be loaded. Refresh to retry.")}</p> : overdueTasks.length + urgentReviews.length === 0 ? <p className="help">{!busy && t("Nothing is overdue.")}</p> : <ul className="attention">
             {overdueTasks.slice(0, 5).map((task) => <li key={`t${task.id}`}><span className="status status-late">{t("Task")}</span> {task.title} <span className="cell-meta">{t("Due")} {new Date(task.dueAt).toLocaleString()}</span></li>)}
             {urgentReviews.slice(0, 5).map((review) => <li key={`r${review.id}`}><span className="status status-late">{t("Review")}</span> {review.alias} · {review.reason}</li>)}</ul>}
         </div>
       </div>
-      <div className="quick-links"><button className="secondary" onClick={() => onOpen("queue")}>{t("Open queue")}</button><button className="secondary" onClick={() => onOpen("patients")}>{t("Find a patient")}</button><button className="secondary" onClick={() => onOpen("follow-up")}>{t("Follow-up")}</button></div>
+      <div className="overview-panel overview-visits"><div className="overview-visit-head"><h3>{t("Visits needing action")}</h3><button className="secondary" onClick={() => onOpen("queue")}>{t("Open queue")}</button></div>
+        {!data?.visits ? <p className="help">{!busy && t("Today's appointments are unavailable.")}</p> : actionable.length === 0 ? <p className="help">{t("No visits need action right now.")}</p> :
+          <ul className="overview-visit-list">{actionable.slice(0, 5).map(visit => <li key={visit.id}>
+            <div><strong>{patientLabel(visit)}</strong><span className="cell-meta">{visit.startsAt && clock ? clock.time(new Date(visit.startsAt)) : ""} · {t(services[visit.service] ?? visit.service)}</span></div>
+            <span className={`status status-${visit.status}`}>{t(label(visit.status))}</span>
+          </li>)}</ul>}
+        {actionable.length > 5 && <p className="help">{t("More visits are in the queue.")}</p>}
+      </div>
+      <div className="quick-links">{canManageTasks && <button className="secondary" onClick={() => onOpen("intake")}>{t("AI intake")}</button>}<button className="secondary" onClick={() => onOpen("patients")}>{t("Find a patient")}</button><button className="secondary" onClick={() => onOpen("follow-up")}>{t("Follow-up")}</button></div>
     </>}
     {stores && <div className="stat-grid"><Stat title="Catalogue items" value={data?.items ?? null} /></div>}
     {role === "scheduling_admin" && <><div className="stat-grid"><Stat title="Facility date" value={data?.today || null} /></div><div className="quick-links"><button className="secondary" onClick={() => onOpen("policy")}>{t("Manage policy and absences")}</button></div></>}
