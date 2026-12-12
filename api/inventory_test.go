@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -293,6 +295,46 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 	}
 	if _, err := db.Exec(ctx, schema); err != nil {
 		t.Fatalf("schema reapplication after inventory audit: %v", err)
+	}
+	// Recreate the pre-ownership shape in a rolled-back transaction to verify
+	// that upgrading populated immutable tables preserves IDs and history.
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `ALTER TABLE inventory_items DROP COLUMN facility_id CASCADE;
+		ALTER TABLE inventory_receipts DROP COLUMN facility_id CASCADE;
+		ALTER TABLE inventory_movements DROP COLUMN facility_id CASCADE;
+		ALTER TABLE inventory_item_approvals DROP COLUMN facility_id CASCADE;
+		ALTER TABLE inventory_inspections DROP COLUMN facility_id CASCADE;
+		ALTER TABLE inventory_dispatches DROP COLUMN facility_id CASCADE;
+		ALTER TABLE inventory_transfer_receipts DROP COLUMN facility_id CASCADE;
+		ALTER TABLE inventory_discrepancies DROP COLUMN facility_id CASCADE;
+		ALTER TABLE inventory_discrepancy_events DROP COLUMN facility_id CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, schema); err != nil {
+		t.Fatalf("inventory ownership upgrade: %v", err)
+	}
+	var owned bool
+	if err := tx.QueryRow(ctx, `SELECT facility_id=(SELECT id FROM staff_facility WHERE singleton) FROM inventory_items WHERE id=$1`, item.ID).Scan(&owned); err != nil || !owned {
+		t.Fatalf("upgraded ownership: %v, %v", owned, err)
+	}
+	// Temporarily lift only the singleton guard in this disposable transaction;
+	// the composite foreign key must still reject a mismatched child.
+	if _, err := tx.Exec(ctx, `ALTER TABLE staff_facility DROP CONSTRAINT staff_facility_singleton_check;
+		INSERT INTO staff_facility(singleton) VALUES(false)`); err != nil {
+		t.Fatal(err)
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO inventory_receipts(item_id,supplier,delivery_ref,lot,expiry,quantity,condition,actor_staff_id,instance_id,request_key,facility_id)
+		SELECT i.id,'supplier','cross-facility','lot','2030-01-01',1,'intact',i.actor_staff_id,i.instance_id,'cross-facility',f.id FROM inventory_items i CROSS JOIN staff_facility f WHERE i.id=$1 AND NOT f.singleton`, item.ID)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.ConstraintName != "inventory_receipts_facility_parent_fk" {
+		t.Fatalf("cross-facility receipt: %v", err)
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := db.Exec(ctx, `UPDATE inventory_items SET name='changed'`); err == nil {
 		t.Fatal("catalogue record was mutable")

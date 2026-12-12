@@ -11,3 +11,7 @@ Status: planned. The current application supports one synthetic installation, no
 5. Verify two facilities with distinct policies and overlapping example identifiers. Tests must cover cross-facility reads, writes, replay keys, sessions, concurrent booking, policy publication and upgrades, and show that one facility cannot see or alter the other's records. Exercise the role-appropriate dashboard and facility transitions with synthetic data.
 
 This checklist is an engineering plan, not evidence of implementation or readiness. Issue #2 remains open.
+
+## Inventory ownership foundation
+
+Inventory catalogue, intake, ledger, inspection, dispatch and discrepancy records carry facility ownership, backfilled to the existing singleton. Composite foreign keys keep each child in its parent’s facility. The temporary database default still selects the singleton; it must be replaced with authenticated session scope, and all reads, writes, uniqueness and remaining records must be scoped before multi-facility operation.
