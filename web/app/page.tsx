@@ -93,8 +93,12 @@ export default function FrontDesk() {
   function book(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!patient || !selectedSlot || paused) return;
+    const now = new Date();
+    const facilityDate = timeZone ? new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now) : "";
+    const facilityTime = timeZone ? new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now) : "";
+    if (facilityDate && (date < facilityDate || (date === facilityDate && slot < facilityTime)) && !window.confirm("This appointment time has already passed. Continue booking it?")) return;
     const intent = { key: crypto.randomUUID(), instance: patient.instance, data: { patientId: patient.id, service, localTime: date + "T" + slot, policyVersion: selectedSlot.policyVersion } };
-    void change(async () => { recovery.save(intent); await sendBooking(intent); }, "Appointment booked.");
+    void change(async () => { recovery.save(intent); await sendBooking(intent); }, `Appointment booked for ${patient.alias} · ${services[service]} · ${date} at ${slot}.`);
   }
 
   function update(item: Appointment, status: Status) {
@@ -118,12 +122,12 @@ export default function FrontDesk() {
         <header className="page-header"><div><p className="eyebrow">Outpatient reception</p><h1>Front desk</h1><p>Find a patient, reserve a time, and manage arrivals.</p></div><span className="demo-label">Synthetic data demo</span></header>
         <div className="day-bar">
           <label>Booking and queue date<input type="date" value={date} disabled={busy || paused} onChange={(event) => { setDate(event.target.value); setSlot(""); }} /></label>
-          <div className="day-context">{clock && <strong>{clock.name}</strong>}{policy.data && <span>{clockTime(policy.data.opensMinute)}–{clockTime(policy.data.closesMinute)} · Starts every {policy.data.slotMinutes} minutes</span>}{(policy.error || facility.error) && <span role="alert">Schedule details could not load. Refresh to retry.</span>}</div>
+          <div className="day-context">{clock && <strong>{clock.name}</strong>}{policy.data && <span>{clockTime(policy.data.opensMinute)}–{clockTime(policy.data.closesMinute)} · Starts every {policy.data.slotMinutes} minutes</span>}{(policy.error || facility.error) && <span role="alert">{(policy.error || facility.error)?.includes("Sign in") ? <>Sign in on the <a href="/staff/">staff workspace</a> to load the schedule.</> : "Schedule details could not load. Refresh to retry."}</span>}</div>
           <button className="secondary" onClick={refresh} disabled={busy}>Refresh</button>
         </div>
         <div className="feedback" aria-live="polite">{busy && <p>Saving changes…</p>}{notice && <p className="success">{notice}</p>}</div>
         {failure && <p role="alert" className="error">{failure} {!pending && "Your entries are preserved. Refresh to check the current records before retrying."}</p>}
-        {demo.error && <p role="alert" className="error">The demo database could not be identified. Changes are paused. Refresh to retry.</p>}
+        {demo.error && <p role="alert" className="error">{demo.error.includes("Sign in") ? <>Sign in on the <a href="/staff/">staff workspace</a> to use the front desk.</> : "The demo database could not be identified. Changes are paused. Refresh to retry."}</p>}
         {recovery.error && <p role="alert" className="error">{recovery.error}</p>}
         {pending && <section className="recovery" aria-label="Unconfirmed booking"><h2>Check the booking result</h2><p>Patient reference #{pending.data.patientId} · {services[pending.data.service]} · {pending.data.localTime.replace("T", " at ")}{clock && " · " + clock.name}</p><p>This request is saved in this browser. Retry it to confirm the result; if it never reached the server, this will book the original time. No request is sent automatically. Keep this site’s browser data until recovery is complete.</p><p>{recovery.intents.length} unresolved booking request(s). Resolve each before making other changes.</p><button disabled={busy || !recovery.ready} onClick={() => void change(() => sendBooking(pending), "Booking request confirmed. Check its current status in the queue.")}>Retry original booking</button></section>}
         <div className="controls">

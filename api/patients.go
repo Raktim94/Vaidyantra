@@ -148,8 +148,10 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		type candidate struct {
-			ID    int    `json:"id"`
-			Alias string `json:"alias"`
+			ID        int     `json:"id"`
+			Alias     string  `json:"alias"`
+			FullName  *string `json:"fullName"`
+			BirthDate *string `json:"birthDate"`
 		}
 		first, page := []candidate{}, []candidate{}
 		hash := sha256.New()
@@ -164,6 +166,7 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 			if qerr = rows.Scan(&item.ID, &item.Alias, &full, &birth); qerr != nil {
 				break
 			}
+			item.FullName, item.BirthDate = full, birth
 			data, _ := json.Marshal(struct {
 				ID          int
 				Alias       string

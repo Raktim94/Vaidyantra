@@ -268,12 +268,15 @@ test("registration stops at a near match and the receptionist reviews it", { tim
     await register.getByText("Demo Patient 7741").waitFor();
     assert.equal(await page.getByText("Registered Demo Patient 7742.").count(), 0);
 
+    await register.getByText("Meera Nair", { exact: true }).waitFor();
+    await register.getByText(/Birth date: 2016-04-02/).waitFor();
     // The candidate can be opened for comparison.
     await register.getByRole("button", { name: "Open record" }).click();
     await page.getByText("Recorded: 2016-04-02").waitFor();
 
     // After review, a different person is registered separately.
     await fill("7742", "Meera Nair", "2011-09-09");
+    page.once("dialog", dialog => dialog.accept());
     await register.getByRole("button", { name: /different person/ }).click();
     await page.getByText("Registered Demo Patient 7742.").waitFor();
 

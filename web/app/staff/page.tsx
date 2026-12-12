@@ -111,7 +111,7 @@ export default function StaffWorkspace() {
       <div className="staff-session-actions"><button className="secondary" onClick={() => void refresh()} disabled={loading}>Refresh workspace</button>
         {session && <SignOut csrf={session.csrfToken} onSignedOut={() => { setSession(null); setReviews([]); void refresh(); }} />}</div>
     </header>
-    {session && <div className="staff-role-summary"><div><span className="eyebrow">Your role · single synthetic facility</span><p><strong>{session.role.replaceAll("_", " ")}</strong></p></div><p>{roleSummary[session.role] ?? "No workspace has been configured for this role."}</p></div>}
+    {session && <div className="staff-role-summary"><div><span className="eyebrow">Your role · single synthetic facility</span><p><strong>{nameOf(session.staffId)} · {session.role.replaceAll("_", " ")}</strong></p></div><p>{roleSummary[session.role] ?? "No workspace has been configured for this role."}</p></div>}
     {!session && !loading && <DemoSignIn onSignedIn={() => void refresh()} />}
     {loading && <p role="status">Checking staff access…</p>}
     {error && <p role="alert">{error}</p>}
