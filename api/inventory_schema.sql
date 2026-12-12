@@ -138,3 +138,45 @@ CREATE TABLE IF NOT EXISTS inventory_discrepancy_events (
 );
 CREATE OR REPLACE TRIGGER immutable_inventory_discrepancy_events BEFORE UPDATE OR DELETE ON inventory_discrepancy_events
  FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
+
+-- Transitional ownership: the installation remains a singleton. Existing rows
+-- receive its facility without updating immutable events or changing their IDs.
+-- Defaults must be replaced by authenticated facility context before enabling
+-- another facility; they are not an authorization mechanism.
+CREATE OR REPLACE FUNCTION inventory_single_facility() RETURNS uuid
+LANGUAGE sql STABLE AS $$ SELECT id FROM staff_facility WHERE singleton $$;
+DO $$
+DECLARE t text;
+BEGIN
+ FOREACH t IN ARRAY ARRAY['inventory_items','inventory_receipts','inventory_movements',
+  'inventory_item_approvals','inventory_inspections','inventory_dispatches',
+  'inventory_transfer_receipts','inventory_discrepancies','inventory_discrepancy_events'] LOOP
+  EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS facility_id uuid NOT NULL DEFAULT inventory_single_facility() REFERENCES staff_facility(id)', t);
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass(t) AND conname=t || '_id_facility_key') THEN
+   EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I UNIQUE (id, facility_id)', t, t || '_id_facility_key');
+  END IF;
+ END LOOP;
+END $$;
+
+-- Composite references prevent a child from being attached to a parent in a
+-- different facility, even if the application accidentally supplies its ID.
+DO $$
+DECLARE edge record; constraint_name text;
+BEGIN
+ FOR edge IN SELECT * FROM (VALUES
+  ('inventory_receipts','item_id','inventory_items'),
+  ('inventory_movements','receipt_id','inventory_receipts'),
+  ('inventory_item_approvals','item_id','inventory_items'),
+  ('inventory_inspections','receipt_id','inventory_receipts'),
+  ('inventory_dispatches','receipt_id','inventory_receipts'),
+  ('inventory_transfer_receipts','dispatch_id','inventory_dispatches'),
+  ('inventory_discrepancies','transfer_receipt_id','inventory_transfer_receipts'),
+  ('inventory_discrepancy_events','discrepancy_id','inventory_discrepancies')
+ ) AS e(child, parent_id, parent) LOOP
+  constraint_name := edge.child || '_facility_parent_fk';
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass(edge.child) AND conname=constraint_name) THEN
+   EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I FOREIGN KEY (%I, facility_id) REFERENCES %I(id, facility_id)',
+    edge.child, constraint_name, edge.parent_id, edge.parent);
+  END IF;
+ END LOOP;
+END $$;
