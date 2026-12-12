@@ -3,11 +3,13 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api, ApiError, useResource } from "./front-desk/api";
 import { useBookingRecovery, type BookingIntent } from "./front-desk/booking-recovery";
+import { useT } from "./i18n";
 import { WorkspaceShell } from "./workspace-shell";
 import { History } from "./front-desk/history";
 import { clockTime, facilityClock, patientLabel, patientSearch, services, statuses, type Appointment, type Patient, type SchedulingPolicy, type Service, type Slot, type Status } from "./front-desk/model";
 
 export default function FrontDesk() {
+  const { t } = useT();
   const [chosenDate, setDate] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [code, setCode] = useState("");
@@ -119,7 +121,7 @@ export default function FrontDesk() {
 
   return <WorkspaceShell onToday={() => { setDate(null); setSlot(""); }}>
       <main id="workspace" aria-busy={busy}>
-        <header className="page-header"><div><p className="eyebrow">Outpatient reception</p><h1>Front desk</h1><p>Find a patient, reserve a time, and manage arrivals.</p></div><span className="demo-label">Synthetic data demo</span></header>
+        <header className="page-header"><div><p className="eyebrow">{t("Outpatient reception")}</p><h1>{t("Front desk")}</h1><p>{t("Find a patient, reserve a time, and manage arrivals.")}</p></div><span className="demo-label">{t("Synthetic data demo")}</span></header>
         <div className="day-bar">
           <label>Booking and queue date<input type="date" value={date} disabled={busy || paused} onChange={(event) => { setDate(event.target.value); setSlot(""); }} /></label>
           <div className="day-context">{clock && <strong>{clock.name}</strong>}{policy.data && <span>{clockTime(policy.data.opensMinute)}–{clockTime(policy.data.closesMinute)} · Starts every {policy.data.slotMinutes} minutes</span>}{(policy.error || facility.error) && <span role="alert">{(policy.error || facility.error)?.includes("Sign in") ? <>Sign in on the <a href="/staff/">staff workspace</a> to load the schedule.</> : "Schedule details could not load. Refresh to retry."}</span>}</div>
@@ -132,7 +134,7 @@ export default function FrontDesk() {
         {recovery.error && <p role="alert" className="error">{recovery.error}</p>}
         {pending && <section className="recovery" aria-label="Unconfirmed booking"><h2>Check the booking result</h2><p>Patient reference #{pending.data.patientId} · {services[pending.data.service]} · {pending.data.localTime.replace("T", " at ")}{clock && " · " + clock.name}</p><p>This request is saved in this browser. Retry it to confirm the result; if it never reached the server, it can book the original time while that time is still in the future. No request is sent automatically. Keep this site’s browser data until recovery is complete.</p><p>{recovery.intents.length} unresolved booking request(s). Resolve each before making other changes.</p><button disabled={busy || !recovery.ready} onClick={() => void change(() => sendBooking(pending), "Booking request confirmed. Check its current status in the queue.")}>Retry original booking</button></section>}
         <section id="appointment-queue" aria-labelledby="queue-heading">
-          <div className="queue-heading"><div><h2 id="queue-heading">{date && date === today ? "Today’s appointment queue" : "Appointment queue"}</h2><p>{date || "Select a date"}{queue.updated && clock && ` · Updated ${clock.time(queue.updated)}`}</p></div><div className="field"><label htmlFor="queue-status">Show status</label><select id="queue-status" value={filter} onChange={(event) => setFilter(event.target.value as Status | "all")}><option value="all">All statuses</option>{Object.entries(statuses).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></div></div>
+          <div className="queue-heading"><div><h2 id="queue-heading">{date && date === today ? t("Today’s appointment queue") : t("Appointment queue")}</h2><p>{date || "Select a date"}{queue.updated && clock && ` · Updated ${clock.time(queue.updated)}`}</p></div><div className="field"><label htmlFor="queue-status">{t("Show status")}</label><select id="queue-status" value={filter} onChange={(event) => setFilter(event.target.value as Status | "all")}><option value="all">{t("All statuses")}</option>{Object.entries(statuses).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></div></div>
           <div className="queue-summary" aria-label="Queue totals">{(["scheduled", "checked_in", "handed_off"] as const).map((status) => <p key={status}><strong>{queue.ready ? queue.data?.filter((item) => item.status === status).length : "—"}</strong>{statuses[status]}</p>)}</div>
           {queue.error ? <div className="empty error" role="alert"><h3>Queue unavailable</h3><p>Could not load the appointment queue. Actions are paused until records reload.</p><button className="secondary" onClick={refresh}>Retry queue</button></div> : !date ? <p className="empty">Select a date to view appointments.</p> : queue.loading ? <p className="empty" role="status">Loading appointments…</p> : rows.length === 0 ? <div className="empty"><h3>{queue.data?.length ? "No appointments with this status" : "A clear queue for this date"}</h3><p>{queue.data?.length ? "Choose another status to see the rest of the queue." : "Find a patient and book an available time to get started."}</p></div> :
           <div className="scroll"><table><caption className="sr-only">Appointments for {date}{clock && ", " + clock.name}</caption><thead><tr><th scope="col">Time</th><th scope="col">Patient / service</th><th scope="col">Status</th><th scope="col">Next action</th></tr></thead>
@@ -143,7 +145,7 @@ export default function FrontDesk() {
         </section>
         <div className="controls">
           <section id="patient-register" aria-labelledby="patients-heading">
-            <div className="section-heading"><div><h2 id="patients-heading">Find a patient</h2><p>Search by name, chart code or full phone number.</p></div></div>
+            <div className="section-heading"><div><h2 id="patients-heading">{t("Find a patient")}</h2><p>{t("Search by name, chart code or full phone number.")}</p></div></div>
             <form onSubmit={(event) => { event.preventDefault(); setPatientCode(String(new FormData(event.currentTarget).get("patientCode")).trim()); setSelected(null); setSlot(""); }}>
               <label>Name, patient code or phone<input name="patientCode" maxLength={120} placeholder="e.g. Sharma or 0042" disabled={busy || paused} /></label>
               <button className="secondary" disabled={busy || paused}>Find patients</button>
@@ -159,7 +161,7 @@ export default function FrontDesk() {
             </form></div>
           </section>
           <section id="book" aria-labelledby="booking-heading">
-            <div className="section-heading"><div><h2 id="booking-heading">Book an appointment</h2><p>Availability includes bookings and active holds.</p></div></div>
+            <div className="section-heading"><div><h2 id="booking-heading">{t("Book an appointment")}</h2><p>{t("Availability includes bookings and active holds.")}</p></div></div>
             <form onSubmit={book} className="booking-form">
               <div className="field"><label htmlFor="booking-patient">Patient</label><select id="booking-patient" value={patient?.id ?? ""} onChange={(event) => { setSelected(patientOptions.find((p) => String(p.id) === event.target.value) ?? null); setSlot(""); }} required disabled={busy || paused || !patients.ready}>
                 <option value="">Select a demo patient</option>{patientOptions.map((p) => <option key={p.id} value={p.id}>{patientLabel(p)}</option>)}

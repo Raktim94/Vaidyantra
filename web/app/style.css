@@ -192,3 +192,47 @@ footer { color: var(--muted); font-size: 12px; padding-top: 24px; }
 .policy-grid h3 { margin: 0; }
 .policy-grid button, .staff-account-list button { justify-self: start; }
 .staff-account-list { list-style: none; padding: 0; }
+
+/* Staff overview dashboard */
+.overview-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+.overview-head p { color: var(--secondary); }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.stat-card { display: grid; gap: 2px; padding: 16px; border: 1px solid var(--line); border-left: 4px solid var(--brand); border-radius: var(--radius-control); background: var(--canvas); }
+.stat-card.warn { border-left-color: var(--warning); }
+.stat-card.danger { border-left-color: var(--danger); }
+.stat-title { font-size: 12px; font-weight: 600; color: var(--secondary); text-transform: uppercase; letter-spacing: .05em; }
+.stat-card strong { font-size: 32px; line-height: 40px; font-variant-numeric: tabular-nums; letter-spacing: -1px; }
+.stat-note { font-size: 12px; color: var(--secondary); }
+.overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 20px; }
+.overview-panel { padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-control); }
+.status-bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--subtle); margin: 4px 0 14px; }
+.status-bar .seg { min-width: 6px; background: var(--muted); }
+.status-bar .status-scheduled, .legend .dot.status-scheduled { background: var(--info); }
+.status-bar .status-checked_in, .legend .dot.status-checked_in { background: var(--warning); }
+.status-bar .status-late, .legend .dot.status-late { background: var(--danger); }
+.status-bar .status-handed_off, .legend .dot.status-handed_off { background: var(--success); }
+.legend, .attention { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.legend { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); text-transform: capitalize; }
+.legend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; background: var(--muted); }
+.legend strong { margin-left: 4px; font-variant-numeric: tabular-nums; }
+.attention li { margin: 0 !important; }
+.quick-links { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* AI intake assistant */
+textarea { font: inherit; width: 100%; min-width: 0; padding: 9px 12px; border: 1px solid var(--control-line); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); resize: vertical; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.chip { font-weight: 500; font-size: 13px; text-align: left; }
+.ai-result { margin-top: 16px; padding: 16px 20px; border: 1px solid var(--line); border-left: 5px solid var(--success); border-radius: var(--radius-control); background: var(--canvas); }
+.ai-result.urgency-expedited { border-left-color: var(--warning); }
+.ai-result.urgency-emergency { border-left-color: var(--danger); background: var(--danger-soft); }
+.ai-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.urgency-badge { padding: 4px 10px; border-radius: 4px; font-weight: 700; text-transform: uppercase; font-size: 12px; letter-spacing: .06em; color: var(--success); background: var(--success-soft); }
+.urgency-badge.urgency-expedited { color: var(--warning); background: var(--warning-soft); }
+.urgency-badge.urgency-emergency { color: var(--danger); background: var(--surface); border: 1px solid var(--danger); }
+.ai-result h3 { margin: 12px 0 4px; font-size: 14px; }
+.ai-result ul { margin: 0; padding-left: 20px; }
+.ai-result .quick-links { margin: 16px 0 8px; }
+.rail-language { margin-top: auto; padding: 24px 0 0; }
+.rail-language + .rail-note { margin-top: 0; padding-top: 16px; }
+.language-select select { min-height: 36px; padding: 4px 8px; }
+@media (max-width: 800px) { .rail-language { margin: 12px 0 0; padding: 0; } }
