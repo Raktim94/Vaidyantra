@@ -37,8 +37,9 @@ func (a app) approveInventoryItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(ctx)
-	actor := requestStaffPrincipal(r).StaffID
-	saved, err := scanItemApproval(tx.QueryRow(ctx, `SELECT id,item_id,created_at FROM inventory_item_approvals WHERE instance_id=$1::text::uuid AND actor_staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key))
+	principal := requestStaffPrincipal(r)
+	actor, facility := principal.StaffID, principal.FacilityID
+	saved, err := scanItemApproval(tx.QueryRow(ctx, `SELECT id,item_id,created_at FROM inventory_item_approvals WHERE instance_id=$1::text::uuid AND actor_staff_id=$2::text::uuid AND request_key=$3 AND facility_id=$4::text::uuid`, instance, actor, key, facility))
 	if err == nil {
 		if saved.ItemID != in.ItemID {
 			problem(w, 409, "This approval key was already used.")
@@ -51,7 +52,7 @@ func (a app) approveInventoryItem(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	saved, err = scanItemApproval(tx.QueryRow(ctx, `INSERT INTO inventory_item_approvals(item_id,actor_staff_id,instance_id,request_key) SELECT id,$2::text::uuid,$3::text::uuid,$4 FROM inventory_items WHERE id=$1 AND instance_id=$3::text::uuid RETURNING id,item_id,created_at`, in.ItemID, actor, instance, key))
+	saved, err = scanItemApproval(tx.QueryRow(ctx, `INSERT INTO inventory_item_approvals(item_id,actor_staff_id,instance_id,request_key,facility_id) SELECT id,$2::text::uuid,$3::text::uuid,$4,$5::text::uuid FROM inventory_items WHERE id=$1 AND instance_id=$3::text::uuid AND facility_id=$5::text::uuid RETURNING id,item_id,created_at`, in.ItemID, actor, instance, key, facility))
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 404, "Item not found in this database.")
 		return
@@ -103,8 +104,9 @@ func (a app) inspectInventoryReceipt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(ctx)
-	actor := requestStaffPrincipal(r).StaffID
-	saved, err := scanInventoryInspection(tx.QueryRow(ctx, `SELECT id,receipt_id,accepted,quarantined,rejected,note,created_at FROM inventory_inspections WHERE instance_id=$1::text::uuid AND actor_staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key))
+	principal := requestStaffPrincipal(r)
+	actor, facility := principal.StaffID, principal.FacilityID
+	saved, err := scanInventoryInspection(tx.QueryRow(ctx, `SELECT id,receipt_id,accepted,quarantined,rejected,note,created_at FROM inventory_inspections WHERE instance_id=$1::text::uuid AND actor_staff_id=$2::text::uuid AND request_key=$3 AND facility_id=$4::text::uuid`, instance, actor, key, facility))
 	if err == nil {
 		if saved.ReceiptID != in.ReceiptID || saved.Accepted != in.Accepted || saved.Quarantined != in.Quarantined || saved.Rejected != in.Rejected || saved.Note != in.Note {
 			problem(w, 409, "This inspection key was already used.")
@@ -119,7 +121,7 @@ func (a app) inspectInventoryReceipt(w http.ResponseWriter, r *http.Request) {
 	}
 	var quantity int64
 	var eligible bool
-	err = tx.QueryRow(ctx, `SELECT r.quantity, r.condition='intact' AND r.expiry >= (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date AND EXISTS (SELECT 1 FROM inventory_item_approvals a WHERE a.item_id=r.item_id AND a.instance_id=r.instance_id) FROM inventory_receipts r WHERE r.id=$1 AND r.instance_id=$2::text::uuid`, in.ReceiptID, instance).Scan(&quantity, &eligible)
+	err = tx.QueryRow(ctx, `SELECT r.quantity, r.condition='intact' AND r.expiry >= (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date AND EXISTS (SELECT 1 FROM inventory_item_approvals a WHERE a.item_id=r.item_id AND a.instance_id=r.instance_id AND a.facility_id=r.facility_id) FROM inventory_receipts r WHERE r.id=$1 AND r.instance_id=$2::text::uuid AND r.facility_id=$3::text::uuid`, in.ReceiptID, instance, facility).Scan(&quantity, &eligible)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 404, "Receipt not found in this database.")
 		return
@@ -136,7 +138,7 @@ func (a app) inspectInventoryReceipt(w http.ResponseWriter, r *http.Request) {
 		problem(w, 409, "Acceptance requires an approved item, intact receipt and unexpired lot.")
 		return
 	}
-	saved, err = scanInventoryInspection(tx.QueryRow(ctx, `INSERT INTO inventory_inspections(receipt_id,accepted,quarantined,rejected,note,actor_staff_id,instance_id,request_key) VALUES($1,$2,$3,$4,$5,$6::text::uuid,$7::text::uuid,$8) RETURNING id,receipt_id,accepted,quarantined,rejected,note,created_at`, in.ReceiptID, in.Accepted, in.Quarantined, in.Rejected, in.Note, actor, instance, key))
+	saved, err = scanInventoryInspection(tx.QueryRow(ctx, `INSERT INTO inventory_inspections(receipt_id,accepted,quarantined,rejected,note,actor_staff_id,instance_id,request_key,facility_id) VALUES($1,$2,$3,$4,$5,$6::text::uuid,$7::text::uuid,$8,$9::text::uuid) RETURNING id,receipt_id,accepted,quarantined,rejected,note,created_at`, in.ReceiptID, in.Accepted, in.Quarantined, in.Rejected, in.Note, actor, instance, key, facility))
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -166,7 +168,7 @@ type inventoryWorklistLine struct {
 }
 
 func (a app) listInventoryWorklist(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.db.Query(r.Context(), `SELECT r.id,r.item_id,i.name,i.base_unit,EXISTS(SELECT 1 FROM inventory_item_approvals a WHERE a.item_id=i.id AND a.instance_id=r.instance_id),r.supplier,r.delivery_ref,r.lot,r.expiry::text,r.quantity,r.condition,x.accepted,x.quarantined,x.rejected FROM inventory_receipts r JOIN demo_instance d ON d.id=r.instance_id JOIN inventory_items i ON i.id=r.item_id LEFT JOIN inventory_inspections x ON x.receipt_id=r.id ORDER BY r.id DESC LIMIT 200`)
+	rows, err := a.db.Query(r.Context(), `SELECT r.id,r.item_id,i.name,i.base_unit,EXISTS(SELECT 1 FROM inventory_item_approvals a WHERE a.item_id=i.id AND a.instance_id=r.instance_id AND a.facility_id=r.facility_id),r.supplier,r.delivery_ref,r.lot,r.expiry::text,r.quantity,r.condition,x.accepted,x.quarantined,x.rejected FROM inventory_receipts r JOIN demo_instance d ON d.id=r.instance_id JOIN inventory_items i ON i.id=r.item_id AND i.facility_id=r.facility_id LEFT JOIN inventory_inspections x ON x.receipt_id=r.id AND x.facility_id=r.facility_id WHERE r.facility_id=$1::text::uuid ORDER BY r.id DESC LIMIT 200`, requestStaffPrincipal(r).FacilityID)
 	if err != nil {
 		databaseError(w, err)
 		return

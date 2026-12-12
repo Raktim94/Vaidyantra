@@ -77,11 +77,11 @@ CREATE OR REPLACE FUNCTION validate_inventory_inspection() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE receipt inventory_receipts%ROWTYPE;
 BEGIN
- SELECT * INTO receipt FROM inventory_receipts WHERE id=NEW.receipt_id AND instance_id=NEW.instance_id;
+ SELECT * INTO receipt FROM inventory_receipts WHERE id=NEW.receipt_id AND instance_id=NEW.instance_id AND facility_id=NEW.facility_id;
  IF NOT FOUND OR NEW.accepted + NEW.quarantined + NEW.rejected <> receipt.quantity THEN
   RAISE EXCEPTION 'Inspection must account for the receipt' USING ERRCODE='23514';
  END IF;
- IF NEW.accepted > 0 AND (receipt.condition <> 'intact' OR receipt.expiry < (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date OR NOT EXISTS (SELECT 1 FROM inventory_item_approvals WHERE item_id=receipt.item_id AND instance_id=receipt.instance_id)) THEN
+ IF NEW.accepted > 0 AND (receipt.condition <> 'intact' OR receipt.expiry < (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date OR NOT EXISTS (SELECT 1 FROM inventory_item_approvals WHERE item_id=receipt.item_id AND instance_id=receipt.instance_id AND facility_id=receipt.facility_id)) THEN
   RAISE EXCEPTION 'Receipt is not eligible for acceptance' USING ERRCODE='23514';
  END IF;
  RETURN NEW;
