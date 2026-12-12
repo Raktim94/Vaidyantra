@@ -24,7 +24,8 @@ test("reception can register, book, check in, and hand off a patient", { timeout
     const row = page.getByRole("row").filter({ hasText: "Demo Patient 0042" });
     await row.getByRole("cell", { name: "Scheduled", exact: true }).waitFor();
     await row.getByRole("button", { name: "Check in" }).click();
-    await row.getByRole("cell", { name: "Checked in", exact: true }).waitFor();
+    await row.getByText("Checked in", { exact: true }).waitFor();
+    await row.getByText(/Waiting \d+ min/).waitFor();
     await row.getByRole("button", { name: "Hand off" }).click();
     await row.getByRole("cell", { name: "Handed off", exact: true }).waitFor();
     await page.reload();
@@ -493,7 +494,7 @@ test("stale queue actions and history cannot target replacement database records
     assert.deepEqual(events.map((event) => event.status), ["scheduled"]);
     const newRow = page.getByRole("row").filter({ hasText: "Demo Patient 0111" });
     await newRow.getByRole("button", { name: "Check in", exact: true }).click();
-    await newRow.getByRole("cell", { name: "Checked in", exact: true }).waitFor();
+    await newRow.getByText("Checked in", { exact: true }).waitFor();
     await newRow.getByRole("button", { name: "Hand off", exact: true }).click();
     await newRow.getByRole("cell", { name: "Handed off", exact: true }).waitFor();
     await newRow.getByText("History", { exact: false }).click();
@@ -790,12 +791,13 @@ test("staff can begin follow-up for an affected visit without overwriting existi
     const visit = { id: 47, instance: "instance", alias: "Demo Patient 0047", service: "general", status: "scheduled", latestDelayId: 8, latestNoticeId: 9 };
     await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [] }));
     await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
+    await page.route("**/api/scheduling-providers?*", route => route.fulfill({ json: [{ provider: "general", service: "general" }] }));
     await page.route("**/api/appointments/affected?*", route => route.fulfill({ json: [visit] }));
     let submitted;
     await page.route("**/api/appointments/47/delays", async route => { submitted = route.request().postDataJSON(); await route.fulfill({ json: { id: 1 } }); });
     await page.goto(baseURL + "/staff/#follow-up");
     await page.getByLabel("Facility date").fill("2031-02-01");
-    await page.getByLabel("Provider ID for affected visits").fill("general");
+    await page.getByLabel("Provider for affected visits").selectOption("general");
     await page.getByRole("button", { name: "Load follow-up" }).click();
     const response = page.waitForResponse((result) => result.url().endsWith("/api/appointments/47/delays") && result.request().method() === "POST");
     await page.getByRole("button", { name: "Record unknown delay" }).click();
@@ -865,12 +867,13 @@ test("staff rescheduling retries the original destination after a lost response"
     await page.route("**/api/message-templates", route => route.fulfill({ json: [] }));
     await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [] }));
     await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
+    await page.route("**/api/scheduling-providers?*", route => route.fulfill({ json: [{ provider: "general", service: "general" }] }));
     await page.route("**/api/appointments/affected?*", route => route.fulfill({ json: [{ id: 49, instance: "instance", alias: "Demo Patient 0049", service: "general", status: "scheduled", latestDelayId: 0, latestNoticeId: 0 }] }));
     await page.route("**/api/availability?*", route => route.fulfill({ json: [{ localTime: "10:00", policyVersion: 2, available: true }] }));
     const calls = [];
     await page.route("**/api/appointments/49/reschedule", async route => { calls.push({ headers: route.request().headers(), body: route.request().postData() }); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { id: 50 } }); });
     await page.goto(baseURL + "/staff/#follow-up");
-    await page.getByLabel("Facility date").fill("2031-02-01"); await page.getByLabel("Provider ID for affected visits").fill("general");
+    await page.getByLabel("Facility date").fill("2031-02-01"); await page.getByLabel("Provider for affected visits").selectOption("general");
     await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByText("Find a replacement time for Demo Patient 0049").click();
     await page.getByLabel("Replacement date").fill("2031-02-02"); await page.getByRole("button", { name: "Find times" }).click();

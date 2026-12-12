@@ -73,6 +73,9 @@ func (a app) reschedule(w http.ResponseWriter, r *http.Request) {
 		problem(w, 409, "Choose a different time for a scheduled appointment. Refresh the queue.")
 		return
 	}
+	if !allowFutureVisit(w, start) {
+		return
+	}
 	policy, err := loadSchedulingPolicy(ctx, tx, start.Format(time.DateOnly), a.zone)
 	if err != nil {
 		databaseError(w, err)

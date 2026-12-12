@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AbsenceList } from "./absence-list";
+import { ProviderSelect } from "./provider-select";
 import { PersonSelect, useDirectory } from "./directory";
 
 type Intent = { actor: string; instance: string; key: string; path: "queue-policy" | "message-templates" | "cancellation-review-policy" | "provider-absences"; body: { allowExpedited: boolean; reason: string } | { purpose: string; body: string } | { provider: string; date: string; reason: string } | { dueMinutes: number; reason: string; escalationStaffId?: string } };
@@ -61,8 +62,8 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
     <button disabled={!ready || busy || Boolean(pending) || !reviewReason.trim() || !Number.isInteger(Number(reviewMinutes)) || Number(reviewMinutes) < 1 || Number(reviewMinutes) > 10080} onClick={() => void start("cancellation-review-policy", { dueMinutes: Number(reviewMinutes), reason: reviewReason.trim(), ...(escalationStaffId.trim() ? { escalationStaffId: escalationStaffId.trim() } : {}) })}>Publish response target</button>
     <h3>Clinician absence</h3>
     <p>Records that a provider cannot see patients on a date and marks their bookings as affected. It does not cancel, move or notify anyone.</p>
-    <label>Provider ID <input value={absenceProvider} maxLength={128} onChange={(event) => setAbsenceProvider(event.target.value)} /></label>
-    <label>Facility date <input type="date" value={absenceDate} onChange={(event) => setAbsenceDate(event.target.value)} /></label>
+    <label>Facility date <input type="date" value={absenceDate} onChange={(event) => { setAbsenceDate(event.target.value); setAbsenceProvider(""); }} /></label>
+    <ProviderSelect date={absenceDate} label="Provider" value={absenceProvider} onChange={setAbsenceProvider} disabled={busy} />
     <label>Reason <select value={absenceReason} onChange={(event) => setAbsenceReason(event.target.value)}><option value="sick">Sick</option><option value="leave">Leave</option><option value="training">Training</option><option value="other">Other</option></select></label>
     <button disabled={!ready || busy || Boolean(pending) || !absenceProvider.trim() || !absenceDate} onClick={() => void start("provider-absences", { provider: absenceProvider.trim(), date: absenceDate, reason: absenceReason })}>Declare absence</button>
     <AbsenceList csrf={csrf} instance={instance} onExpired={onExpired} />

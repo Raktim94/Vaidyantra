@@ -41,8 +41,8 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     await page.getByLabel("Template text").fill("Your clinician is away that day. Reception will help you rebook.");
     await page.getByRole("button", { name: "Publish template" }).click();
     await page.getByText("Published.").waitFor();
-    await page.getByLabel("Provider ID", { exact: true }).fill("general");
     await page.getByLabel("Facility date").fill(date);
+    await page.getByLabel("Provider", { exact: true }).selectOption("general");
     await page.getByRole("button", { name: "Declare absence" }).click();
     await page.getByText("Published.").waitFor();
     await signOut(page);
@@ -61,7 +61,7 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     await page.getByRole("button", { name: "Sign out" }).waitFor();
     await openTab(page, "Follow-up");
     await page.getByRole("tabpanel", { name: "Follow-up" }).getByLabel("Facility date").fill(date);
-    await page.getByLabel("Provider ID for affected visits").fill("general");
+    await page.getByLabel("Provider for affected visits").selectOption("general");
     await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByText(/A clinician absence is declared/).waitFor();
     const row = page.getByRole("listitem").filter({ hasText: "Demo Patient 7731" });
@@ -79,7 +79,7 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     await page.getByRole("button", { name: "Sign out" }).waitFor();
     await openTab(page, "Follow-up");
     await page.getByRole("tabpanel", { name: "Follow-up" }).getByLabel("Facility date").fill(date);
-    await page.getByLabel("Provider ID for affected visits").fill("general");
+    await page.getByLabel("Provider for affected visits").selectOption("general");
     await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByLabel("Absence message template").selectOption({ index: 1 });
     const all = page.getByRole("button", { name: "Draft absence notices for all 2 affected visits" });
@@ -112,7 +112,7 @@ test("a signed-in receptionist can use the front desk for the daily flow", { tim
     const row = page.getByRole("row").filter({ hasText: "Demo Patient 5521" });
     await row.getByRole("cell", { name: "Scheduled", exact: true }).waitFor();
     await row.getByRole("button", { name: "Check in" }).click();
-    await row.getByRole("cell", { name: "Checked in", exact: true }).waitFor();
+    await row.getByText("Checked in", { exact: true }).waitFor();
   } finally {
     await browser.close();
   }
@@ -225,6 +225,18 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     await signIn(otherPage, "Second demo receptionist", "Tasks");
 
     await signIn(page, "Demo receptionist", "Tasks");
+    const api = page.context().request;
+    const session = await (await api.get(baseURL + "/api/staff/session")).json();
+    const headers = { ...json, "X-CSRF-Token": session.csrfToken, "Demo-Instance": session.instance };
+    const registration = await api.post(baseURL + "/api/patients", { headers, data: { code: "6644", fullName: "Hari Example" } });
+    assert.equal(registration.status(), 201);
+    const patient = await registration.json();
+    const booking = await api.post(baseURL + "/api/appointments", { headers, data: { patientId: patient.id, service: "general", localTime: "2031-03-15T09:00" } });
+    assert.equal(booking.status(), 201);
+    await page.getByText("Attach an appointment (optional)", { exact: true }).click();
+    await page.getByLabel("Visit date").fill("2031-03-15");
+    await page.getByLabel("Appointment", { exact: true }).selectOption(String((await booking.json()).id));
+    await page.getByText(/Visit: Hari Example/).waitFor();
     await page.getByLabel("Title").fill("Call the family about the rebooked visit");
     await page.getByLabel("Due", { exact: true }).fill(new Date(Date.now() + 86_400_000).toISOString().slice(0, 16));
     await page.getByRole("button", { name: "Create task" }).click();
@@ -369,8 +381,8 @@ test("an administrator withdraws a mistaken absence and records an early return"
     page.setDefaultTimeout(10_000);
     await signIn(page, "Demo scheduling administrator");
     const declare = async (date, reason) => {
-      await page.getByLabel("Provider ID", { exact: true }).fill("general");
       await page.getByLabel("Facility date", { exact: true }).fill(date);
+      await page.getByLabel("Provider", { exact: true }).selectOption("general");
       await page.locator("select").filter({ has: page.locator("option[value=training]") }).first().selectOption(reason);
       await page.getByRole("button", { name: "Declare absence" }).click();
       await page.getByText("Published.").waitFor();

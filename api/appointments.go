@@ -11,13 +11,14 @@ import (
 )
 
 type appointment struct {
-	ID       int       `json:"id"`
-	Instance string    `json:"instance"`
-	Alias    string    `json:"alias"`
-	Service  string    `json:"service"`
-	StartsAt time.Time `json:"startsAt"`
-	Status   string    `json:"status"`
-	FullName *string   `json:"fullName,omitempty"`
+	ID           int        `json:"id"`
+	Instance     string     `json:"instance"`
+	Alias        string     `json:"alias"`
+	Service      string     `json:"service"`
+	StartsAt     time.Time  `json:"startsAt"`
+	Status       string     `json:"status"`
+	FullName     *string    `json:"fullName,omitempty"`
+	WaitingSince *time.Time `json:"waitingSince,omitempty"`
 }
 
 var requestKey = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
@@ -83,6 +84,9 @@ func (a app) reserve(w http.ResponseWriter, r *http.Request, hold bool) {
 			return
 		}
 	}
+	if !allowFutureVisit(w, start) {
+		return
+	}
 	policy, err := loadSchedulingPolicy(r.Context(), tx, start.Format(time.DateOnly), a.zone)
 	if err != nil {
 		databaseError(w, err)
@@ -102,6 +106,14 @@ func (a app) reserve(w http.ResponseWriter, r *http.Request, hold bool) {
 		return
 	}
 	saveBooking(w, r, tx, key, input, start, nil)
+}
+
+func allowFutureVisit(w http.ResponseWriter, start time.Time) bool {
+	if !start.After(time.Now()) {
+		problem(w, 409, "That appointment time has passed. Choose a future time.")
+		return false
+	}
+	return true
 }
 
 func replayBooking(w http.ResponseWriter, r *http.Request, tx pgx.Tx, key string, input bookingInput, start time.Time) bool {
@@ -263,8 +275,12 @@ func (a app) queue(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Select a valid appointment date.")
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT a.id, d.id::text, p.alias, a.service, a.starts_at, a.status, p.full_name
-		FROM appointments a JOIN patients p ON p.id = a.patient_id CROSS JOIN demo_instance d
+	rows, err := a.db.Query(r.Context(), `SELECT a.id, d.id::text, p.alias, a.service, a.starts_at, a.status, p.full_name,
+            CASE WHEN a.status IN ('checked_in', 'late') THEN
+                (SELECT max(e.recorded_at) FROM appointment_events e
+                 WHERE e.appointment_id = a.id AND e.status IN ('checked_in', 'late'))
+            END
+        FROM appointments a JOIN patients p ON p.id = a.patient_id CROSS JOIN demo_instance d
 		WHERE a.starts_at >= $1 AND a.starts_at < $2 ORDER BY a.starts_at, a.id`, day, day.AddDate(0, 0, 1))
 	if err != nil {
 		databaseError(w, err)
