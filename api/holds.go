@@ -107,5 +107,7 @@ func (a app) confirmHold(w http.ResponseWriter, r *http.Request) {
 		respond(w, 200, map[string]int{"id": *booked})
 		return
 	}
-	saveBooking(w, r, tx, "", input, start, &id)
+	if allowFutureVisit(w, start) {
+		saveBooking(w, r, tx, "", input, start, &id)
+	}
 }

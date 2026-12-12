@@ -22,7 +22,7 @@ export default function FrontDesk() {
   const [notice, setNotice] = useState("");
   const [failure, setFailure] = useState("");
   const recovery = useBookingRecovery();
-  const demo = useResource<{ id: string }>("demo-instance", revision);
+  const demo = useResource<{ id: string; canWrite?: boolean; staffMode?: boolean }>("demo-instance", revision);
   const facility = useResource<SchedulingPolicy>("scheduling-policy", revision);
   const date = chosenDate ?? facility.data?.today ?? "";
   const alternatePolicy = useResource<SchedulingPolicy>(date && date !== facility.data?.today ? "scheduling-policy?date=" + date : null, revision);
@@ -32,23 +32,29 @@ export default function FrontDesk() {
   const lastInstance = useRef("");
   const pending = recovery.intents[0] ?? null;
   const paused = !recovery.ready || !demo.ready || Boolean(pending);
+  const writesPaused = paused || demo.data?.canWrite === false;
   const search = patientSearch(patientCode);
-  const patients = useResource<Patient[]>(search.path, revision, search.query);
+  const patients = useResource<Patient[]>(demo.data || !demo.error ? search.path : null, revision, search.query);
   const queue = useResource<Appointment[]>(date ? "appointments?date=" + date : null, revision);
   const currentPatients = patients.data?.filter((p) => p.instance === demo.data?.id) ?? [];
   const soleMatch = patientCode && !/^\+?[\d ().-]{7,}$/.test(patientCode) && currentPatients.length === 1 ? currentPatients[0] : null;
   const patient = selected?.instance === demo.data?.id ? selected ?? soleMatch : soleMatch;
   const incompatiblePatients = Boolean((selected && !patient) || patients.data?.some((p) => p.instance !== demo.data?.id));
   const availability = useResource<Slot[]>(date && patient ? `availability?date=${date}&service=${service}&patientId=${patient.id}` : null, revision);
+  const [now, setNow] = useState(() => Date.now());
+  const activeQueue = queue.data?.some(item => item.waitingSince || item.status === "scheduled");
+  useEffect(() => {
+    if (!activeQueue) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [activeQueue]);
   const patientOptions = patient && !currentPatients.some((p) => p.id === patient.id) ? [patient, ...currentPatients] : currentPatients;
   const selectedSlot = slotPatient.current?.id === patient?.id && slotPatient.current?.instance === patient?.instance ? availability.data?.find((item) => item.localTime === slot && item.available) : undefined;
   const rows = queue.data?.filter((item) => filter === "all" || item.status === filter) ?? [];
   const refresh = () => setRevision((value) => value + 1);
 
   const today = facility.data?.today;
-  useEffect(() => {
-    if (today) setDate((current) => current ?? today);
-  }, [today]);
   useEffect(() => {
     if (!demo.data) return;
     if (lastInstance.current && lastInstance.current !== demo.data.id) {
@@ -76,7 +82,7 @@ export default function FrontDesk() {
 
   function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (paused) return;
+    if (writesPaused) return;
     void change(async () => {
       const patient = await api<Patient>("patients", undefined, { method: "POST", data: { code } });
       setPatientCode(""); setSelected(patient); setCode(""); setSlot("");
@@ -96,17 +102,13 @@ export default function FrontDesk() {
 
   function book(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!patient || !selectedSlot || paused) return;
-    const now = new Date();
-    const facilityDate = timeZone ? new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now) : "";
-    const facilityTime = timeZone ? new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now) : "";
-    if (facilityDate && (date < facilityDate || (date === facilityDate && slot < facilityTime)) && !window.confirm("This appointment time has already passed. Continue booking it?")) return;
+    if (!patient || !selectedSlot || writesPaused) return;
     const intent = { key: crypto.randomUUID(), instance: patient.instance, data: { patientId: patient.id, service, localTime: date + "T" + slot, policyVersion: selectedSlot.policyVersion } };
     void change(async () => { recovery.save(intent); await sendBooking(intent); }, `Appointment booked for ${patientLabel(patient)} · ${services[service]} · ${date} at ${slot}.`);
   }
 
   function update(item: Appointment, status: Status) {
-    if (paused) return;
+    if (writesPaused) return;
     if (status === "cancelled" && (!clock || !window.confirm(`Cancel ${services[item.service]} for ${patientLabel(item)} at ${clock.time(new Date(item.startsAt))}? This releases the slot.`))) return;
     void change(async () => {
       await api("appointments/" + item.id, undefined, { method: "PATCH", data: { status }, instance: item.instance });
@@ -124,16 +126,17 @@ export default function FrontDesk() {
         <div className="feedback" aria-live="polite">{busy && <p>Saving changes…</p>}{notice && <p className="success">{notice}</p>}</div>
         {failure && <p role="alert" className="error">{failure} {!pending && "Your entries are preserved. Refresh to check the current records before retrying."}</p>}
         {demo.error && <p role="alert" className="error">{demo.error.includes("Sign in") ? <>Sign in on the <a href="/staff/">staff workspace</a> to use the front desk.</> : "The demo database could not be identified. Changes are paused. Refresh to retry."}</p>}
+        {demo.data?.canWrite === false && <p className="help">Your role can view reception records. An authorized colleague can register patients and manage visits.</p>}
         {recovery.error && <p role="alert" className="error">{recovery.error}</p>}
-        {pending && <section className="recovery" aria-label="Unconfirmed booking"><h2>Check the booking result</h2><p>Patient reference #{pending.data.patientId} · {services[pending.data.service]} · {pending.data.localTime.replace("T", " at ")}{clock && " · " + clock.name}</p><p>This request is saved in this browser. Retry it to confirm the result; if it never reached the server, this will book the original time. No request is sent automatically. Keep this site’s browser data until recovery is complete.</p><p>{recovery.intents.length} unresolved booking request(s). Resolve each before making other changes.</p><button disabled={busy || !recovery.ready} onClick={() => void change(() => sendBooking(pending), "Booking request confirmed. Check its current status in the queue.")}>Retry original booking</button></section>}
+        {pending && <section className="recovery" aria-label="Unconfirmed booking"><h2>Check the booking result</h2><p>Patient reference #{pending.data.patientId} · {services[pending.data.service]} · {pending.data.localTime.replace("T", " at ")}{clock && " · " + clock.name}</p><p>This request is saved in this browser. Retry it to confirm the result; if it never reached the server, it can book the original time while that time is still in the future. No request is sent automatically. Keep this site’s browser data until recovery is complete.</p><p>{recovery.intents.length} unresolved booking request(s). Resolve each before making other changes.</p><button disabled={busy || !recovery.ready} onClick={() => void change(() => sendBooking(pending), "Booking request confirmed. Check its current status in the queue.")}>Retry original booking</button></section>}
         <section id="appointment-queue" aria-labelledby="queue-heading">
           <div className="queue-heading"><div><h2 id="queue-heading">{date && date === today ? "Today’s appointment queue" : "Appointment queue"}</h2><p>{date || "Select a date"}{queue.updated && clock && ` · Updated ${clock.time(queue.updated)}`}</p></div><div className="field"><label htmlFor="queue-status">Show status</label><select id="queue-status" value={filter} onChange={(event) => setFilter(event.target.value as Status | "all")}><option value="all">All statuses</option>{Object.entries(statuses).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></div></div>
           <div className="queue-summary" aria-label="Queue totals">{(["scheduled", "checked_in", "handed_off"] as const).map((status) => <p key={status}><strong>{queue.ready ? queue.data?.filter((item) => item.status === status).length : "—"}</strong>{statuses[status]}</p>)}</div>
           {queue.error ? <div className="empty error" role="alert"><h3>Queue unavailable</h3><p>Could not load the appointment queue. Actions are paused until records reload.</p><button className="secondary" onClick={refresh}>Retry queue</button></div> : !date ? <p className="empty">Select a date to view appointments.</p> : queue.loading ? <p className="empty" role="status">Loading appointments…</p> : rows.length === 0 ? <div className="empty"><h3>{queue.data?.length ? "No appointments with this status" : "A clear queue for this date"}</h3><p>{queue.data?.length ? "Choose another status to see the rest of the queue." : "Find a patient and book an available time to get started."}</p></div> :
           <div className="scroll"><table><caption className="sr-only">Appointments for {date}{clock && ", " + clock.name}</caption><thead><tr><th scope="col">Time</th><th scope="col">Patient / service</th><th scope="col">Status</th><th scope="col">Next action</th></tr></thead>
             <tbody>{rows.map((item) => <tr key={item.id}>
-              <td className="appointment-time">{clock?.time(new Date(item.startsAt)) ?? item.startsAt}</td><td><strong>{patientLabel(item)}</strong><span className="cell-meta">{services[item.service]} · #{item.id}</span></td><td><span className={`status status-${item.status}`}>{statuses[item.status]}</span></td>
-              <td><div className="row-actions">{item.status === "scheduled" && <><button disabled={busy || paused || !queue.ready} onClick={() => update(item, "checked_in")}>Check in</button><button className="secondary" disabled={busy || paused || !queue.ready || !clock} onClick={() => update(item, "cancelled")}>Cancel</button></>}{(item.status === "checked_in" || item.status === "late") && <button disabled={busy || paused || !queue.ready} onClick={() => update(item, "handed_off")}>Hand off</button>}{item.status === "handed_off" && <span className="help">Reception complete</span>}{(item.status === "cancelled" || item.status === "no_show") && <span className="help">Slot released</span>}</div><History key={`${item.instance}:${item.id}`} id={item.id} instance={item.instance} revision={revision} formatTime={clock?.event} /></td>
+              <td className="appointment-time">{clock?.time(new Date(item.startsAt)) ?? item.startsAt}</td><td><strong>{patientLabel(item)}</strong><span className="cell-meta">{services[item.service]} · #{item.id}</span></td><td><span className={`status status-${item.status}`}>{statuses[item.status]}</span>{item.waitingSince && <span className="cell-meta">Waiting {Math.max(0, Math.floor((now - Date.parse(item.waitingSince)) / 60_000))} min</span>}</td>
+              <td><div className="row-actions">{item.status === "scheduled" && <><button disabled={busy || writesPaused || !queue.ready} onClick={() => update(item, "checked_in")}>Check in</button><button className="secondary" disabled={busy || writesPaused || !queue.ready || !clock} onClick={() => update(item, "cancelled")}>Cancel</button>{demo.data?.staffMode && new Date(item.startsAt).getTime() < now && <button className="secondary" disabled={busy || writesPaused || !queue.ready} onClick={() => update(item, "late")}>Mark late arrival</button>}</>}{(item.status === "checked_in" || item.status === "late") && <button disabled={busy || writesPaused || !queue.ready} onClick={() => update(item, "handed_off")}>Hand off</button>}{item.status === "handed_off" && <span className="help">Reception complete</span>}{(item.status === "cancelled" || item.status === "no_show") && <span className="help">Slot released</span>}</div><History key={`${item.instance}:${item.id}`} id={item.id} instance={item.instance} revision={revision} formatTime={clock?.event} /></td>
             </tr>)}</tbody></table></div>}
         </section>
         <div className="controls">
@@ -149,8 +152,8 @@ export default function FrontDesk() {
             {incompatiblePatients && <p role="alert" className="error">Patient records belong to a different demo database. Refresh the patient register before booking.</p>}
             {patients.ready && !patients.data?.length && <p>No patients found. Check the search or register a new demo patient.</p>}
             <div className="register-block"><h3>New patient?</h3><form onSubmit={register}>
-              <label>New demo patient code<input value={code} onChange={(event) => setCode(event.target.value)} pattern="[0-9]{4}" inputMode="numeric" maxLength={4} placeholder="0042" required disabled={busy || paused} /></label>
-              <button className="secondary" disabled={busy || paused}>Register patient</button>
+              <label>New demo patient code<input value={code} onChange={(event) => setCode(event.target.value)} pattern="[0-9]{4}" inputMode="numeric" maxLength={4} placeholder="0042" required disabled={busy || writesPaused} /></label>
+              <button className="secondary" disabled={busy || writesPaused}>Register patient</button>
             </form></div>
           </section>
           <section id="book" aria-labelledby="booking-heading">
@@ -165,7 +168,7 @@ export default function FrontDesk() {
                 {availability.data?.map((item) => <option key={item.localTime} value={item.localTime} disabled={!item.available}>{item.localTime}{item.reason ? ` · ${item.reason}` : ""}</option>)}
               </select></div>
               <p className="help booking-help" role={availability.error ? "alert" : undefined}>{!patient ? "Find or register a patient to see available times." : availability.error ? "Availability could not be loaded. Refresh to retry." : availability.ready && !availability.data?.some((s) => s.available) ? "No available times. Choose another service or date." : selectedSlot ? `${selectedSlot.durationMinutes} minutes · ${selectedSlot.remaining} ${selectedSlot.remaining === 1 ? "place" : "places"} available at ${slot} ${clock?.name ?? "facility time"}.` : "Choose a time to book for the selected date. Capacity is confirmed when saved."}</p>
-              <button disabled={busy || paused || !date || !selectedSlot || !patients.ready}>Book appointment</button>
+              <button disabled={busy || writesPaused || !date || !selectedSlot || !patients.ready}>Book appointment</button>
             </form>
           </section>
         </div>

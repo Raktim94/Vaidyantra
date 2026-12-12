@@ -1,6 +1,8 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
+import { useResource } from "../front-desk/api";
+import { facilityClock, patientLabel, services, type Appointment, type SchedulingPolicy } from "../front-desk/model";
 import { PersonSelect, useDirectory } from "./directory";
 
 type Task = { id: number; kind: string; title: string; appointmentId: number | null; ownerStaffId: string; pendingOwnerId: string | null; escalationStaffId: string | null; status: string; dueAt: string; overdue: boolean; escalatedAt: string | null; evidence: string | null; version: number };
@@ -24,6 +26,14 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
   const [title, setTitle] = useState("");
   const [due, setDue] = useState("");
   const [appointmentId, setAppointmentId] = useState("");
+  const [visitDate, setVisitDate] = useState("");
+  const [visitPickerOpen, setVisitPickerOpen] = useState(false);
+  const policy = useResource<SchedulingPolicy>(visitPickerOpen ? "scheduling-policy" : null, 0);
+  const date = visitDate || policy.data?.today;
+  const visits = useResource<Appointment[]>(visitPickerOpen && date ? "appointments?date=" + date : null, 0);
+  const options = visits.data?.filter(visit => visit.instance === instance) ?? [];
+  const chosenVisit = options.find(visit => String(visit.id) === appointmentId);
+  const clock = policy.data && facilityClock(policy.data.timeZone);
   const [escalation, setEscalation] = useState("");
   const { people, error: directoryError, nameOf } = useDirectory();
   const [receiver, setReceiver] = useState("");
@@ -71,6 +81,7 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
     void send(`/api/tasks/${task.id}/actions`, { action, note: note.trim(), expectedVersion: task.version, ...extra }, success, () => { setNote(""); setReceiver(""); });
   function create(event: FormEvent) {
     event.preventDefault();
+    if (appointmentId && !chosenVisit) return;
     void send("/api/tasks", { kind, title: title.trim(), dueAt: new Date(due).toISOString(), ...(appointmentId ? { appointmentId: Number(appointmentId) } : {}), ...(escalation.trim() ? { escalationStaffId: escalation.trim() } : {}) },
       "Task created.", () => { setTitle(""); setDue(""); setAppointmentId(""); setEscalation(""); });
   }
@@ -81,9 +92,18 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
       <label>Task type <select value={kind} onChange={(event) => setKind(event.target.value)}>{["callback", "handoff", "follow_up", "other"].map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label>
       <label>Title <input value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} required /></label>
       <label>Due <input type="datetime-local" value={due} onChange={(event) => setDue(event.target.value)} required /></label>
-      <label>Appointment ID (optional) <input type="number" min={1} value={appointmentId} onChange={(event) => setAppointmentId(event.target.value)} /></label>
+      <details onToggle={(event) => { if (event.currentTarget.open) setVisitPickerOpen(true); }}>
+        <summary>{chosenVisit ? "Visit: " + patientLabel(chosenVisit) : "Attach an appointment (optional)"}</summary>
+        <label>Visit date <input type="date" value={date ?? ""} onChange={(event) => { setVisitDate(event.target.value); setAppointmentId(""); }} /></label>
+        <div className="field"><label htmlFor="task-appointment">Appointment</label><select id="task-appointment" value={appointmentId} disabled={!visits.ready} onChange={(event) => setAppointmentId(event.target.value)}>
+          <option value="">No appointment</option>
+          {options.map(visit => <option key={visit.id} value={visit.id}>{patientLabel(visit)} · {clock?.time(new Date(visit.startsAt))} · {services[visit.service]}</option>)}
+        </select></div>
+        {(policy.error || visits.error) && <p role="alert">Appointments could not load. Choose another date or refresh the workspace.</p>}
+        {visits.ready && !options.length && <p>No appointments for this date.</p>}
+      </details>
       <PersonSelect label="Escalation contact (optional)" value={escalation} onChange={setEscalation} people={people} exclude={staffId} emptyLabel="No escalation contact" />
-      <button disabled={busy || !title.trim() || !due}>Create task</button>
+      <button disabled={busy || !title.trim() || !due || Boolean(appointmentId && !chosenVisit)}>Create task</button>
     </form>
     <form onSubmit={(event) => { event.preventDefault(); void load(); }}>
       <label>Show <select value={status} onChange={(event) => setStatus(event.target.value)}><option value="open">Open</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></label>

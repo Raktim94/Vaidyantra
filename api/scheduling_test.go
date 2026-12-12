@@ -99,6 +99,12 @@ func TestSchedulingPolicyVersions(t *testing.T) {
 		}
 		return data
 	}
+	past := time.Now().In(zone).AddDate(0, 0, -1).Format(time.DateOnly)
+	pastSlots := slots(past)
+	if len(pastSlots) == 0 || pastSlots[0].Available || pastSlots[0].Reason != "Time has passed" {
+		t.Fatalf("past time offered for booking: %+v", pastSlots)
+	}
+	call("POST", "/api/appointments", fmt.Sprintf(`{"patientId":1,"service":"general","localTime":%q}`, past+"T08:00"), "past-booking", 409)
 	oldSlots := slots("2031-02-01")
 	if len(oldSlots) != 20 || oldSlots[0].LocalTime != "08:00" || oldSlots[19].LocalTime != "17:30" || oldSlots[0].PolicyVersion != 1 {
 		t.Fatalf("original schedule: %+v", oldSlots)

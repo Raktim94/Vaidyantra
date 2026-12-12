@@ -50,15 +50,32 @@ func checkOutpatientQueue(t *testing.T, ctx context.Context, db *pgxpool.Pool, s
 		t.Fatal(err)
 	}
 	var ids [2]int
-	for index := range ids {
-		clock := clockTime(scheduling.OpensMinute + index*scheduling.Capacity.forService("general").Slots*scheduling.SlotMinutes)
-		body := fmt.Sprintf(`{"patientId":%d,"service":"general","localTime":%q,"policyVersion":%d}`, index+1, day+"T"+clock, scheduling.Version)
-		saved := call("POST", "/api/appointments", body, reception, "", 201)
-		var result struct{ ID int }
-		if err := json.Unmarshal([]byte(saved), &result); err != nil {
+	// Today's queue must remain testable after clinic hours. Seed appointments
+	// as if they had been booked earlier, without bypassing capacity checks.
+	seed := func(index, minute int) int {
+		t.Helper()
+		start, err := time.ParseInLocation(localTimeLayout, day+"T"+clockTime(minute), staff.zone)
+		if err != nil {
 			t.Fatal(err)
 		}
-		ids[index] = result.ID
+		tx, err := db.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		id, err := insertAppointment(httptest.NewRequest("POST", "/api/appointments", nil).WithContext(ctx), tx, bookingInput{
+			PatientID: index + 1, Service: "general", PolicyVersion: scheduling.Version,
+		}, start, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	for index := range ids {
+		ids[index] = seed(index, scheduling.OpensMinute+index*scheduling.Capacity.forService("general").Slots*scheduling.SlotMinutes)
 	}
 	path := func(id int) string { return fmt.Sprintf("/api/appointments/%d/queue", id) }
 	intent := func(kind, priority string, version int) string {
@@ -123,13 +140,7 @@ func checkOutpatientQueue(t *testing.T, ctx context.Context, db *pgxpool.Pool, s
 	// Create another pair under normal booking capacity. Their earlier queue history
 	// is immutable; use distinct available times rather than rewriting the visits.
 	for index := range ids {
-		clock := clockTime(scheduling.OpensMinute + (index+2)*scheduling.SlotMinutes)
-		saved := call("POST", "/api/appointments", fmt.Sprintf(`{"patientId":%d,"service":"general","localTime":%q,"policyVersion":%d}`, index+1, day+"T"+clock, scheduling.Version), reception, "", 201)
-		var result struct{ ID int }
-		if err := json.Unmarshal([]byte(saved), &result); err != nil {
-			t.Fatal(err)
-		}
-		ids[index] = result.ID
+		ids[index] = seed(index, scheduling.OpensMinute+(index+2)*scheduling.SlotMinutes)
 	}
 	call("POST", path(ids[0]), intent("scheduled", "routine", p.Version-1), reception, "q-stale", 409)
 	call("POST", path(ids[0]), intent("scheduled", "routine", p.Version), reception, "q-d", 201)

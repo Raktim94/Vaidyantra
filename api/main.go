@@ -175,6 +175,7 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("POST /api/appointments/{id}/delays", a.requireStaff(receptionWrite, a.recordDelay))
 		mux.HandleFunc("GET /api/appointments/notice-retries", a.requireStaff(receptionRead, a.pendingNotices))
 		mux.HandleFunc("POST /api/appointments/{id}/notice-attempts", a.requireStaff(receptionWrite, a.recordNoticeAttempt))
+		mux.HandleFunc("GET /api/scheduling-providers", a.requireStaff(scheduleRead, a.schedulingProviders))
 		mux.HandleFunc("GET /api/appointments/affected", a.requireStaff(receptionRead, a.affectedAppointments))
 		mux.HandleFunc("POST /api/appointments/{id}/reschedule", a.requireStaff(receptionWrite, a.reschedule))
 		if a.demoSignIn {

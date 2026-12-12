@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { ProviderSelect } from "./provider-select";
 import { Reschedule } from "./reschedule";
 
 type Appointment = { id: number; instance: string; alias: string; service: string; startsAt: string; status: string };
@@ -113,8 +114,8 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
   return <section aria-labelledby="follow-up-heading">
     <h2 id="follow-up-heading">Reception follow-up</h2>
     <form onSubmit={(event) => void load(event)}>
-      <label>Facility date <input disabled={busy} type="date" value={date} onChange={(event) => { setDate(event.target.value); setLoaded(false); setPreparationVisits(null); }} /></label>
-      <label>Provider ID for affected visits <input disabled={busy} value={provider} onChange={(event) => { setProvider(event.target.value); setLoaded(false); }} maxLength={128} /></label>
+      <label>Facility date <input disabled={busy} type="date" value={date} onChange={(event) => { setDate(event.target.value); setProvider(""); setLoaded(false); setPreparationVisits(null); }} /></label>
+      <ProviderSelect date={date} label="Provider for affected visits" disabled={busy} value={provider} onChange={(value) => { setProvider(value); setLoaded(false); }} />
       <button disabled={busy || !recoveryReady}>Load follow-up</button>
     </form>
     {error && <p role="alert">{error}</p>}
