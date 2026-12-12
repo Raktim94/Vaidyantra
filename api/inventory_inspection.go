@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type itemApproval struct {
@@ -58,6 +59,11 @@ func (a app) approveInventoryItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.ConstraintName == "inventory_item_approvals_item_id_key" {
+			problem(w, 409, "This item is already approved.")
+			return
+		}
 		databaseError(w, err)
 		return
 	}
@@ -140,6 +146,11 @@ func (a app) inspectInventoryReceipt(w http.ResponseWriter, r *http.Request) {
 	}
 	saved, err = scanInventoryInspection(tx.QueryRow(ctx, `INSERT INTO inventory_inspections(receipt_id,accepted,quarantined,rejected,note,actor_staff_id,instance_id,request_key,facility_id) VALUES($1,$2,$3,$4,$5,$6::text::uuid,$7::text::uuid,$8,$9::text::uuid) RETURNING id,receipt_id,accepted,quarantined,rejected,note,created_at`, in.ReceiptID, in.Accepted, in.Quarantined, in.Rejected, in.Note, actor, instance, key, facility))
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.ConstraintName == "inventory_inspections_receipt_id_key" {
+			problem(w, 409, "This receipt has already been inspected.")
+			return
+		}
 		databaseError(w, err)
 		return
 	}

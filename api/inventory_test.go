@@ -135,6 +135,9 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 	if post("/api/inventory/approvals", approve, token, "approval", 200) != approval {
 		t.Fatal("approval replay changed")
 	}
+	if body := post("/api/inventory/approvals", approve, token, "approval-again", 409); !strings.Contains(body, "already approved") {
+		t.Fatalf("approval conflict: %s", body)
+	}
 	post("/api/inventory/inspections", inspect, token, "inspect", 409) // Damaged receipts cannot be accepted.
 	inspect = fmt.Sprintf(`{"receiptId":%d,"accepted":0,"quarantined":10,"rejected":2,"note":"damaged"}`, rec.ID)
 	post("/api/inventory/inspections", strings.Replace(inspect, `"rejected":2`, `"rejected":1`, 1), token, "inspect", 400)
@@ -142,7 +145,9 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 	if post("/api/inventory/inspections", inspect, token, "inspect", 200) != result {
 		t.Fatal("inspection replay changed")
 	}
-	post("/api/inventory/inspections", inspect, token, "inspect-again", 409)
+	if body := post("/api/inventory/inspections", inspect, token, "inspect-again", 409); !strings.Contains(body, "already been inspected") {
+		t.Fatalf("inspection conflict: %s", body)
+	}
 	intact := strings.Replace(strings.Replace(receipt, `"L-1"`, `"L-2"`, 1), `"damaged"`, `"intact"`, 1)
 	var second inventoryReceipt
 	if err := json.Unmarshal([]byte(receiptCall(intact, token, "receipt-intact", 201)), &second); err != nil {
@@ -193,7 +198,9 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 	if post("/api/inventory/transfer-receipts", transfer, token, "transfer", 200) != received {
 		t.Fatal("transfer replay changed")
 	}
-	post("/api/inventory/transfer-receipts", transfer, token, "transfer-again", 409)
+	if body := post("/api/inventory/transfer-receipts", transfer, token, "transfer-again", 409); !strings.Contains(body, "already been received") {
+		t.Fatalf("transfer conflict: %s", body)
+	}
 	var missing int64
 	if err := db.QueryRow(ctx, `SELECT missing_quantity FROM inventory_discrepancies`).Scan(&missing); err != nil || missing != 3 {
 		t.Fatalf("missing quantity %d: %v", missing, err)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type inventoryDispatch struct {
@@ -146,6 +147,11 @@ func (a app) receiveInventoryTransfer(w http.ResponseWriter, r *http.Request) {
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO inventory_transfer_receipts(dispatch_id,quantity,actor_staff_id,instance_id,request_key,facility_id) VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5,$6::text::uuid) RETURNING id,dispatch_id,quantity,created_at`, in.DispatchID, in.Quantity, actor, instance, key, facility).Scan(&saved.ID, &saved.DispatchID, &saved.Quantity, &saved.CreatedAt)
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.ConstraintName == "inventory_transfer_receipts_dispatch_id_key" {
+			problem(w, 409, "This transfer has already been received.")
+			return
+		}
 		databaseError(w, err)
 		return
 	}
