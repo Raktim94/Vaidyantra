@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useT } from "../i18n";
 
-type Suggestion = { source: "claude" | "rules"; model?: string; service: string; urgency: "routine" | "expedited" | "emergency"; redFlags: string[]; summary: string; questions: string[]; notice: string; disclaimer: string };
+type Suggestion = { source: "ai" | "rules"; model?: string; service: string; urgency: "routine" | "expedited" | "emergency"; redFlags: string[]; summary: string; questions: string[]; notice: string; disclaimer: string };
 
 const examples = ["Mild cough and sore throat for two days", "Dressing change and review of wound after stitches", "Sudden chest pain and short of breath", "Severe stomach pain since morning"];
 
@@ -42,7 +42,7 @@ export function IntakeAssistant({ csrf, onExpired, onOpen }: { csrf: string; onE
     {error && <p role="alert" className="error">{error}</p>}
     {result && <div className={`ai-result urgency-${result.urgency}`} role="status">
       <div className="ai-head"><span className={`urgency-badge urgency-${result.urgency}`}>{t(result.urgency)}</span><span className="status">{t("Service")}: {t(result.service)}</span>
-        <span className="status">{result.source === "claude" ? `AI · ${result.model}` : t("Safety rules only")}</span></div>
+        <span className="status">{result.source === "ai" ? `AI · ${result.model}` : t("Safety rules only")}</span></div>
       <p className="ai-notice"><strong>{result.notice}</strong></p>
       {result.redFlags.length > 0 && <><h3>{t("Warning signs found")}</h3><ul>{result.redFlags.map((flag) => <li key={flag}>{flag}</li>)}</ul></>}
       <h3>{t("Handoff note")}</h3><p>{result.summary}</p>

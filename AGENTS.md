@@ -57,3 +57,12 @@ The owner wants a demonstrable hackathon MVP, not more hardening. Earlier work s
 7. **Small, boring code.** No new dependencies. Reuse `Overview`, `Stat`, `useT`, the CSS variables in `style.css`, and `api/workflow.go`. One file per feature. Do not rewrite working files to restyle them.
 8. **Git hygiene.** Branch per batch, short PRs, merge to `main` only after the LOQ run is green, update the README screenshots list and feature list when a feature lands. Use synthetic data only.
 9. **Suggested next features, in order** (each small): (a) a Bengali review of all remaining screens' strings; (b) AI daily briefing on the Overview ("what needs attention today") using the same safety rules; (c) a printable patient visit slip with the queue ticket; (d) a read-only doctor view of today's handed-off patients; (e) a README demo script with screenshots in both languages.
+
+## Update 12 December 2026: submission and AWS
+
+- **Work from `BACKLOG.md`.** Section A is the submission checklist; do its agent tasks in order. Tick items only after verification.
+- **AI provider.** Set `FRONT_DESK_BEDROCK_MODEL` to use Amazon Bedrock (`api/bedrock.go`, standard library only, SigV4 cross-checked against an independent implementation but not yet against AWS; the bearer-token key (`AWS_BEARER_TOKEN_BEDROCK`) avoids it). Without it, `ANTHROPIC_API_KEY` uses the Anthropic API; with neither, safety rules answer. The model ID is owner-supplied: never guess one. Keep the red-flag floor, the per-minute budget (`FRONT_DESK_AI_PER_MINUTE`) and the rule that only typed reason text leaves the server.
+- **Hosting.** `Dockerfile` and `deploy/aws/` run the demo on one EC2 instance. `FRONT_DESK_PUBLIC_HOSTS` is the only way the loopback boundary is widened; keep it opt-in. Do not add real data or real sign-in claims. Docker builds happen online, never on the LOQ; the LOQ runner stays offline.
+- **No new Go modules** unless the LOQ module cache is updated first (`GOPROXY=off`). Prefer the standard library.
+- **Do not claim AWS works** until `/healthz` and a Bedrock-backed suggestion have been observed on the deployed host. Record the evidence.
+- Ask the owner for: AWS account actions, model access, DNS name, deadline and links. Do not invent them.
