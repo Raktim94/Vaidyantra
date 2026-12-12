@@ -1,0 +1,4 @@
+# PUBLIC_HOST is a DNS name (automatic HTTPS) or ":80" for plain HTTP on an IP.
+{$PUBLIC_HOST} {
+	reverse_proxy app:8080
+}

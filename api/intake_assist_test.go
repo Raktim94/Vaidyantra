@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRulesRaiseUrgencyForRedFlags(t *testing.T) {
@@ -42,7 +43,7 @@ func TestCallModelParsesAndValidates(t *testing.T) {
 	defer func() { aiEndpoint = old }()
 	t.Setenv("ANTHROPIC_API_KEY", "test-key")
 	out, err := callModel(t.Context(), "cough", "en")
-	if err != nil || out.Source != "claude" || out.Service != "general" || out.Urgency != "expedited" || len(out.Questions) != 3 {
+	if err != nil || out.Source != "ai" || out.Service != "general" || out.Urgency != "expedited" || len(out.Questions) != 3 {
 		t.Fatalf("unexpected result %+v err %v", out, err)
 	}
 	t.Setenv("ANTHROPIC_API_KEY", "")
@@ -77,5 +78,46 @@ func TestBengaliTextTriggersRedFlagsAndBengaliOutput(t *testing.T) {
 	}
 	if got := ruleSuggestion("হালকা কাশি", "bn"); got.Urgency != "routine" {
 		t.Fatalf("expected routine, got %+v", got)
+	}
+}
+
+func TestSigV4MatchesIndependentImplementation(t *testing.T) {
+	// Cross-checked against an independent Python implementation of SigV4. This is
+	// NOT yet validated against AWS itself: confirm with one live Bedrock call.
+	req, _ := http.NewRequest("GET", "https://example.amazonaws.com/", nil)
+	now := time.Date(2015, 8, 30, 12, 36, 0, 0, time.UTC)
+	signV4(req, nil, awsCredentials{Key: "AKIDEXAMPLE", Secret: "wJalrXUtnFEXAMPLEKEY"}, "us-east-1", "service", now, "/")
+	want := "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/service/aws4_request, SignedHeaders=host;x-amz-date, Signature=0509ea18de1fd5465933f2e496738cba4fffb0c50659afc1d9c90a131d76a41f"
+	if got := req.Header.Get("Authorization"); got != want {
+		t.Fatalf("signature mismatch\n got %s\nwant %s", got, want)
+	}
+}
+
+func TestBedrockConverseWithBearerToken(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer bk-test" || !strings.HasSuffix(r.URL.EscapedPath(), "/converse") {
+			w.WriteHeader(403)
+			return
+		}
+		_, _ = w.Write([]byte(`{"output":{"message":{"content":[{"text":"{\"service\":\"general\",\"urgency\":\"routine\",\"redFlags\":[],\"summary\":\"Cough\",\"questions\":[]}"}]}}}`))
+	}))
+	defer server.Close()
+	old := bedrockHost
+	bedrockHost = func(string) string { return server.URL }
+	defer func() { bedrockHost = old }()
+	t.Setenv("FRONT_DESK_BEDROCK_MODEL", "test.model-v1:0")
+	t.Setenv("AWS_BEARER_TOKEN_BEDROCK", "bk-test")
+	out, err := callModel(t.Context(), "cough", "en")
+	if err != nil || out.Source != "ai" || out.Model != "test.model-v1:0" || out.Urgency != "routine" {
+		t.Fatalf("unexpected %+v err %v", out, err)
+	}
+}
+
+func TestModelBudgetFallsBackToRules(t *testing.T) {
+	t.Setenv("FRONT_DESK_AI_PER_MINUTE", "1")
+	b := &modelBudget{}
+	now := time.Now()
+	if !b.allow(now) || b.allow(now) || !b.allow(now.Add(61*time.Second)) {
+		t.Fatal("budget did not cap and reset")
 	}
 }

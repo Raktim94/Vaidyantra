@@ -93,13 +93,27 @@ func main() {
 	if root := os.Getenv("FRONT_DESK_WEB_DIR"); root != "" {
 		mux.Handle("/", http.FileServer(http.Dir(root)))
 	}
-	srv := &http.Server{Addr: "127.0.0.1:8080", Handler: demoBoundary(mux), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second}
-	log.Print("Front desk demo listening on http://127.0.0.1:8080")
+	listen := os.Getenv("FRONT_DESK_LISTEN")
+	if listen == "" {
+		listen = "127.0.0.1:8080"
+	}
+	if len(publicHosts) > 0 {
+		log.Print("Public hosts enabled. The demo sign-in does not verify identity; serve synthetic data only.")
+	}
+	srv := &http.Server{Addr: listen, Handler: demoBoundary(mux), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second}
+	log.Printf("Front desk demo listening on %s", listen)
 	log.Fatal(srv.ListenAndServe())
 }
 
 func (a app) routes() *http.ServeMux {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		if err := a.db.Ping(r.Context()); err != nil {
+			problem(w, 503, "Database unavailable.")
+			return
+		}
+		respond(w, 200, map[string]string{"status": "ok"})
+	})
 	mux.HandleFunc("GET /api/demo-instance", a.requireStaff(receptionRead, a.demoInstance))
 	mux.HandleFunc("GET /api/patients", a.requireStaff(receptionRead, a.patients))
 	mux.HandleFunc("POST /api/ai/intake-assist", a.requireStaff(receptionRead, a.intakeAssist))
