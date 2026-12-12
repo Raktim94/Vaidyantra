@@ -185,3 +185,10 @@ footer { color: var(--muted); font-size: 12px; padding-top: 24px; }
  .rail .mobile-tasks { display: block; }
  main { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
 }
+
+.policy-grid, .staff-account-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+.policy-grid { margin-top: 16px; align-items: start; }
+.policy-grid > section, .staff-account-list li { display: grid; gap: 10px; }
+.policy-grid h3 { margin: 0; }
+.policy-grid button, .staff-account-list button { justify-self: start; }
+.staff-account-list { list-style: none; padding: 0; }
