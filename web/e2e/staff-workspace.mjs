@@ -619,6 +619,12 @@ test("language follows the browser preference and can be changed from the menu",
     await page.getByLabel("নাম, রোগীর কোড বা ফোন").fill("9999");
     await page.getByRole("button", { name: "রোগী খুঁজুন", exact: true }).click();
     await page.getByText("কোনো রোগীর রেকর্ড মেলেনি। খোঁজ যাচাই করে আবার চেষ্টা করুন।").waitFor();
+    await page.getByRole("tab", { name: "ফলো-আপ", exact: true }).click();
+    await page.getByRole("heading", { name: "রিসেপশন ফলো-আপ" }).waitFor();
+    await page.getByLabel("সুবিধার তারিখ").fill("2039-01-01");
+    await page.getByRole("button", { name: "ফলো-আপ লোড করুন" }).click();
+    await page.getByText("কোনো অমীমাংসিত বিলম্ব নেই।").waitFor();
+    await page.getByText("পুনরায় যোগাযোগের কাজ নেই।").waitFor();
     // The menu overrides the browser preference and the choice is remembered.
     await page.getByLabel("Language / ভাষা").selectOption("en");
     await page.getByRole("tab", { name: "Overview" }).waitFor();
