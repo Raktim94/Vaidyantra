@@ -20,6 +20,13 @@ Vaidyantra is an open-source hospital management software project focused first 
 
 > **Status: synthetic demo, not clinical software.** The default loopback demo uses synthetic records and one facility. A separate staff API mode provides session and permission controls for integration testing; browser sign-in and a real identity provider are not yet available. Facility validation, security and operational review are required before a pilot. See the [roadmap](ROADMAP.md).
 
+## MVP features (December 2026)
+
+- **Overview dashboard:** role-aware figures for today's appointments, waiting patients, queue, tasks and reviews.
+- **AI intake assistant:** suggests service, urgency, warning signs and a handoff note from a typed reason for visit. Uses Amazon Bedrock (`FRONT_DESK_BEDROCK_MODEL`) or the Anthropic API when configured; deterministic safety rules always run, can only raise urgency, and answer alone when no model is configured. Advisory only.
+- **English and Bengali:** follows the browser language; a menu in the sidebar overrides it.
+- **AWS hosting:** see [AWS deployment](docs/AWS_DEPLOYMENT.md) (written, not yet deployed). Remaining work and the submission checklist are in [BACKLOG.md](BACKLOG.md).
+
 ## Screenshots
 
 Actual Chromium captures from the isolated LOQ run on 10 December 2026, using synthetic data. The handoff shown records reception progress, not a clinical consultation.
