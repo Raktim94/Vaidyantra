@@ -16,9 +16,10 @@ import (
 var demoCode = regexp.MustCompile(`^[0-9]{4}$`)
 
 type patient struct {
-	ID       int    `json:"id"`
-	Alias    string `json:"alias"`
-	Instance string `json:"instance"`
+	ID       int     `json:"id"`
+	Alias    string  `json:"alias"`
+	Instance string  `json:"instance"`
+	FullName *string `json:"fullName,omitempty"`
 }
 
 func (a app) patients(w http.ResponseWriter, r *http.Request) {
@@ -27,8 +28,43 @@ func (a app) patients(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Enter a four digit patient code.")
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT p.id, p.alias, d.id::text FROM patients p CROSS JOIN demo_instance d
-		WHERE $1 = '' OR alias = 'Demo Patient ' || $1 ORDER BY p.id DESC LIMIT 100`, code)
+	a.listPatients(w, r, code, "", "")
+}
+
+func (a app) searchPatients(w http.ResponseWriter, r *http.Request) {
+	var input struct{ Query string }
+	if !decode(w, r, &input) {
+		return
+	}
+	query := normalizeName(input.Query)
+	switch {
+	case demoCode.MatchString(query):
+		a.listPatients(w, r, query, "", "")
+	case phoneNumber.MatchString(normalizePhone(query)):
+		if !a.staffAccess {
+			problem(w, 403, "Sign in to search by phone.")
+			return
+		}
+		a.listPatients(w, r, "", "", normalizePhone(query))
+	case len([]rune(query)) >= 2 && len(query) <= 120:
+		a.listPatients(w, r, "", query, "")
+	default:
+		problem(w, 400, "Enter at least two letters, a four-digit chart code, or a full phone number.")
+	}
+}
+
+func (a app) listPatients(w http.ResponseWriter, r *http.Request, code, name, phone string) {
+	rows, err := a.db.Query(r.Context(), `SELECT p.id, p.alias, d.id::text, p.full_name
+ FROM patients p CROSS JOIN demo_instance d
+ WHERE ($1 = '' OR p.alias = 'Demo Patient ' || $1)
+   AND ($2 = '' OR strpos(lower(p.full_name), lower($2)) > 0)
+   AND ($3 = '' OR EXISTS (
+       SELECT 1 FROM patient_contacts c
+       WHERE c.patient_id = p.id AND c.instance_id = d.id AND c.kind = 'phone'
+         AND c.value IN ($3, '+' || ltrim($3, '+'), ltrim($3, '+'))
+         AND NOT EXISTS (SELECT 1 FROM patient_contact_events e WHERE e.contact_id = c.id)
+   ))
+ ORDER BY p.id DESC LIMIT 100`, code, name, phone)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -121,7 +157,7 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 		sum := sha256.Sum256(payload)
 		digest = hex.EncodeToString(sum[:])
 		var savedHash string
-		err = tx.QueryRow(r.Context(), `SELECT q.payload_hash,p.id,p.alias,q.instance_id::text FROM patient_registration_requests q JOIN patients p ON p.id=q.patient_id WHERE q.instance_id=$1::text::uuid AND q.staff_id=$2::text::uuid AND q.request_key=$3`, principal.instanceID, principal.StaffID, key).Scan(&savedHash, &p.ID, &p.Alias, &p.Instance)
+		err = tx.QueryRow(r.Context(), `SELECT q.payload_hash,p.id,p.alias,q.instance_id::text,p.full_name FROM patient_registration_requests q JOIN patients p ON p.id=q.patient_id WHERE q.instance_id=$1::text::uuid AND q.staff_id=$2::text::uuid AND q.request_key=$3`, principal.instanceID, principal.StaffID, key).Scan(&savedHash, &p.ID, &p.Alias, &p.Instance, &p.FullName)
 		if err == nil {
 			if savedHash != digest {
 				problem(w, 409, "This registration key was already used for different details.")
@@ -254,6 +290,7 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setAuditRequestID(w, requestID)
+	p.FullName = name
 	respond(w, 201, p)
 }
 

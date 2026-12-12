@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { WorkspaceShell } from "../workspace-shell";
 import { FollowUp } from "./follow-up";
 import { QueueWorkspace } from "./queue";
 import { PolicyAdmin } from "./policy-admin";
@@ -50,7 +51,7 @@ export default function StaffWorkspace() {
     setLoading(true); setError("");
     try {
       const response = await fetch("/api/staff/session", { cache: "no-store" });
-      if (response.status === 401) { setSession(null); setReviews([]); return; }
+      if (response.status === 204 || response.status === 401) { setSession(null); setReviews([]); return; }
       if (!response.ok) throw new Error("Staff access could not be checked. Try refreshing the workspace.");
       const current: Session = await response.json();
       let items: Review[] = [];
@@ -104,10 +105,10 @@ export default function StaffWorkspace() {
     try { sessionStorage.setItem(storageKey, JSON.stringify(intent)); setPending(intent); void send(intent); }
     catch { setError("Could not save recovery information. No action was sent."); }
   }
-  return <main id="staff-workspace">
+  return <WorkspaceShell staff><main id="staff-workspace">
     <header className="staff-header">
       <div><p className="eyebrow">Vaidyantra · synthetic demo</p><h1>Staff workspace</h1>
-        <p>Choose a section to continue your work.</p><a href="/">Back to the front desk</a></div>
+        <p>Choose a section to continue your work.</p></div>
       <div className="staff-session-actions"><button className="secondary" onClick={() => void refresh()} disabled={loading}>Refresh workspace</button>
         {session && <SignOut csrf={session.csrfToken} onSignedOut={() => { setSession(null); setReviews([]); void refresh(); }} />}</div>
     </header>
@@ -147,5 +148,5 @@ export default function StaffWorkspace() {
         {(session.role === "receptionist" || session.role === "identity_steward") && review.ownerId === session.staffId && !review.receiverId && <button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "resolved")}>Resolve</button>}
       </li>)}</ul>}
     </section></TabPanel>}
-  </main>;
+  </main></WorkspaceShell>;
 }
