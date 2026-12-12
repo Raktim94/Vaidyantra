@@ -43,8 +43,9 @@ func (a app) createInventoryItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(ctx)
-	actor := requestStaffPrincipal(r).StaffID
-	saved, err := scanInventoryItem(tx.QueryRow(ctx, `SELECT id,name,form,strength,base_unit,created_at FROM inventory_items WHERE instance_id=$1::text::uuid AND actor_staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key))
+	principal := requestStaffPrincipal(r)
+	actor, facility := principal.StaffID, principal.FacilityID
+	saved, err := scanInventoryItem(tx.QueryRow(ctx, `SELECT id,name,form,strength,base_unit,created_at FROM inventory_items WHERE instance_id=$1::text::uuid AND actor_staff_id=$2::text::uuid AND request_key=$3 AND facility_id=$4::text::uuid`, instance, actor, key, facility))
 	if err == nil {
 		if saved.Name != in.Name || saved.Form != in.Form || saved.Strength != in.Strength || saved.BaseUnit != in.BaseUnit {
 			problem(w, 409, "This item key was already used for different details.")
@@ -57,7 +58,7 @@ func (a app) createInventoryItem(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	saved, err = scanInventoryItem(tx.QueryRow(ctx, `INSERT INTO inventory_items(name,form,strength,base_unit,actor_staff_id,instance_id,request_key) VALUES($1,$2,$3,$4,$5::text::uuid,$6::text::uuid,$7) RETURNING id,name,form,strength,base_unit,created_at`, in.Name, in.Form, in.Strength, in.BaseUnit, actor, instance, key))
+	saved, err = scanInventoryItem(tx.QueryRow(ctx, `INSERT INTO inventory_items(name,form,strength,base_unit,actor_staff_id,instance_id,request_key,facility_id) VALUES($1,$2,$3,$4,$5::text::uuid,$6::text::uuid,$7,$8::text::uuid) RETURNING id,name,form,strength,base_unit,created_at`, in.Name, in.Form, in.Strength, in.BaseUnit, actor, instance, key, facility))
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -69,7 +70,7 @@ func (a app) createInventoryItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a app) listInventoryItems(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.db.Query(r.Context(), `SELECT i.id,i.name,i.form,i.strength,i.base_unit,i.created_at FROM inventory_items i JOIN demo_instance d ON d.id=i.instance_id ORDER BY i.id DESC LIMIT 200`)
+	rows, err := a.db.Query(r.Context(), `SELECT i.id,i.name,i.form,i.strength,i.base_unit,i.created_at FROM inventory_items i JOIN demo_instance d ON d.id=i.instance_id WHERE i.facility_id=$1::text::uuid ORDER BY i.id DESC LIMIT 200`, requestStaffPrincipal(r).FacilityID)
 	if err != nil {
 		databaseError(w, err)
 		return

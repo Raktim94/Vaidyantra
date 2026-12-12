@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -97,6 +98,18 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 	}
 	receiptCall(strings.Replace(receipt, `"quantity":12`, `"quantity":13`, 1), token, "receipt-1", 409)
 	receiptCall(receipt, token, "receipt-2", 409)
+	// Directly exercise the query boundary with a different facility scope;
+	// normal session issuance still forbids a second facility.
+	for name, handler := range map[string]func(http.ResponseWriter, *http.Request){
+		"items": staff.listInventoryItems, "receipts": staff.listInventoryReceipts,
+	} {
+		req := httptest.NewRequest("GET", "/", nil).WithContext(context.WithValue(ctx, staffPrincipalKey{}, staffPrincipal{FacilityID: "00000000-0000-0000-0000-000000000001"}))
+		rec := httptest.NewRecorder()
+		handler(rec, req)
+		if rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != "[]" {
+			t.Fatalf("%s leaked records across facility: %d %s", name, rec.Code, rec.Body)
+		}
+	}
 	var movements, quantity int
 	if err := db.QueryRow(ctx, `SELECT count(*),coalesce(sum(quantity),0) FROM inventory_movements WHERE bucket='inspection'`).Scan(&movements, &quantity); err != nil || movements != 1 || quantity != 12 {
 		t.Fatalf("inspection ledger %d %d: %v", movements, quantity, err)

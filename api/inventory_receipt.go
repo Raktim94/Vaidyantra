@@ -47,8 +47,9 @@ func (a app) createInventoryReceipt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(ctx)
-	actor := requestStaffPrincipal(r).StaffID
-	saved, err := scanInventoryReceipt(tx.QueryRow(ctx, `SELECT id,item_id,supplier,delivery_ref,lot,expiry::text,quantity,condition,created_at FROM inventory_receipts WHERE instance_id=$1::text::uuid AND actor_staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key))
+	principal := requestStaffPrincipal(r)
+	actor, facility := principal.StaffID, principal.FacilityID
+	saved, err := scanInventoryReceipt(tx.QueryRow(ctx, `SELECT id,item_id,supplier,delivery_ref,lot,expiry::text,quantity,condition,created_at FROM inventory_receipts WHERE instance_id=$1::text::uuid AND actor_staff_id=$2::text::uuid AND request_key=$3 AND facility_id=$4::text::uuid`, instance, actor, key, facility))
 	if err == nil {
 		if saved.ItemID != in.ItemID || saved.Supplier != in.Supplier || saved.DeliveryRef != in.DeliveryRef || saved.Lot != in.Lot || saved.Expiry != in.Expiry || saved.Quantity != in.Quantity || saved.Condition != in.Condition {
 			problem(w, 409, "This receipt key was already used for different details.")
@@ -61,7 +62,7 @@ func (a app) createInventoryReceipt(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	saved, err = scanInventoryReceipt(tx.QueryRow(ctx, `INSERT INTO inventory_receipts(item_id,supplier,delivery_ref,lot,expiry,quantity,condition,actor_staff_id,instance_id,request_key) SELECT id,$2,$3,$4,$5::date,$6,$7,$8::text::uuid,$9::text::uuid,$10 FROM inventory_items WHERE id=$1 AND instance_id=$9::text::uuid RETURNING id,item_id,supplier,delivery_ref,lot,expiry::text,quantity,condition,created_at`, in.ItemID, in.Supplier, in.DeliveryRef, in.Lot, in.Expiry, in.Quantity, in.Condition, actor, instance, key))
+	saved, err = scanInventoryReceipt(tx.QueryRow(ctx, `INSERT INTO inventory_receipts(item_id,supplier,delivery_ref,lot,expiry,quantity,condition,actor_staff_id,instance_id,request_key,facility_id) SELECT id,$2,$3,$4,$5::date,$6,$7,$8::text::uuid,$9::text::uuid,$10,$11::text::uuid FROM inventory_items WHERE id=$1 AND instance_id=$9::text::uuid AND facility_id=$11::text::uuid RETURNING id,item_id,supplier,delivery_ref,lot,expiry::text,quantity,condition,created_at`, in.ItemID, in.Supplier, in.DeliveryRef, in.Lot, in.Expiry, in.Quantity, in.Condition, actor, instance, key, facility))
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 404, "Item not found in this database.")
 		return
@@ -75,7 +76,7 @@ func (a app) createInventoryReceipt(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO inventory_movements(receipt_id,quantity,bucket) VALUES($1,$2,'inspection')`, saved.ID, saved.Quantity); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO inventory_movements(receipt_id,quantity,bucket,facility_id) VALUES($1,$2,'inspection',$3::text::uuid)`, saved.ID, saved.Quantity, facility); err != nil {
 		databaseError(w, err)
 		return
 	}
@@ -86,7 +87,7 @@ func (a app) createInventoryReceipt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a app) listInventoryReceipts(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.db.Query(r.Context(), `SELECT i.id,i.item_id,i.supplier,i.delivery_ref,i.lot,i.expiry::text,i.quantity,i.condition,i.created_at FROM inventory_receipts i JOIN demo_instance d ON d.id=i.instance_id ORDER BY i.id DESC LIMIT 200`)
+	rows, err := a.db.Query(r.Context(), `SELECT i.id,i.item_id,i.supplier,i.delivery_ref,i.lot,i.expiry::text,i.quantity,i.condition,i.created_at FROM inventory_receipts i JOIN demo_instance d ON d.id=i.instance_id WHERE i.facility_id=$1::text::uuid ORDER BY i.id DESC LIMIT 200`, requestStaffPrincipal(r).FacilityID)
 	if err != nil {
 		databaseError(w, err)
 		return
