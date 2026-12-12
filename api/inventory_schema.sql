@@ -180,3 +180,23 @@ BEGIN
   END IF;
  END LOOP;
 END $$;
+
+-- Request keys belong to a staff member within one facility and database
+-- instance. Replace the legacy instance-wide constraints only after the new
+-- facility ownership column has been backfilled.
+DO $$
+DECLARE t text; old_constraint record; new_name text;
+BEGIN
+ FOREACH t IN ARRAY ARRAY['inventory_items','inventory_receipts','inventory_item_approvals',
+  'inventory_inspections','inventory_dispatches','inventory_transfer_receipts',
+  'inventory_discrepancy_events'] LOOP
+  new_name := t || '_facility_request_key';
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass(t) AND conname=new_name) THEN
+   EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I UNIQUE (facility_id, instance_id, actor_staff_id, request_key)', t, new_name);
+  END IF;
+  FOR old_constraint IN SELECT conname FROM pg_constraint WHERE conrelid=to_regclass(t)
+   AND contype='u' AND pg_get_constraintdef(oid)='UNIQUE (instance_id, actor_staff_id, request_key)' LOOP
+   EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', t, old_constraint.conname);
+  END LOOP;
+ END LOOP;
+END $$;
