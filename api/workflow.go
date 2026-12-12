@@ -19,8 +19,8 @@ func (a app) beginWorkflow(w http.ResponseWriter, r *http.Request, instance stri
 		_ = tx.Rollback(r.Context())
 		return nil, false
 	}
-	var singleton bool
-	if err = tx.QueryRow(r.Context(), `SELECT singleton FROM staff_facility WHERE singleton FOR UPDATE`).Scan(&singleton); err != nil {
+	var facilityID string
+	if err = tx.QueryRow(r.Context(), `SELECT id::text FROM staff_facility WHERE id=$1::text::uuid FOR UPDATE`, requestStaffPrincipal(r).FacilityID).Scan(&facilityID); err != nil {
 		_ = tx.Rollback(r.Context())
 		databaseError(w, err)
 		return nil, false
