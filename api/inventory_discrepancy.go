@@ -42,8 +42,9 @@ func (a app) recordInventoryDiscrepancyEvent(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	defer tx.Rollback(ctx)
-	actor := requestStaffPrincipal(r).StaffID
-	saved, err := scanDiscrepancyEvent(tx.QueryRow(ctx, `SELECT id,discrepancy_id,action,note,created_at FROM inventory_discrepancy_events WHERE instance_id=$1::text::uuid AND actor_staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key))
+	principal := requestStaffPrincipal(r)
+	actor, facility := principal.StaffID, principal.FacilityID
+	saved, err := scanDiscrepancyEvent(tx.QueryRow(ctx, `SELECT id,discrepancy_id,action,note,created_at FROM inventory_discrepancy_events WHERE instance_id=$1::text::uuid AND actor_staff_id=$2::text::uuid AND request_key=$3 AND facility_id=$4::text::uuid`, instance, actor, key, facility))
 	if err == nil {
 		if saved.DiscrepancyID != in.DiscrepancyID || saved.Action != in.Action || saved.Note != in.Note {
 			problem(w, 409, "This follow-up key was already used.")
@@ -57,7 +58,7 @@ func (a app) recordInventoryDiscrepancyEvent(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	var exists bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM inventory_discrepancies d JOIN inventory_transfer_receipts t ON t.id=d.transfer_receipt_id WHERE d.id=$1 AND t.instance_id=$2::text::uuid)`, in.DiscrepancyID, instance).Scan(&exists)
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM inventory_discrepancies d JOIN inventory_transfer_receipts t ON t.id=d.transfer_receipt_id WHERE d.id=$1 AND t.instance_id=$2::text::uuid AND d.facility_id=$3::text::uuid AND t.facility_id=d.facility_id)`, in.DiscrepancyID, instance, facility).Scan(&exists)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -68,7 +69,7 @@ func (a app) recordInventoryDiscrepancyEvent(w http.ResponseWriter, r *http.Requ
 	}
 	var owner *string
 	var resolved bool
-	err = tx.QueryRow(ctx, `SELECT (SELECT actor_staff_id::text FROM inventory_discrepancy_events WHERE discrepancy_id=$1 AND action='claim'), EXISTS(SELECT 1 FROM inventory_discrepancy_events WHERE discrepancy_id=$1 AND action='resolve')`, in.DiscrepancyID).Scan(&owner, &resolved)
+	err = tx.QueryRow(ctx, `SELECT (SELECT actor_staff_id::text FROM inventory_discrepancy_events WHERE discrepancy_id=$1 AND facility_id=$2::text::uuid AND action='claim'), EXISTS(SELECT 1 FROM inventory_discrepancy_events WHERE discrepancy_id=$1 AND facility_id=$2::text::uuid AND action='resolve')`, in.DiscrepancyID, facility).Scan(&owner, &resolved)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -77,7 +78,7 @@ func (a app) recordInventoryDiscrepancyEvent(w http.ResponseWriter, r *http.Requ
 		problem(w, 409, "Discrepancy is already claimed or resolved, or belongs to another staff member.")
 		return
 	}
-	saved, err = scanDiscrepancyEvent(tx.QueryRow(ctx, `INSERT INTO inventory_discrepancy_events(discrepancy_id,action,note,actor_staff_id,instance_id,request_key) VALUES($1,$2,$3,$4::text::uuid,$5::text::uuid,$6) RETURNING id,discrepancy_id,action,note,created_at`, in.DiscrepancyID, in.Action, in.Note, actor, instance, key))
+	saved, err = scanDiscrepancyEvent(tx.QueryRow(ctx, `INSERT INTO inventory_discrepancy_events(discrepancy_id,action,note,actor_staff_id,instance_id,request_key,facility_id) VALUES($1,$2,$3,$4::text::uuid,$5::text::uuid,$6,$7::text::uuid) RETURNING id,discrepancy_id,action,note,created_at`, in.DiscrepancyID, in.Action, in.Note, actor, instance, key, facility))
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -102,7 +103,7 @@ type discrepancyLine struct {
 }
 
 func (a app) listInventoryDiscrepancies(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.db.Query(r.Context(), `SELECT d.id,t.dispatch_id,i.name,r.lot,x.destination,d.missing_quantity,i.base_unit,c.actor_staff_id::text,c.note,z.note FROM inventory_discrepancies d JOIN inventory_transfer_receipts t ON t.id=d.transfer_receipt_id JOIN demo_instance di ON di.id=t.instance_id JOIN inventory_dispatches x ON x.id=t.dispatch_id JOIN inventory_receipts r ON r.id=x.receipt_id JOIN inventory_items i ON i.id=r.item_id LEFT JOIN inventory_discrepancy_events c ON c.discrepancy_id=d.id AND c.action='claim' LEFT JOIN inventory_discrepancy_events z ON z.discrepancy_id=d.id AND z.action='resolve' ORDER BY d.id DESC`)
+	rows, err := a.db.Query(r.Context(), `SELECT d.id,t.dispatch_id,i.name,r.lot,x.destination,d.missing_quantity,i.base_unit,c.actor_staff_id::text,c.note,z.note FROM inventory_discrepancies d JOIN inventory_transfer_receipts t ON t.id=d.transfer_receipt_id JOIN demo_instance di ON di.id=t.instance_id JOIN inventory_dispatches x ON x.id=t.dispatch_id JOIN inventory_receipts r ON r.id=x.receipt_id JOIN inventory_items i ON i.id=r.item_id LEFT JOIN inventory_discrepancy_events c ON c.discrepancy_id=d.id AND c.action='claim' LEFT JOIN inventory_discrepancy_events z ON z.discrepancy_id=d.id AND z.action='resolve' WHERE d.facility_id=$1::text::uuid ORDER BY d.id DESC`, requestStaffPrincipal(r).FacilityID)
 	if err != nil {
 		databaseError(w, err)
 		return

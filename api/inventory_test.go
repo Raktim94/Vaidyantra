@@ -98,18 +98,6 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 	}
 	receiptCall(strings.Replace(receipt, `"quantity":12`, `"quantity":13`, 1), token, "receipt-1", 409)
 	receiptCall(receipt, token, "receipt-2", 409)
-	// Directly exercise the query boundary with a different facility scope;
-	// normal session issuance still forbids a second facility.
-	for name, handler := range map[string]func(http.ResponseWriter, *http.Request){
-		"items": staff.listInventoryItems, "receipts": staff.listInventoryReceipts, "worklist": staff.listInventoryWorklist,
-	} {
-		req := httptest.NewRequest("GET", "/", nil).WithContext(context.WithValue(ctx, staffPrincipalKey{}, staffPrincipal{FacilityID: "00000000-0000-0000-0000-000000000001"}))
-		rec := httptest.NewRecorder()
-		handler(rec, req)
-		if rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != "[]" {
-			t.Fatalf("%s leaked records across facility: %d %s", name, rec.Code, rec.Body)
-		}
-	}
 	var movements, quantity int
 	if err := db.QueryRow(ctx, `SELECT count(*),coalesce(sum(quantity),0) FROM inventory_movements WHERE bucket='inspection'`).Scan(&movements, &quantity); err != nil || movements != 1 || quantity != 12 {
 		t.Fatalf("inspection ledger %d %d: %v", movements, quantity, err)
@@ -305,6 +293,22 @@ func checkInventory(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff a
 	var count int
 	if err := db.QueryRow(ctx, `SELECT count(*) FROM staff_reception_audit WHERE action='inventory.item.create'`).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("audit count %d: %v", count, err)
+	}
+	// Directly exercise the query boundary with a different facility scope;
+	// normal session issuance still forbids a second facility.
+	for name, handler := range map[string]func(http.ResponseWriter, *http.Request){
+		"items": staff.listInventoryItems, "receipts": staff.listInventoryReceipts, "worklist": staff.listInventoryWorklist, "stock": staff.listInventoryStock, "transfers": staff.listInventoryTransfers, "discrepancies": staff.listInventoryDiscrepancies,
+	} {
+		req := httptest.NewRequest("GET", "/", nil).WithContext(context.WithValue(ctx, staffPrincipalKey{}, staffPrincipal{FacilityID: "00000000-0000-0000-0000-000000000001"}))
+		rec := httptest.NewRecorder()
+		handler(rec, req)
+		expected := "[]"
+		if name == "stock" {
+			expected = `{"lines":[],"hasMore":false}`
+		}
+		if rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != expected {
+			t.Fatalf("%s leaked records across facility: %d %s", name, rec.Code, rec.Body)
+		}
 	}
 	if _, err := db.Exec(ctx, schema); err != nil {
 		t.Fatalf("schema reapplication after inventory audit: %v", err)
