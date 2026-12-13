@@ -22,6 +22,8 @@ type labOrderRecord struct {
 	AppointmentID int64      `json:"appointmentId"`
 	Patient       string     `json:"patient"`
 	TestCode      string     `json:"testCode"`
+	DepartmentID  *int64     `json:"departmentId"`
+	Department    *string    `json:"department"`
 	Status        string     `json:"status"`
 	Result        *string    `json:"result"`
 	OrderedBy     string     `json:"orderedBy"`
@@ -43,6 +45,42 @@ func (a app) requireLabStaff(required permission, next http.HandlerFunc) http.Ha
 	}
 }
 
+// Only active laboratory departments can receive new orders.
+func (a app) labDepartments(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.db.Query(r.Context(), `SELECT id,name FROM facility_departments WHERE active AND kind='laboratory' ORDER BY lower(name),id`)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	defer rows.Close()
+	type department struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	}
+	departments := []department{}
+	for rows.Next() {
+		var item department
+		if err := rows.Scan(&item.ID, &item.Name); err != nil {
+			databaseError(w, err)
+			return
+		}
+		departments = append(departments, item)
+	}
+	if rows.Err() != nil {
+		databaseError(w, rows.Err())
+		return
+	}
+	respond(w, 200, departments)
+}
+
+func labTechnicianScope(r *http.Request) string {
+	principal := requestStaffPrincipal(r)
+	if principal.Role == "lab_technician" {
+		return principal.StaffID
+	}
+	return ""
+}
+
 func (a app) labCatalogue(w http.ResponseWriter, r *http.Request) { respond(w, 200, labTests) }
 func (a app) listLabOrders(w http.ResponseWriter, r *http.Request) {
 	var visitID int64
@@ -54,7 +92,7 @@ func (a app) listLabOrders(w http.ResponseWriter, r *http.Request) {
 		}
 		visitID = id
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT o.id,o.appointment_id,p.alias,o.test_code,o.status,o.result,o.ordered_by::text,o.ordered_at,o.collected_by::text,o.collected_at,o.resulted_by::text,o.resulted_at FROM lab_orders o JOIN appointments a ON a.id=o.appointment_id JOIN patients p ON p.id=a.patient_id WHERE ($1::bigint=0 OR o.appointment_id=$1) AND ($2::text = '' OR EXISTS (SELECT 1 FROM staff_grants g WHERE g.staff_id::text=$2 AND g.department_id IS NOT DISTINCT FROM a.department_id)) ORDER BY o.ordered_at DESC,o.id DESC LIMIT 200`, visitID, doctorScope(r))
+	rows, err := a.db.Query(r.Context(), `SELECT o.id,o.appointment_id,p.alias,o.test_code,o.lab_department_id,ld.name,o.status,o.result,o.ordered_by::text,o.ordered_at,o.collected_by::text,o.collected_at,o.resulted_by::text,o.resulted_at FROM lab_orders o JOIN appointments a ON a.id=o.appointment_id JOIN patients p ON p.id=a.patient_id LEFT JOIN facility_departments ld ON ld.id=o.lab_department_id WHERE ($1::bigint=0 OR o.appointment_id=$1) AND ($2::text = '' OR EXISTS (SELECT 1 FROM staff_grants g WHERE g.staff_id::text=$2 AND g.department_id IS NOT DISTINCT FROM a.department_id)) AND ($3::text = '' OR EXISTS (SELECT 1 FROM staff_grants g WHERE g.staff_id::text=$3 AND g.department_id IS NOT DISTINCT FROM o.lab_department_id)) ORDER BY o.ordered_at DESC,o.id DESC LIMIT 200`, visitID, doctorScope(r), labTechnicianScope(r))
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -63,7 +101,7 @@ func (a app) listLabOrders(w http.ResponseWriter, r *http.Request) {
 	orders := []labOrderRecord{}
 	for rows.Next() {
 		var order labOrderRecord
-		if err := rows.Scan(&order.ID, &order.AppointmentID, &order.Patient, &order.TestCode, &order.Status, &order.Result, &order.OrderedBy, &order.OrderedAt, &order.CollectedBy, &order.CollectedAt, &order.ResultedBy, &order.ResultedAt); err != nil {
+		if err := rows.Scan(&order.ID, &order.AppointmentID, &order.Patient, &order.TestCode, &order.DepartmentID, &order.Department, &order.Status, &order.Result, &order.OrderedBy, &order.OrderedAt, &order.CollectedBy, &order.CollectedAt, &order.ResultedBy, &order.ResultedAt); err != nil {
 			databaseError(w, err)
 			return
 		}
@@ -82,7 +120,8 @@ func (a app) createLabOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		TestCode string `json:"testCode"`
+		TestCode     string `json:"testCode"`
+		DepartmentID *int64 `json:"departmentId"`
 	}
 	if !decode(w, r, &input) {
 		return
@@ -105,6 +144,18 @@ func (a app) createLabOrder(w http.ResponseWriter, r *http.Request) {
 	if !doctorVisitAccess(w, r, tx, id) {
 		return
 	}
+	if input.DepartmentID != nil {
+		var usable bool
+		err := tx.QueryRow(r.Context(), `SELECT active AND kind='laboratory' FROM facility_departments WHERE id=$1 FOR SHARE`, *input.DepartmentID).Scan(&usable)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !usable) {
+			problem(w, 400, "Choose an active laboratory department.")
+			return
+		}
+		if err != nil {
+			databaseError(w, err)
+			return
+		}
+	}
 	var status string
 	err := tx.QueryRow(r.Context(), `SELECT status FROM appointments WHERE id=$1 FOR SHARE`, id).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -123,7 +174,7 @@ func (a app) createLabOrder(w http.ResponseWriter, r *http.Request) {
 		ID     int64  `json:"id"`
 		Status string `json:"status"`
 	}
-	err = tx.QueryRow(r.Context(), `INSERT INTO lab_orders(appointment_id,test_code,ordered_by) VALUES($1,$2,$3::text::uuid) RETURNING id,status`, id, input.TestCode, requestStaffPrincipal(r).StaffID).Scan(&result.ID, &result.Status)
+	err = tx.QueryRow(r.Context(), `INSERT INTO lab_orders(appointment_id,test_code,ordered_by,lab_department_id) VALUES($1,$2,$3::text::uuid,$4) RETURNING id,status`, id, input.TestCode, requestStaffPrincipal(r).StaffID, input.DepartmentID).Scan(&result.ID, &result.Status)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -157,13 +208,18 @@ func (a app) updateLabOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 	var status string
-	err := tx.QueryRow(r.Context(), `SELECT status FROM lab_orders WHERE id=$1 FOR UPDATE`, id).Scan(&status)
+	var allowed bool
+	err := tx.QueryRow(r.Context(), `SELECT o.status,o.lab_department_id IS NOT DISTINCT FROM g.department_id FROM lab_orders o JOIN staff_grants g ON g.staff_id=$2::text::uuid AND g.facility_id=$3::text::uuid WHERE o.id=$1 FOR UPDATE OF o`, id, requestStaffPrincipal(r).StaffID, requestStaffPrincipal(r).FacilityID).Scan(&status, &allowed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 404, "Lab order not found.")
 		return
 	}
 	if err != nil {
 		databaseError(w, err)
+		return
+	}
+	if !allowed {
+		problem(w, http.StatusForbidden, "This order belongs to another laboratory department.")
 		return
 	}
 	actor := requestStaffPrincipal(r).StaffID
