@@ -1,6 +1,6 @@
 # AWS deployment (synthetic demo) and Amazon Bedrock
 
-Status: **written, not yet deployed or tested on AWS.** Go code is covered by tests; the Docker image, Compose file and bootstrap script have not been run. Keep all data synthetic: the demo sign-in does not verify identity.
+Status: **deployed once on 13 December 2026 (see Observed below); Bedrock not verified.** Keep all data synthetic: the demo sign-in does not verify identity.
 
 ## Architecture
 
@@ -34,6 +34,14 @@ Open `https://<PUBLIC_HOST>/staff/`, sign in with a demo account, and run an AI 
 
 `FRONT_DESK_PUBLIC_HOSTS` widens only the loopback host check (HTTPS origins are accepted for listed hosts only). Anyone who can reach the site can sign in as any demo role, so: synthetic data only, no real patient names or numbers, and tear the stack down after judging (`sudo docker compose down -v`).
 
+## Observed (13 December 2026, ap-south-1, t3.small, Amazon Linux 2023)
+
+- Docker Compose build and start worked after installing the `buildx` plugin (Compose needs buildx 0.17 or later; `bootstrap.sh` now installs it).
+- Caddy obtained a Let's Encrypt certificate for a `<ip-with-dashes>.sslip.io` name. `GET /healthz` returned `{"status":"ok"}` over HTTPS.
+- Demo sign-in works only over HTTPS: the staff cookie is `__Host-` prefixed and `Secure`, so plain HTTP on an IP cannot sign in.
+- AI intake answered from the safety rules (`source: rules`): routine for a sore throat, emergency for chest pain with trouble breathing.
+- Remote access used AWS Systems Manager with an instance role. Attach the role before the instance first boots, or reboot the instance so the agent picks it up.
+
 ## Unverified
 
-Real Bedrock call (including the hand-written SigV4 signer: if instance-role calls return 403, try `AWS_BEARER_TOKEN_BEDROCK` first to separate signing from IAM problems), model ID, IAM policy sufficiency, Docker image build, Compose startup, Caddy certificate issuance. Record the results in the Evidence Pack once run.
+Real Bedrock call (not yet made: the account had no Bedrock model access when tested; including the hand-written SigV4 signer: if instance-role calls return 403, try `AWS_BEARER_TOKEN_BEDROCK` first to separate signing from IAM problems), model ID, IAM policy sufficiency, Docker image build, Compose startup, Caddy certificate issuance. Record the results in the Evidence Pack once run.
