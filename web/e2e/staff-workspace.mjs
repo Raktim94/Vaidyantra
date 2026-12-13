@@ -849,6 +849,18 @@ test("a doctor sees handed-off patients, signs a visit note and cannot change re
     const sign = note.getByRole("button", { name: "Sign note", exact: true });
     await sign.waitFor();
     assert.equal(await sign.isDisabled(), true, "an empty note cannot be signed");
+    for (const width of [375, 768, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      const complaint = note.getByLabel("Complaint", { exact: true });
+      await complaint.focus();
+      assert.equal(await complaint.evaluate((element) => element === document.activeElement), true);
+      const focusStyle = await complaint.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return style.outlineStyle !== "none" || style.boxShadow !== "none";
+      });
+      assert.equal(focusStyle, true, `visible focus at ${width}px`);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `no sideways scroll at ${width}px`);
+    }
     await note.getByLabel("Complaint", { exact: true }).fill("Synthetic cough");
     await note.getByLabel("Findings", { exact: true }).fill("Chest clear");
     await note.getByLabel("Diagnosis", { exact: true }).fill("Synthetic diagnosis");
