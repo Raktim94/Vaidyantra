@@ -864,3 +864,24 @@ test("a doctor sees handed-off patients, signs a visit note and cannot change re
     await browser.close();
   }
 });
+
+test("stores manager checks a catalogue file, then imports only its accepted rows", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10_000);
+    await signIn(page, "Demo stores manager", "Inventory");
+    const panel = page.locator("section", { has: page.getByRole("heading", { name: "Import catalogue file", exact: true }) });
+    await panel.getByLabel("CSV file contents").fill("name,form,strength,base_unit\nE2E Import Saline,solution,0.9%,ml\nE2E Import Bad,solution,1%,bolt\n");
+    await panel.getByRole("button", { name: "Check file", exact: true }).click();
+    await panel.getByText("Check only. Nothing was written.").waitFor();
+    assert.equal(await page.getByRole("listitem").filter({ hasText: "E2E Import Saline" }).count(), 0, "a check writes nothing");
+    await panel.getByRole("button", { name: "Import accepted rows", exact: true }).click();
+    await panel.getByText(/Imported batch \d+/).waitFor();
+    await panel.getByText("Unknown unit", { exact: false }).waitFor();
+    await page.getByRole("listitem").filter({ hasText: "E2E Import Saline · 0.9% · solution · ml" }).waitFor();
+    assert.equal(await page.getByRole("listitem").filter({ hasText: "E2E Import Bad" }).count(), 0, "a rejected row stays out");
+  } finally {
+    await browser.close();
+  }
+});

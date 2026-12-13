@@ -48,7 +48,7 @@ For the open issues, follow [docs/DELIVERY_PLAYBOOK.md](docs/DELIVERY_PLAYBOOK.m
 
 - Doctors (`doctor` role) sign one note per handed-off visit: `api/visit_note.go`, `api/visit_note_schema.sql`, `web/app/staff/visit-note.tsx`. Permissions are `clinical.read` and `clinical.write`, granted only to `doctor`. Reception must stay refused (403).
 - A signed note is immutable through a trigger. Test cleanup must disable `immutable_visit_notes` for its own fixture rows only, on the disposable database. Do not weaken the trigger.
-- `staff_reception_audit.action` is widened in `visit_note_schema.sql`. Keep its list equal to the newest list: the last list is in `contact_schema.sql` plus the actions that `inventory_schema.sql` later added.
+- `staff_reception_audit.action` CHECK is reset by several schema files, and the schema re-applies on every start. A validated reset fails once a row with a newer action exists, so earlier resets must be `NOT VALID`. The last reset in the concatenated schema is in `visit_note_schema.sql`; add new audit actions there.
 - Appointment fixtures in Go tests need `scheduling_policy_version` and a slot inside the policy window (version 1: 08:00–18:00, 30-minute slots, Asia/Kolkata).
 
 ## Owner instruction: English only until further notice (13 December 2026)

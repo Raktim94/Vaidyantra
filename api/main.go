@@ -48,10 +48,13 @@ var inventorySchema string
 //go:embed visit_note_schema.sql
 var visitNoteSchema string
 
+//go:embed catalogue_import_schema.sql
+var catalogueImportSchema string
+
 //go:embed contact_schema.sql
 var contactSchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -134,6 +137,8 @@ func (a app) routes() *http.ServeMux {
 	mux.HandleFunc("PATCH /api/appointments/{id}", a.requireStaff(receptionWrite, a.transition))
 	mux.HandleFunc("GET /api/appointments/{id}/visit-note", a.requireStaff(clinicalRead, a.getVisitNote))
 	mux.HandleFunc("POST /api/appointments/{id}/visit-note", a.requireStaff(clinicalWrite, a.signVisitNote))
+	mux.HandleFunc("POST /api/inventory/catalogue-imports", a.requireStaff(inventoryWrite, a.importCatalogue))
+	mux.HandleFunc("GET /api/inventory/catalogue-imports", a.requireStaff(inventoryRead, a.listCatalogueImports))
 	if a.staffAccess {
 		mux.HandleFunc("POST /api/inventory/items", a.requireStaff(inventoryWrite, a.createInventoryItem))
 		mux.HandleFunc("GET /api/inventory/items", a.requireStaff(inventoryRead, a.listInventoryItems))
