@@ -8,6 +8,23 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// parseDepartmentFilter returns -1 for all, 0 for unassigned, or a department ID.
+func parseDepartmentFilter(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	value := r.URL.Query().Get("department")
+	if value == "" {
+		return -1, true
+	}
+	if value == "none" {
+		return 0, true
+	}
+	id, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || id < 1 {
+		problem(w, 400, "Choose a department from the list.")
+		return 0, false
+	}
+	return id, true
+}
+
 // checkBookingDepartment rejects a department that does not exist or is switched off.
 // It runs inside the booking transaction, so a department deactivated a moment ago cannot be used.
 func checkBookingDepartment(w http.ResponseWriter, r *http.Request, tx pgx.Tx, id *int64) bool {

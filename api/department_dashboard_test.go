@@ -174,6 +174,17 @@ func TestDepartmentDashboard(t *testing.T) {
 	fetch("&department=abc", admin, http.StatusBadRequest)
 	call("GET", "/api/operations/departments?date=2031-13-40", "", admin, "", http.StatusBadRequest)
 
+	// Appointment filters are evaluated by the server, including unassigned visits.
+	path := "/api/appointments?date=" + day
+	if body := call("GET", path+"&department="+strconv.FormatInt(opd, 10), "", reception, "", http.StatusOK); !strings.Contains(body, "Demo Patient 7101") || strings.Contains(body, "Demo Patient 7104") || strings.Contains(body, "Demo Patient 7105") {
+		t.Fatalf("department appointments: %s", body)
+	}
+	if body := call("GET", path+"&department=none", "", reception, "", http.StatusOK); !strings.Contains(body, "Demo Patient 7105") || strings.Contains(body, "Demo Patient 7101") {
+		t.Fatalf("unassigned appointments: %s", body)
+	}
+	call("GET", path+"&department=invalid", "", reception, "", http.StatusBadRequest)
+	call("GET", path+"&department=1", "", "", "", http.StatusUnauthorized)
+
 	// Booking: the department is validated inside the transaction and stored.
 	var patient int
 	if err = db.QueryRow(ctx, `INSERT INTO patients (alias) VALUES ('Demo Patient 7190') RETURNING id`).Scan(&patient); err != nil {

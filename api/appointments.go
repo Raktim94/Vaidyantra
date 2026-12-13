@@ -280,13 +280,19 @@ func (a app) queue(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Select a valid appointment date.")
 		return
 	}
+	department, ok := parseDepartmentFilter(w, r)
+	if !ok {
+		return
+	}
 	rows, err := a.db.Query(r.Context(), `SELECT a.id, d.id::text, p.alias, a.service, a.starts_at, a.status, p.full_name,
             CASE WHEN a.status IN ('checked_in', 'late') THEN
                 (SELECT max(e.recorded_at) FROM appointment_events e
                  WHERE e.appointment_id = a.id AND e.status IN ('checked_in', 'late'))
             END
         FROM appointments a JOIN patients p ON p.id = a.patient_id CROSS JOIN demo_instance d
-		WHERE a.starts_at >= $1 AND a.starts_at < $2 ORDER BY a.starts_at, a.id`, day, day.AddDate(0, 0, 1))
+		WHERE a.starts_at >= $1 AND a.starts_at < $2
+          AND ($3::bigint = -1 OR ($3 = 0 AND a.department_id IS NULL) OR a.department_id = $3)
+          ORDER BY a.starts_at, a.id`, day, day.AddDate(0, 0, 1), department)
 	if err != nil {
 		databaseError(w, err)
 		return
