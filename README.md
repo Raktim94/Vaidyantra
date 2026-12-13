@@ -18,19 +18,35 @@
 
 Vaidyantra is an open-source hospital management software project focused first on outpatient reception. Its synthetic demo supports patient registration, appointment scheduling, check-in and queue handoff. A Go API, PostgreSQL and a Next.js frontend provide the foundation for broader hospital workflows.
 
-> **Status: synthetic demo, not clinical software.** The default loopback demo uses synthetic records and one facility. A separate staff API mode provides session and permission controls for integration testing; browser sign-in and a real identity provider are not yet available. Facility validation, security and operational review are required before a pilot. See the [roadmap](ROADMAP.md).
+> **Status: working synthetic demo; not clinical software.** The demo supports one facility and synthetic records only. Optional staff mode includes synthetic browser sign-in and server-side session permissions; it does not verify real identities. No live deployment or real patient use has been verified. Facility validation, security and operational review are required before a pilot.
 
-## MVP features (December 2026)
+## Project status and remaining work
 
-- **Overview dashboard:** role-aware figures for today's appointments, waiting patients, queue, tasks and reviews.
-- **Printable queue ticket:** print the selected admitted visit’s ticket, service and facility date from the staff queue. The slip omits patient details.
-- **AI intake assistant:** suggests service, urgency, warning signs and a handoff note from a typed reason for visit. Uses Amazon Bedrock (`FRONT_DESK_BEDROCK_MODEL`) or the Anthropic API when configured; deterministic safety rules always run, can only raise urgency, and answer alone when no model is configured. Advisory only.
-- **English and Bengali:** Overview, intake, and front-desk booking, queue and history use the browser language or the saved sidebar choice. Some staff worklists still show English.
-- **AWS hosting:** see [AWS deployment](docs/AWS_DEPLOYMENT.md) (written, not yet deployed). Remaining work and the submission checklist are in [BACKLOG.md](BACKLOG.md).
+Vaidyantra is an outpatient reception and appointment management prototype, not a complete hospital management system. The latest verified main release as of 13 December 2026 is `b1b8f69`: its isolated LOQ run passed the Go/PostgreSQL and frontend checks and 41 browser scenarios; [main CI passed](https://github.com/Raktim94/Vaidyantra/actions/runs/49065130141). This records a tested source revision, not a currently running public service.
+
+| Area | Status | What remains |
+| --- | --- | --- |
+| Patient registration, appointment booking, check-in and administrative handoff | Working in the synthetic demo | Validate workflows with a facility; real identity and production safeguards remain open. |
+| Staff workspace, overview, follow-up, shared tasks and inventory | Implemented for synthetic roles and a single facility | Broader workflows, real staff identity and complete inventory processes remain open. |
+| Printable queue ticket | Chromium print layout verified | Physical printer has not been tested. |
+| AI intake | Rule-backed advisory suggestions work without a model; optional provider integrations are implemented | Live Bedrock use is unverified; clinical and Bengali wording review is needed. It does not diagnose or change records. |
+| English and Bengali | Core reception, Overview and intake flows support both | Some staff screens and server messages remain in English; native-speaker review is pending. |
+| Hosting | Local demo and AWS configuration are documented | No live AWS deployment or Bedrock-backed suggestion has been verified. Deployment is currently paused. |
+| Security and hospital readiness | Synthetic sessions and server-side permission checks are implemented | Real identity provider, privacy and operational review, backups, pilot validation and other production controls remain open. |
+
+The [backlog](BACKLOG.md) tracks the remaining submission work and visible polish; the [roadmap](ROADMAP.md) covers broader hospital features. There is no reliable percentage or completion date: several open items require owner decisions, real-world validation or work that has not yet been estimated. Billing, clinical consultation, patient portal, live notifications and multi-facility operation are not implemented as production capabilities.
+
+## Features in the synthetic demo
+
+- **Outpatient reception:** register and find synthetic patients, book appointments, check in, hand off and review visit history.
+- **Staff dashboard and workflows:** role-aware overview, queue, follow-up, shared tasks, cancellation reviews and inventory workflows.
+- **Printable queue ticket:** prints a selected admitted visit's ticket, service and facility date without patient details.
+- **AI intake assistant:** suggests service, urgency, warning signs and a handoff note from a typed reason. Deterministic safety rules always run and answer alone if no provider is configured. The result is advisory.
+- **English and Bengali:** supported core screens follow browser language or the saved language choice; coverage remains incomplete.
 
 ## Screenshots
 
-The screenshots below show the earlier English front desk captured in Chromium on LOQ on 10 December 2026. Overview, AI intake and bilingual captures are tracked in [BACKLOG.md](BACKLOG.md). The handoff shown records reception progress, not a clinical consultation.
+The screenshots below show the earlier English front desk captured in Chromium on LOQ on 10 December 2026. Overview and AI intake captures are not shown here. The handoff shown records reception progress, not a clinical consultation.
 
 ![Desktop outpatient reception with patient lookup, appointment booking and a synthetic handoff](docs/assets/reception-desktop.png)
 
@@ -98,7 +114,7 @@ Start the same server with staff sessions and the synthetic sign-in:
 FRONT_DESK_DEMO=1 FRONT_DESK_ACCESS_MODE=staff FRONT_DESK_DEMO_STAFF_LOGIN=1 FRONT_DESK_WEB_DIR=../web/out go run .
 ```
 
-Open [localhost:8080/staff](http://127.0.0.1:8080/staff/) and choose a synthetic account. The workspace is split into sections shown as tabs for the signed-in role (queue, follow-up, patients, tasks, cancellation reviews, or policy and absences); arrow keys switch tabs and the address (`/staff/#patients`) links to one. A scheduling administrator publishes queue policy, message templates and clinician absences, and can withdraw a mistaken absence or record the clinician's early return (the declaration stays on record). A receptionist manages the queue, delays, contact attempts, affected visits, rescheduling and message drafts (including one-click absence notice drafts for every affected visit; nothing is sent). Receptionists and identity stewards also use the patient identity screen to register patients (a possible existing chart stops registration and lists candidates to open and compare; the person then confirms a different patient or leaves) and for birth-date corrections, phone numbers (add, remove or replace; retired numbers stay on record and stop matching lookups) and caregiver access: a receptionist can grant, suspend or revoke access, while only a steward can reinstate it or link a temporary chart to a permanent one. The shared tasks screen creates tasks, offers them to a colleague chosen by name from the staff directory (ownership moves only when they accept), escalates overdue work and shows notification intents; nothing is sent. Synthetic sign-in does not verify identity. It is available only when the demo sign-in flag is enabled. Use the loopback setup above for local demos. See [AWS deployment](docs/AWS_DEPLOYMENT.md) for the optional synthetic public demo. OIDC remains open (#3).
+Open [localhost:8080/staff](http://127.0.0.1:8080/staff/) and choose a synthetic account. The workspace is split into sections shown as tabs for the signed-in role (Overview, AI intake, queue, follow-up, patients, tasks, cancellation reviews, inventory, or policy and absences); arrow keys switch tabs and the address (`/staff/#patients`) links to one. A scheduling administrator publishes queue policy, message templates and clinician absences, and can withdraw a mistaken absence or record the clinician's early return (the declaration stays on record). A receptionist manages the queue, delays, contact attempts, affected visits, rescheduling and message drafts (including one-click absence notice drafts for every affected visit; nothing is sent). Receptionists and identity stewards also use the patient identity screen to register patients (a possible existing chart stops registration and lists candidates to open and compare; the person then confirms a different patient or leaves) and for birth-date corrections, phone numbers (add, remove or replace; retired numbers stay on record and stop matching lookups) and caregiver access: a receptionist can grant, suspend or revoke access, while only a steward can reinstate it or link a temporary chart to a permanent one. The shared tasks screen creates tasks, offers them to a colleague chosen by name from the staff directory (ownership moves only when they accept), escalates overdue work and shows notification intents; nothing is sent. Synthetic sign-in does not verify identity. It is available only when the demo sign-in flag is enabled. Use the loopback setup above for local demos. See [AWS deployment](docs/AWS_DEPLOYMENT.md) for the optional synthetic public demo. OIDC remains open (#3).
 
 For staff API integration tests, `FRONT_DESK_ACCESS_MODE=staff` enables session
 and permission checks on the loopback server. See
