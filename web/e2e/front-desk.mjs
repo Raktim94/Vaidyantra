@@ -914,6 +914,32 @@ test("staff queue admission retries with the same policy and instance", { timeou
   } finally { await browser.close(); }
 });
 
+test("printing a queue ticket includes only the selected visit's ticket", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(8_000);
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/queue-policy", route => route.fulfill({ json: { version: 3, allowExpedited: true } }));
+    await page.route("**/api/outpatient-queue", route => route.fulfill({ json: [
+      { appointment: { id: 51, instance: "instance", alias: "Demo Patient 0051", service: "general", status: "checked_in" }, action: { id: 1, ticket: "ticket-one", entryKind: "scheduled", priority: "routine" } },
+      { appointment: { id: 52, instance: "instance", alias: "Demo Patient 0052", service: "general", status: "checked_in" }, action: { id: 2, ticket: "ticket-two", entryKind: "scheduled", priority: "routine" } },
+    ] }));
+    await page.route("**/api/scheduling-policy", route => route.fulfill({ json: { today: "2031-02-01" } }));
+    await page.route("**/api/appointments?date=*", route => route.fulfill({ json: [] }));
+    await page.goto(baseURL + "/staff/#queue");
+    await page.getByRole("button", { name: "Load outpatient queue" }).click();
+    await page.emulateMedia({ media: "print" });
+    await page.evaluate(() => { window.print = () => { const slip = document.querySelector(".queue-ticket-print"); window.printedTicket = { text: slip.textContent, visible: getComputedStyle(slip).visibility, workspace: getComputedStyle(document.querySelector("#outpatient-heading")).visibility }; }; });
+    await page.getByRole("listitem").filter({ hasText: "Demo Patient 0051" }).getByRole("button", { name: "Print queue ticket" }).click();
+    const printed = await page.evaluate(() => window.printedTicket);
+    assert.match(printed.text, /ticket-one/); assert.match(printed.text, /2031-02-01/);
+    assert.doesNotMatch(printed.text, /ticket-two|Demo Patient/);
+    assert.equal(printed.visible, "visible"); assert.equal(printed.workspace, "hidden");
+    assert.equal(await page.locator("body").evaluate(body => body.classList.contains("printing-queue-ticket")), false);
+  } finally { await browser.close(); }
+});
+
 test("scheduling admin publishes a policy with recoverable session-bound retry", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch();
   try {
