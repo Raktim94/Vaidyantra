@@ -153,6 +153,7 @@ func (a app) routes() *http.ServeMux {
 		respond(w, 200, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("GET /api/demo-instance", a.requireStaff(receptionRead, a.demoInstance))
+	mux.HandleFunc("GET /api/dashboard", a.requireStaff(receptionRead, a.dashboard))
 	mux.HandleFunc("GET /api/patients", a.requireStaff(receptionRead, a.patients))
 	mux.HandleFunc("POST /api/ai/intake-assist", a.requireStaff(receptionRead, a.intakeAssist))
 	mux.HandleFunc("POST /api/ai/daily-briefing", a.requireStaff(receptionRead, a.dailyBriefing))

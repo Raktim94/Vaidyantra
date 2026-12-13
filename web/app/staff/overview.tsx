@@ -5,6 +5,7 @@ import { useT } from "../i18n";
 import { TodayCharts } from "./overview-charts";
 import { DailyBriefing } from "./daily-briefing";
 import { AdminDashboard } from "./admin-dashboard";
+import { Dashboard } from "./dashboard";
 import { facilityClock, patientLabel, services, type Service } from "../front-desk/model";
 import { useSite } from "../site";
 
@@ -97,6 +98,7 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen }: { role: str
       </div>
       {data?.visits && data.queue !== null && <DailyBriefing csrf={csrf} onExpired={onExpired} onOpen={onOpen} counts={{ total, scheduled: counts.get("scheduled") ?? 0, checkedIn: counts.get("checked_in") ?? 0, late: counts.get("late") ?? 0, handedOff: counts.get("handed_off") ?? 0, cancelled: counts.get("cancelled") ?? 0, noShow: counts.get("no_show") ?? 0, queue: data.queue, overdueTasks: overdueTasks.length, overdueReviews: urgentReviews.length }} />}
       {data?.visits && data.timeZone && <TodayCharts visits={data.visits} timeZone={data.timeZone} />}
+      <Dashboard onExpired={onExpired} />
       <div className="overview-panel overview-visits"><div className="overview-visit-head"><h3>{t("Visits needing action")}</h3><button className="secondary" onClick={() => onOpen("queue")}>{t("Open queue")}</button></div>
         {!data?.visits ? <p className="help">{!busy && t("Today's appointments are unavailable.")}</p> : actionable.length === 0 ? <p className="help">{t("No visits need action right now.")}</p> :
           <ul className="overview-visit-list">{actionable.slice(0, 5).map(visit => <li key={visit.id}>

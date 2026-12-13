@@ -200,3 +200,36 @@ func TestFirstRunSetupAndStaffManagement(t *testing.T) {
 		t.Fatalf("expected 3 audit rows (created, password_reset, disabled), got %d", audits)
 	}
 }
+
+func TestDashboardSummary(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("requires a fresh disposable PostgreSQL database")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	db, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(ctx, schema); err != nil {
+		t.Fatal(err)
+	}
+	zone, _ := time.LoadLocation("Asia/Kolkata")
+	a := app{db: db, zone: zone}
+	w := httptest.NewRecorder()
+	a.dashboard(w, httptest.NewRequest("GET", "/api/dashboard", nil))
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	var got struct {
+		Today    string
+		Days     []struct{ Date string }
+		Services []any
+		Activity []any
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Days) != 21 || got.Days[13].Date != got.Today || got.Services == nil || got.Activity == nil {
+		t.Fatalf("unexpected summary %s (%v)", w.Body.String(), err)
+	}
+}

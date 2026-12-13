@@ -34,6 +34,10 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     // Chrome only: rows of data left in a shared test database may legitimately say "Demo Patient".
     assert.equal(await page.locator("aside, header, h1, h2, .staff-role-summary").getByText(/demo|synthetic/i).count(), 0, "no demo wording once signed in");
 
+    // The administrator lands on a dashboard, not an empty page.
+    await page.getByText("Patients on record").waitFor();
+    await page.getByRole("heading", { name: "Appointments per day" }).waitFor();
+
     // The administrator adds a receptionist.
     await page.getByRole("tab", { name: "Team", exact: true }).click();
     const team = page.getByRole("tabpanel", { name: "Team", exact: true });

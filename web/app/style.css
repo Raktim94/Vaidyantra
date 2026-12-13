@@ -292,3 +292,18 @@ textarea { font: inherit; width: 100%; min-width: 0; padding: 9px 12px; border: 
 .auth-card h2, .auth-card h3 { margin: 0; }
 .auth-card label { display: grid; gap: 6px; }
 .auth-card .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Dashboard */
+.dashboard { display: grid; gap: 16px; margin-bottom: 16px; }
+.trend-chart { width: 100%; height: 170px; display: block; }
+.trend-done { fill: var(--success); } .trend-open { fill: var(--brand); } .trend-lost { fill: var(--muted); opacity: .6; }
+.trend-today { fill: var(--brand-soft); opacity: .6; } .trend-axis { stroke: var(--line); stroke-width: .4; vector-effect: non-scaling-stroke; }
+.trend-labels { display: flex; justify-content: space-between; color: var(--secondary); font-size: 12px; }
+.legend .trend-done-dot { background: var(--success); } .legend .trend-open-dot { background: var(--brand); } .legend .trend-lost-dot { background: var(--muted); }
+.service-bars, .activity, .chip-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.service-bars li { display: grid; grid-template-columns: minmax(80px, 140px) 1fr auto; gap: 10px; align-items: center; }
+.service-track { background: var(--subtle); border-radius: 99px; height: 10px; overflow: hidden; display: block; }
+.service-fill { background: var(--brand); height: 100%; display: block; border-radius: 99px; }
+.chip-list { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.chip-list li { padding: 6px 10px; background: var(--brand-soft); color: var(--brand-ink); border-radius: 99px; }
+.activity li { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
