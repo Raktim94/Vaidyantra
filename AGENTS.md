@@ -53,6 +53,8 @@ For the open issues, follow [docs/DELIVERY_PLAYBOOK.md](docs/DELIVERY_PLAYBOOK.m
 
 ## Owner instruction: English only until further notice (13 December 2026)
 
+- Owner instruction (14 December 2026): everyone should communicate and write in English, including project documentation, new UI text, and development updates.
+
 - Do not translate anything and do not add Bengali strings. Write new user-visible text in English only.
 - Do not do Bengali review or translation work (the "Bengali review of remaining screens" and the Bengali parts of later checklists are paused) until the owner gives a specific instruction to resume.
 - Keep existing Bengali entries and the `t()` wrappers working; do not delete the `bn` dictionary or remove the language switcher.
