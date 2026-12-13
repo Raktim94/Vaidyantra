@@ -82,10 +82,15 @@ export function SetupWizard({ onDone }: { onDone: () => void }) {
   }
 
   return <section aria-label={t("Set up Vaidyantra")} className="auth-card wizard">
-    <ol className="wizard-steps" aria-label={t("Setup progress")}>
+    <div className="wizard-progress">
+      <div className="wizard-progress-heading"><span>{t("Getting started")}</span><span>{t("Step")} {step + 1} {t("of")} {steps.length}</span></div>
+      <progress aria-label={t("Setup progress")} value={step + 1} max={steps.length} />
+    </div>
+    <ol className="wizard-steps" aria-label={t("Setup steps")}>
       {steps.map((label, index) => <li key={label} aria-current={index === step ? "step" : undefined} className={index < step ? "done" : index === step ? "current" : ""}><span className="step-mark" aria-hidden="true">{index < step ? "✓" : index + 1}</span><span>{t(label)}</span></li>)}
     </ol>
     <h2 id="setup-heading" ref={heading} tabIndex={-1}>{step === 0 ? t("Set up Vaidyantra") : t(steps[step])}</h2>
+    {error && <p role="alert" className="wizard-error">{error}</p>}
     {step === 0 && <div className="wizard-body">
       <p>{t("This takes about five minutes. You will confirm you have access to the server, describe your hospital, create the first administrator and choose your departments.")}</p>
       <ul className="checklist">
@@ -114,7 +119,8 @@ export function SetupWizard({ onDone }: { onDone: () => void }) {
     {step === 3 && <form onSubmit={adminNext}>
       <p>{t("This person becomes the administrator: they manage staff, departments and settings. Administrators do not read clinical notes unless they also hold a clinical role.")}</p>
       <label>{t("Your name")}<input value={admin.name} maxLength={80} autoComplete="name" onChange={(event) => setAdmin({ ...admin, name: event.target.value })} required /></label>
-      <label>{t("Username")}<input value={admin.username} maxLength={40} autoComplete="username" autoCapitalize="none" spellCheck={false} pattern="[A-Za-z0-9._\-]{3,40}" onChange={(event) => setAdmin({ ...admin, username: event.target.value })} required /></label>
+      <label>{t("Username")}<input aria-describedby="setup-username-help" value={admin.username} maxLength={40} autoComplete="username" autoCapitalize="none" spellCheck={false} pattern="[A-Za-z0-9._\-]{3,40}" onChange={(event) => setAdmin({ ...admin, username: event.target.value })} required /></label>
+      <p id="setup-username-help" className="help">{t("Use 3–40 letters, numbers, dots, hyphens or underscores.")}</p>
       <label>{t("Password (at least 10 characters)")}<input type="password" autoComplete="new-password" minLength={10} maxLength={128} value={admin.password} onChange={(event) => setAdmin({ ...admin, password: event.target.value })} required /></label>
       <label>{t("Repeat password")}<input type="password" autoComplete="new-password" minLength={10} maxLength={128} value={admin.again} onChange={(event) => setAdmin({ ...admin, again: event.target.value })} required /></label>
       <div className="row-actions"><button type="button" className="secondary" onClick={() => go(2)}>{t("Back")}</button><button>{t("Next")}</button></div>
@@ -136,16 +142,28 @@ export function SetupWizard({ onDone }: { onDone: () => void }) {
       <div className="row-actions"><button type="button" className="secondary" onClick={() => go(3)}>{t("Back")}</button><button type="button" onClick={() => go(5)}>{draft.departments.length ? t("Next") : t("Skip for now")}</button></div>
     </div>}
     {step === 5 && <div className="wizard-body">
-      <dl className="summary">
-        <dt>{t("Hospital")}</dt><dd>{draft.facilityName} · {t(facilityTypeNames[draft.type] ?? "Other")}</dd>
-        {draft.address && <><dt>{t("Address")}</dt><dd>{draft.address}</dd></>}
-        {(draft.phone || draft.email) && <><dt>{t("Contact")}</dt><dd>{[draft.phone, draft.email].filter(Boolean).join(" · ")}</dd></>}
-        <dt>{t("Administrator")}</dt><dd>{admin.name} ({admin.username.toLowerCase()})</dd>
-        <dt>{t("Departments")}</dt><dd>{draft.departments.length ? draft.departments.map((item) => item.name).join(", ") : t("None yet")}</dd>
-      </dl>
+      <p>{t("Check the details before creating your administrator account. You can edit each section.")}</p>
+      <div className="wizard-review">
+        <section aria-labelledby="review-hospital">
+          <div className="wizard-review-heading"><h3 id="review-hospital">{t("Hospital")}</h3><button type="button" className="secondary" onClick={() => go(2)}>{t("Edit hospital")}</button></div>
+          <dl className="summary">
+            <dt>{t("Name")}</dt><dd>{draft.facilityName} · {t(facilityTypeNames[draft.type] ?? "Other")}</dd>
+            {draft.address && <><dt>{t("Address")}</dt><dd>{draft.address}</dd></>}
+            {(draft.phone || draft.email) && <><dt>{t("Contact")}</dt><dd>{[draft.phone, draft.email].filter(Boolean).join(" · ")}</dd></>}
+            {draft.registrationId && <><dt>{t("Registration number")}</dt><dd>{draft.registrationId}</dd></>}
+          </dl>
+        </section>
+        <section aria-labelledby="review-administrator">
+          <div className="wizard-review-heading"><h3 id="review-administrator">{t("Administrator")}</h3><button type="button" className="secondary" onClick={() => go(3)}>{t("Edit administrator")}</button></div>
+          <p>{admin.name} ({admin.username.toLowerCase()})</p>
+        </section>
+        <section aria-labelledby="review-departments">
+          <div className="wizard-review-heading"><h3 id="review-departments">{t("Departments")}</h3><button type="button" className="secondary" onClick={() => go(4)}>{t("Edit departments")}</button></div>
+          <p>{draft.departments.length ? draft.departments.map((item) => item.name).join(", ") : t("None yet")}</p>
+        </section>
+      </div>
       <p className="help">{t("Creating the administrator signs you in and closes setup for good.")}</p>
       <div className="row-actions"><button type="button" className="secondary" disabled={busy} onClick={() => go(4)}>{t("Back")}</button><button type="button" disabled={busy} onClick={() => void finish()}>{busy ? t("Setting up…") : t("Create administrator and continue")}</button></div>
     </div>}
-    {error && <p role="alert" className="error">{error}</p>}
   </section>;
 }
