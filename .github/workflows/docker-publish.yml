@@ -1,4 +1,4 @@
-name: Publish synthetic demo image
+name: Publish demo image
 
 # Run only for an explicitly selected release after package verification.
 on:

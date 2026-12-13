@@ -34,7 +34,7 @@ export function Footer() {
       <div className="wrap footer-grid">
         <div>
           <a className="brand" href="/"><Image src="/logo.png" width={36} height={36} alt="" /><span>Vaidyantra</span></a>
-          <p>Open-source hospital operations, starting at reception. A synthetic-data prototype: not for real patient data or clinical care.</p>
+          <p>Open-source hospital operations, starting at reception. An open-source prototype, not approved for clinical care.</p>
         </div>
         <div><h3>Explore</h3><a href="/#features">Features</a><a href="/#journey">How it works</a><a href="/#status">Project status</a><a href="/#faq">FAQ</a></div>
         <div><h3>Project</h3><a href={repo}>GitHub</a><a href={`${repo}/blob/main/TUTORIAL.md`}>Tutorial</a><a href={`${repo}/blob/main/ROADMAP.md`}>Roadmap</a><a href={`${repo}/blob/main/docs/README.md`}>Documentation</a></div>

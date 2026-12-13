@@ -1,4 +1,4 @@
-# One EC2 instance: Caddy (HTTPS) -> app -> PostgreSQL. Synthetic data only.
+# One EC2 instance: Caddy (HTTPS) -> app -> PostgreSQL.
 services:
   db:
     image: postgres:17

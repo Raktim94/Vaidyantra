@@ -4,7 +4,7 @@ import { Footer, Header } from '../components/SiteChrome';
 import { repo } from '../lib/legal';
 
 const features = [
-  ['01', 'Patient records', 'Find or register a synthetic patient and keep the next step close at hand.'],
+  ['01', 'Patient records', 'Find or register a patient and keep the next step close at hand.'],
   ['02', 'Appointments', 'Choose a service and available time, with capacity and patient conflicts checked.'],
   ['03', 'Arrivals & queue', 'Check in, see the queue, and record an administrative handoff as the day moves along.'],
   ['04', 'Staff workspace', 'Use role-aware views for follow-up, shared tasks, cancellation reviews and inventory.'],
@@ -12,8 +12,8 @@ const features = [
   ['06', 'Language & access', 'Use English and Bengali on core reception screens; additional coverage and review are in progress.'],
 ];
 const faqs = [
-  ['Is Vaidyantra ready for real patients?', 'No. This is a synthetic, single-facility prototype. Do not enter real patient information or use it for clinical care.'],
-  ['Can I try it?', 'Yes, on your own machine. The repository documents a Docker image and a from-source setup, both with synthetic data. There is no verified public deployment, so this website is an introduction rather than the application.'],
+  ['Is Vaidyantra ready for real patients?', 'No. This is a single-facility prototype and is not approved for clinical use.'],
+  ['Can I try it?', 'Yes, on your own machine. The repository documents a Docker image and a from-source setup, both for a single facility. There is no verified public deployment, so this website is an introduction rather than the application.'],
   ['Does the intake assistant make clinical decisions?', 'No. It provides advisory suggestions. Deterministic safety rules run even without an AI provider, and a live model-backed request has not been verified.'],
   ['Can I contribute?', 'Yes. Explore the repository, documentation, and roadmap to see what is implemented and where help is needed.'],
 ];
@@ -35,11 +35,11 @@ export default function Home() {
               <a className="btn dim" href={repo}>GitHub repository</a>
               <a className="btn dim" href={`${repo}/blob/main/ROADMAP.md`}>View the roadmap</a>
             </div>
-            <ul className="trust"><li>Open source</li><li>Synthetic data only</li><li>Reception first</li></ul>
+            <ul className="trust"><li>Open source</li><li>Self-hosted</li><li>Reception first</li></ul>
             <figure className="window">
-              <div className="window-bar"><span className="dots"><i /><i /><i /></span><span className="window-title">Reception workspace</span><span className="window-tag">Synthetic data</span></div>
-              <Image src="/reception.png" width={1440} height={1183} alt="Earlier Vaidyantra reception workspace showing a synthetic patient and appointment queue" priority />
-              <figcaption>Earlier reception screen. The current app has moved on; the repository shows what is built today.</figcaption>
+              <div className="window-bar"><span className="dots"><i /><i /><i /></span><span className="window-title">Reception workspace</span><span className="window-tag">Preview</span></div>
+              <Image src="/reception.png" width={1440} height={1183} alt="Earlier Vaidyantra reception workspace showing a patient and appointment queue" priority />
+              <figcaption>Earlier reception screen, shown with synthetic data. The current app has moved on; the repository shows what is built today.</figcaption>
             </figure>
           </div>
         </section>
@@ -79,14 +79,14 @@ export default function Home() {
               </div>
             </div>
             <div className="status-card">
-              <div className="status-head"><span>Project status</span><span className="pill">Synthetic data only</span></div>
+              <div className="status-head"><span>Project status</span><span className="pill">Prototype</span></div>
               <dl>
                 <div><dt>Reception journey</dt><dd>Working, sample data</dd></div>
                 <div><dt>Real-world validation</dt><dd>Still needed</dd></div>
                 <div><dt>Live deployment</dt><dd>Not verified</dd></div>
                 <div><dt>Real patient use</dt><dd>Not supported</dd></div>
               </dl>
-              <small>Not clinical software. Use synthetic data only.</small>
+              <small>Not clinical software.</small>
             </div>
           </div>
         </section>
@@ -106,7 +106,7 @@ export default function Home() {
         <section className="wrap final-cta">
           <div>
             <h2>Help shape a more connected front desk.</h2>
-            <p>Explore the prototype, follow the journey with synthetic data, and open an issue or pull request.</p>
+            <p>Explore the prototype, follow the journey, and open an issue or pull request.</p>
           </div>
           <a className="btn solid" href={repo}>Visit Vaidyantra on GitHub</a>
         </section>

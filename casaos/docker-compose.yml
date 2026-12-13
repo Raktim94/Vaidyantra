@@ -37,11 +37,11 @@ x-casaos:
   author: Raktim Ranjit
   category: Health
   title:
-    en_US: Vaidyantra synthetic demo
+    en_US: Vaidyantra demo
   tagline:
     en_US: Outpatient reception and appointment management prototype
   description:
-    en_US: Synthetic, single-facility reception demo. Not clinical software. Do not use real patient data.
+    en_US: Single-facility reception demo. Not clinical software. Do not use real patient data.
   tips:
     before_install:
       en_US: This CasaOS manifest has not been tested in the CasaOS interface. Change the database password in both services. Demo staff sign-in does not verify identity. The port is bound to loopback only.

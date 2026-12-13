@@ -11,7 +11,7 @@
 Register patients, book appointments, manage arrivals and hand patients off, with capacity and status rules enforced by the server and the database.
 
 [![Reception CI](https://github.com/Raktim94/Vaidyantra/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/Raktim94/Vaidyantra/actions/workflows/check.yml)
-[![Data: synthetic only](https://img.shields.io/badge/data-synthetic_only-6d4aff)](#project-status)
+[![Status: pre-pilot](https://img.shields.io/badge/status-pre--pilot-6d4aff)](#project-status)
 [![Next.js + TypeScript](https://img.shields.io/badge/web-Next.js_+_TypeScript-3178c6)](web/package.json)
 [![Go](https://img.shields.io/badge/API-Go-00add8)](api/go.mod)
 [![PostgreSQL](https://img.shields.io/badge/data-PostgreSQL-4169e1)](api/schema.sql)
@@ -26,7 +26,7 @@ Small outpatient reception teams juggle patient lookup, appointment slots, walk-
 
 It is built on a Go API, PostgreSQL and a Next.js frontend, and is designed to grow into wider hospital workflows once the reception foundation is validated with a real facility.
 
-> **Project status: pre-pilot, not clinical software.** Vaidyantra currently runs one facility with **synthetic records only**. Staff sign-in is a synthetic option that does not verify real identities. It has not been deployed for, or validated with, real patients. Facility validation, security and operational review are required before any pilot. See [Project status](#project-status).
+> **Project status: pre-pilot, not clinical software.** Vaidyantra currently runs one facility. The demo staff sign-in does not verify real identities. It has not been deployed for, or validated with, real patients. Facility validation, security and operational review are required before any pilot. See [Project status](#project-status).
 
 ## Features
 
@@ -78,7 +78,7 @@ The full set is in the [tutorial gallery](TUTORIAL.md#workflow-screenshot-galler
 
 </details>
 
-All patients, dates and identifiers in these images are synthetic. Reception and staff captures come from the project's Chromium browser tests; staff screens use mocked sessions and API responses, so they illustrate the interface and do not show live authentication or message delivery. The Overview and AI intake screens, and the Bengali interface, are not yet shown here. Capture dates and provenance are in [docs/assets/README.md](docs/assets/README.md).
+Reception and staff captures come from the project's Chromium browser tests; staff screens use mocked sessions and API responses, so they illustrate the interface and do not show live authentication or message delivery. The Overview and AI intake screens, and the Bengali interface, are not yet shown here. Capture dates and provenance are in [docs/assets/README.md](docs/assets/README.md).
 
 ## Quick start
 
@@ -93,7 +93,7 @@ cp .env.example .env        # then set a unique alphanumeric database password
 docker compose up --build
 ```
 
-Open `http://127.0.0.1:18080` on the Docker host. Data persists in a Docker volume. The configuration binds to loopback only, so other machines cannot reach it. The same synthetic-data and sign-in limits apply.
+Open `http://127.0.0.1:18080` on the Docker host. Data persists in a Docker volume. The configuration binds to loopback only, so other machines cannot reach it. The same sign-in limits apply.
 
 Verification of the packaging is partial: the amd64 image was pulled and passed health and API checks on a test host, and its registry manifest includes arm64. Packaged browser sign-in, ARM64 runtime and the [CasaOS/ZimaOS manifest](casaos/README.md) are not yet verified.
 
@@ -113,13 +113,13 @@ Open <http://127.0.0.1:8080>, register the code `0042`, pick a date and book a s
 
 ### Staff workspace
 
-Start the server with staff sessions and the synthetic sign-in:
+Start the server with staff sessions and the demo sign-in:
 
 ```bash
 FRONT_DESK_DEMO=1 FRONT_DESK_ACCESS_MODE=staff FRONT_DESK_DEMO_STAFF_LOGIN=1 FRONT_DESK_WEB_DIR=../web/out go run .
 ```
 
-Open <http://127.0.0.1:8080/staff/> and choose a synthetic account. The workspace shows tabs for the signed-in role (Overview, AI intake, queue, follow-up, patients, tasks, cancellation reviews, doctor view, inventory, policy and absences). Arrow keys switch tabs, and an address such as `/staff/#patients` links straight to one.
+Open <http://127.0.0.1:8080/staff/> and choose a demo account. The workspace shows tabs for the signed-in role (Overview, AI intake, queue, follow-up, patients, tasks, cancellation reviews, doctor view, inventory, policy and absences). Arrow keys switch tabs, and an address such as `/staff/#patients` links straight to one.
 
 | Role | What it covers |
 | --- | --- |
@@ -128,13 +128,13 @@ Open <http://127.0.0.1:8080/staff/> and choose a synthetic account. The workspac
 | Receptionist and identity steward | Register patients and correct birth dates, phone numbers and caregiver access. Only a steward can reinstate access or link a temporary chart to a permanent one. |
 | Receptionist and identity steward | Create shared tasks, offer them to a colleague by name (ownership moves only on acceptance), escalate overdue work and see notification intents. |
 
-Synthetic sign-in does not verify identity and is available only when its flag is enabled. Use the loopback setup above for local work. For staff API integration tests, `FRONT_DESK_ACCESS_MODE=staff` enables session and permission checks; see the [staff session decision](docs/decisions/STAFF_SESSION_FOUNDATION.md). OIDC sign-in is tracked in issue #3.
+Demo sign-in does not verify identity and is available only when its flag is enabled. Use the loopback setup above for local work. For staff API integration tests, `FRONT_DESK_ACCESS_MODE=staff` enables session and permission checks; see the [staff session decision](docs/decisions/STAFF_SESSION_FOUNDATION.md). OIDC sign-in is tracked in issue #3.
 
 ### Guided walkthrough (about three minutes)
 
 Use a fresh database and the staff-mode server above, with a future slot in mind. The intake examples work with the built-in safety rules and no AI provider.
 
-1. **Sign in and open Overview.** Choose the synthetic receptionist and review today's appointment, queue and task counts.
+1. **Sign in and open Overview.** Choose the demo receptionist and review today's appointment, queue and task counts.
 2. **Try AI intake.** Run the routine example, then the emergency example, and note the advisory result and the provider badge. Use the built-in text so no patient details are entered.
 3. **Find or register, then book.** Open the front desk from **Search**, register an unused four-digit code, select the patient and book a slot. The confirmation also offers a reschedule action.
 4. **Check in and hand off.** In **Today**, check the patient in, note the waiting time, then hand off.
@@ -166,13 +166,13 @@ Vaidyantra is an outpatient reception and appointment management system in activ
 
 | Area | Status | What remains |
 | --- | --- | --- |
-| Registration, booking, check-in and handoff | Working with synthetic data | Validation with a facility; real identity and production safeguards. |
-| Staff workspace, overview, follow-up, tasks and inventory | Implemented for synthetic roles and one facility | Broader workflows, real staff identity and complete inventory processes. |
+| Registration, booking, check-in and handoff | Working | Validation with a facility; real identity and production safeguards. |
+| Staff workspace, overview, follow-up, tasks and inventory | Implemented for demo roles and one facility | Broader workflows, real staff identity and complete inventory processes. |
 | Printable queue ticket | Chromium print layout verified | A physical printer has not been tested. |
 | AI intake | Rule-backed advice works without a model; provider integrations are implemented | Live Bedrock use is unverified; clinical and Bengali wording review is needed. It does not diagnose or change records. |
 | English and Bengali | Core reception, Overview and intake screens | Some staff screens and server messages remain English; native-speaker review is pending. |
 | Hosting | Local and Docker setups documented; AWS configuration written | No live AWS deployment has been verified, and deployment is currently paused. |
-| Security and readiness | Synthetic sessions and server-side permission checks | Real identity provider, privacy and operational review, backups and pilot validation. |
+| Security and readiness | Demo sessions and server-side permission checks | Real identity provider, privacy and operational review, backups and pilot validation. |
 
 Billing, clinical consultation, a patient portal, live notifications and multi-facility operation are not implemented. Cancellation review can record an internal notification intent but sends nothing; message drafts and contact attempts do not imply delivery. The [backlog](BACKLOG.md) tracks remaining work and the [roadmap](ROADMAP.md) covers broader hospital features. There is no reliable completion percentage or date, because several items depend on owner decisions or real-world validation.
 
@@ -208,4 +208,4 @@ The script runs Go vet, unit tests with the race detector, the frontend build an
 
 ## Contributing
 
-Read [Contributing](CONTRIBUTING.md) for the workflow and verification steps, [Security](SECURITY.md) for the data boundary and how to report an issue, and the [roadmap](ROADMAP.md) for what comes next. Keep sample records synthetic and attach check results to pull requests.
+Read [Contributing](CONTRIBUTING.md) for the workflow and verification steps, [Security](SECURITY.md) for the data boundary and how to report an issue, and the [roadmap](ROADMAP.md) for what comes next. Attach check results to pull requests.
