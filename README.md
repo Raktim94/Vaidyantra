@@ -86,7 +86,15 @@ Reception and staff captures come from the project's Chromium browser tests; sta
 
 Vaidyantra installs as a real application: an empty database, a one-time setup token, your own administrator, then your own staff. Nothing is pre-filled, and there are no built-in accounts.
 
-### Docker (recommended)
+### One command (Docker)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Raktim94/Vaidyantra/main/install.sh | bash
+```
+
+It needs Docker with Compose, creates a `vaidyantra` folder with a random database password, starts the app and PostgreSQL, waits until it is healthy and prints the address and the one-time setup token. Re-running it is safe. From a clone, `./install.sh` builds the image from source instead. This pulls `ghcr.io/raktim94/vaidyantra:0.2.0`, which has to be published first (see below); the script has not yet been run against a real Docker host.
+
+### Docker, by hand
 
 ```bash
 git clone https://github.com/Raktim94/Vaidyantra.git
