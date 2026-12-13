@@ -7,6 +7,7 @@ import { useT } from "./i18n";
 import { WorkspaceShell } from "./workspace-shell";
 import { History } from "./front-desk/history";
 import { clockTime, facilityClock, patientLabel, patientSearch, services, statuses, type Appointment, type Patient, type SchedulingPolicy, type Service, type Slot, type Status } from "./front-desk/model";
+import { useSite } from "./site";
 
 export default function FrontDesk() {
   const { t } = useT();
@@ -36,7 +37,9 @@ export default function FrontDesk() {
   const pending = recovery.intents[0] ?? null;
   const paused = !recovery.ready || !demo.ready || Boolean(pending);
   const writesPaused = paused || demo.data?.canWrite === false;
-  const isDemo = demo.data?.demo !== false;
+  const site = useSite();
+  const isDemo = site.demo;
+  useEffect(() => { if (!site.demo && demo.error?.includes("Sign in")) window.location.replace("/staff/"); }, [site.demo, demo.error]);
   const search = patientSearch(patientCode);
   const patients = useResource<Patient[]>(demo.data || !demo.error ? search.path : null, revision, search.query);
   const queue = useResource<Appointment[]>(date ? "appointments?date=" + date : null, revision);
@@ -174,6 +177,7 @@ export default function FrontDesk() {
               </select></div>
               <button type="button" className="secondary" disabled={busy || paused || !availability.data?.some((item) => item.available)} onClick={() => { const first = availability.data?.find((item) => item.available); if (first) { slotPatient.current = patient; setSlot(first.localTime); } }}>{t("Pick the next available time")}</button>
               <p className="help booking-help" role={availability.error ? "alert" : undefined}>{!patient ? t("Find or register a patient to see available times.") : availability.error ? t("Availability could not be loaded. Refresh to retry.") : availability.ready && !availability.data?.some((s) => s.available) ? t("No available times. Choose another service or date.") : selectedSlot ? t("{minutes} minutes · {count} {places} available at {slot} {zone}.", { minutes: selectedSlot.durationMinutes, count: selectedSlot.remaining, places: selectedSlot.remaining === 1 ? "place" : "places", slot, zone: clock?.name ?? t("facility time") }) : t("Choose a time to book for the selected date. Capacity is confirmed when saved.")}</p>
+              {availability.ready && !availability.data?.some((item) => item.available) && date && <button type="button" className="secondary" onClick={() => { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); setDate(d.toISOString().slice(0, 10)); setSlot(""); }}>{t("Try the next day")}</button>}
               <button disabled={busy || writesPaused || !date || !selectedSlot || !patients.ready}>{t("Book appointment")}</button>
             </form>
           </section>

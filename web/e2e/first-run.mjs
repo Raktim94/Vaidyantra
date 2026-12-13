@@ -78,10 +78,24 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await patients.getByRole("button", { name: "Register patient" }).click();
     await patients.getByText(/Registered Patient \d{4}/).waitFor();
 
-    // The front desk has no demo labels either.
+    // Book, check in and hand off at the front desk.
     await page.goto(`${baseURL}/`);
     await page.getByRole("heading", { name: "Front desk" }).waitFor();
+    await page.getByRole("button", { name: "Find patients" }).click();
+    await page.getByLabel("Patient", { exact: true }).selectOption({ index: 1 });
+    await page.waitForTimeout(1200);
+    if (await page.getByRole("button", { name: "Try the next day" }).count()) { await page.getByRole("button", { name: "Try the next day" }).click(); await page.waitForTimeout(1200); }
+    await page.getByRole("button", { name: "Pick the next available time" }).click();
+    await page.getByRole("button", { name: "Book appointment" }).click();
+    await page.getByRole("button", { name: "Check in" }).first().click();
+    await page.getByRole("button", { name: "Hand off" }).first().click();
+    await page.getByText("Reception complete").first().waitFor();
+
+    // A signed-out visitor to the front desk is sent to sign in, not shown a demo.
     assert.equal(await page.locator("aside, header, footer").getByText(/demo|synthetic/i).count(), 0, "no demo wording on the front desk");
+    await page.context().clearCookies();
+    await page.goto(`${baseURL}/`);
+    await page.getByRole("heading", { name: /Sign in to Lakeside Clinic/ }).waitFor();
   } finally {
     await browser.close();
   }

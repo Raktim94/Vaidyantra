@@ -12,13 +12,18 @@ export function WorkspaceShell({ staff = false, children, onToday }: { staff?: b
       <aside className="rail" aria-label={t("Workspace navigation")}>
         <a className="brand" href={front || "#workspace"}><span className="brand-mark" aria-hidden="true">V</span>Vaidyantra</a>
         <p className="eyebrow">{t("Hospital workspace")}</p>
-        <nav>
+        {site?.demo ? <nav>
           <a href={front + "#appointment-queue"} onClick={onToday} aria-current={staff ? undefined : "page"}>{t("Today")}</a>
           <a href={front + "#patient-register"}>{t("Search")}</a>
           <a href={front + "#book"}>{t("Book")}</a>
           {!staff && <a className="mobile-tasks" href="/staff/#tasks">{t("Tasks")}</a>}
           <a href="/staff/" aria-current={staff ? "page" : undefined}>{t("Staff workspace")}</a>
-        </nav>
+        </nav> : <nav>
+          <a href="/staff/#overview" aria-current={staff ? "page" : undefined}>{t("Dashboard")}</a>
+          <a href="/" aria-current={staff ? undefined : "page"}>{t("Front desk")}</a>
+          <a href="/staff/#queue">{t("Queue")}</a>
+          <a href="/staff/#patients">{t("Patients")}</a>
+        </nav>}
         <div className="rail-language"><LanguageSelect /></div>
         {site && !site.demo ? (site.facilityName && <div className="rail-note"><strong>{site.facilityName}</strong></div>) : <div className="rail-note"><strong>{t("Reception demo")}</strong><p>{t("Synthetic records only.")}</p></div>}
       </aside>

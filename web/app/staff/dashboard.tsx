@@ -13,7 +13,7 @@ type Summary = {
   teamByRole?: { key: string; count: number }[];
 };
 
-const W = 21, H = 150, PAD = 22;
+const H = 150, PAD = 22;
 
 function Trend({ days, today }: { days: Day[]; today: string }) {
   const { t } = useT();
@@ -41,7 +41,49 @@ function Trend({ days, today }: { days: Day[]; today: string }) {
   </div>;
 }
 
-export function Dashboard({ onExpired }: { onExpired: () => void }) {
+const policyKey = "vaidyantra.onboarding.policy.v1";
+
+// First-run checklist for the administrator. Steps tick themselves from real data;
+// it disappears once everything is done, or when dismissed.
+function GettingStarted({ data, onOpen }: { data: Summary; onOpen: (tab: string) => void }) {
+  const { t } = useT();
+  const [policy, setPolicy] = useState(true);
+  const [hidden, setHidden] = useState(true);
+  useEffect(() => { try { setPolicy(localStorage.getItem(policyKey) === "1"); setHidden(localStorage.getItem(policyKey + ".hide") === "1"); } catch { setHidden(false); setPolicy(false); } }, []);
+  const team = (data.teamByRole ?? []).reduce((n, r) => n + r.count, 0) > 1;
+  const steps = [
+    { done: team, title: "Add your team", text: "Create an account for each colleague with the role that matches their job.", tab: "team", cta: "Open Team" },
+    { done: policy, title: "Check opening hours and services", text: "Reception starts with 08:00–18:00 in 30-minute slots. Review it, change it if needed.", tab: "policy", cta: "Open Policy", mark: true },
+    { done: data.patients > 0, title: "Register your first patient", text: "The system numbers charts for you. Add a name and optional birth date.", tab: "patients", cta: "Open Patients" },
+    { done: data.services.length > 0 || data.days.some((d) => d.booked > 0), title: "Book the first appointment", text: "Use the front desk to pick a patient and an open time.", href: "/", cta: "Open front desk" },
+  ];
+  const finished = steps.every((s) => s.done);
+  if (hidden || finished) return null;
+  const done = steps.filter((s) => s.done).length;
+  return <section className="overview-panel getting-started" aria-labelledby="getting-started-heading">
+    <div className="overview-visit-head"><h3 id="getting-started-heading">{t("Get started")} · {done}/{steps.length}</h3>
+      <button type="button" className="secondary" onClick={() => { try { localStorage.setItem(policyKey + ".hide", "1"); } catch { /* hidden for this visit */ } setHidden(true); }}>{t("Hide")}</button></div>
+    <ol className="steps">{steps.map((step) => <li key={step.title} className={step.done ? "done" : ""}>
+      <span className="step-mark" aria-hidden="true">{step.done ? "✓" : ""}</span>
+      <div><strong>{t(step.title)}</strong><p className="help">{t(step.text)}</p></div>
+      {!step.done && <div className="row-actions">{step.href ? <a className="button-link" href={step.href}>{t(step.cta)}</a> : <button type="button" className="secondary" onClick={() => { if (step.mark) { try { localStorage.setItem(policyKey, "1"); } catch { /* ignore */ } setPolicy(true); } onOpen(step.tab!); }}>{t(step.cta)}</button>}</div>}
+    </li>)}</ol>
+  </section>;
+}
+
+// Fetches its own summary so it can sit at the very top of the Overview; it renders only
+// for administrators (the team breakdown is theirs alone) and only until setup is done.
+export function OnboardingCard({ onOpen }: { onOpen: (tab: string) => void }) {
+  const [data, setData] = useState<Summary | null>(null);
+  useEffect(() => {
+    let live = true;
+    void fetch("/api/dashboard", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((v) => { if (live && v) setData(v); }).catch(() => undefined);
+    return () => { live = false; };
+  }, []);
+  return data?.teamByRole ? <GettingStarted data={data} onOpen={onOpen} /> : null;
+}
+
+export function Dashboard({ onExpired, onOpen }: { onExpired: () => void; onOpen: (tab: string) => void }) {
   const { t } = useT();
   const [data, setData] = useState<Summary | null>(null);
   const [error, setError] = useState(false);
@@ -57,6 +99,7 @@ export function Dashboard({ onExpired }: { onExpired: () => void }) {
   }, []);
   if (error) return <p role="alert" className="error">{t("The dashboard could not be loaded.")}</p>;
   if (!data) return <p role="status">{t("Loading dashboard…")}</p>;
+  const empty = data.days.every((d) => d.booked + d.cancelled + d.noShow === 0);
   const topService = Math.max(1, ...data.services.map((s) => s.count));
   const wait = data.avgWaitMinutes === null ? "–" : `${Math.round(data.avgWaitMinutes)} ${t("min")}`;
   return <div className="dashboard">
@@ -67,7 +110,7 @@ export function Dashboard({ onExpired }: { onExpired: () => void }) {
       <div className="stat-card"><span className="stat-title">{t("Typical desk-to-doctor wait")}</span><strong>{wait}</strong><span className="stat-note">{data.waitSamples ? `${t("from")} ${data.waitSamples} ${t("visits, 14 days")}` : t("No completed visits yet")}</span></div>
     </div>
     <div className="overview-grid">
-      <div className="overview-panel"><h3>{t("Appointments per day")}</h3><Trend days={data.days} today={data.today} /></div>
+      <div className="overview-panel"><h3>{t("Appointments per day")}</h3>{empty && <p className="help">{t("No appointments yet. The chart fills in as you book.")}</p>}<Trend days={data.days} today={data.today} /></div>
       <div className="overview-panel"><h3>{t("Services, last 30 days")}</h3>
         {data.services.length === 0 ? <p className="help">{t("No appointments yet.")}</p> : <ul className="service-bars">{data.services.map((s) => <li key={s.key}><span>{t(services[s.key as Service] ?? s.key)}</span><span className="service-track"><span className="service-fill" style={{ width: `${(s.count / topService) * 100}%` }} /></span><strong>{s.count}</strong></li>)}</ul>}
         {data.teamByRole && data.teamByRole.length > 0 && <><h3>{t("Team")}</h3><ul className="chip-list">{data.teamByRole.map((r) => <li key={r.key}>{t(roleNames[r.key] ?? r.key)} <strong>{r.count}</strong></li>)}</ul></>}

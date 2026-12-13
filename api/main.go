@@ -153,6 +153,7 @@ func (a app) routes() *http.ServeMux {
 		respond(w, 200, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("GET /api/demo-instance", a.requireStaff(receptionRead, a.demoInstance))
+	mux.HandleFunc("GET /api/setup/status", a.setupStatus)
 	mux.HandleFunc("GET /api/dashboard", a.requireStaff(receptionRead, a.dashboard))
 	mux.HandleFunc("GET /api/patients", a.requireStaff(receptionRead, a.patients))
 	mux.HandleFunc("POST /api/ai/intake-assist", a.requireStaff(receptionRead, a.intakeAssist))
@@ -237,7 +238,6 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("GET /api/scheduling-providers", a.requireStaff(scheduleRead, a.schedulingProviders))
 		mux.HandleFunc("GET /api/appointments/affected", a.requireStaff(receptionRead, a.affectedAppointments))
 		mux.HandleFunc("POST /api/appointments/{id}/reschedule", a.requireStaff(receptionWrite, a.reschedule))
-		mux.HandleFunc("GET /api/setup/status", a.setupStatus)
 		if a.real {
 			mux.HandleFunc("POST /api/setup", a.completeSetup)
 			mux.HandleFunc("POST /api/staff/login", a.passwordLogin)
