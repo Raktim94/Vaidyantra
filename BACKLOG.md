@@ -27,6 +27,7 @@ Agent tasks, in order:
 - [x] AI daily briefing on Overview (same safety rules, advisory only).
 - [x] Printable queue ticket with facility date and service; patient details are omitted.
 - [x] Read-only doctor view of today's handed-off patients (`doctor` role, Doctor view tab).
+- [x] Catalogue import with check-first, row-level rejection and immutable batch history (issue #56, first profile `catalogue-csv-v1`; no HL7/FHIR yet).
 - [x] Signed outpatient visit note for a handed-off visit (issue #20, first slice): doctor-only, one note per visit, audited, immutable in PostgreSQL, hidden from reception. Go integration test and browser test pass; no orders, diagnoses or prescriptions yet.
 
 ## C. Later (not for the MVP)

@@ -7,6 +7,8 @@ import { InventoryTransfers } from "./inventory-transfers";
 type Item = { id: number; name: string; form: string; strength: string; baseUnit: string };
 type Pending = { actor: string; instance: string; key: string; item: Omit<Item, "id"> };
 const storageKey = "vaidyantra.inventory.item.pending.v1";
+import { CatalogueImport } from "./catalogue-import";
+
 export function Inventory({ actor, instance, csrf, canWrite }: { actor: string; instance: string; csrf: string; canWrite: boolean }) {
   const { t } = useT();
   const [items, setItems] = useState<Item[]>([]), [error, setError] = useState(""), [busy, setBusy] = useState(false);
@@ -34,6 +36,7 @@ export function Inventory({ actor, instance, csrf, canWrite }: { actor: string; 
       <button disabled={!ready || busy || !!pending || !name.trim() || !form.trim() || !strength.trim() || !unit.trim()}>{t("Add item")}</button>
     </form>}
     <ul>{items.map(i => <li key={i.id}>{i.name} · {i.strength} · {i.form} · {i.baseUnit}</li>)}</ul>
+    {canWrite && <CatalogueImport instance={instance} csrf={csrf} onExpired={() => setError(t("Your staff session expired. Refresh after signing in."))} onImported={() => void load().catch(() => setError("Could not load catalogue."))} />}
     <InventoryReceipts actor={actor} instance={instance} csrf={csrf} items={items} canWrite={canWrite} />
     <InventoryTransfers actor={actor} instance={instance} csrf={csrf} canWrite={canWrite} />
   </section>;

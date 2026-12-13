@@ -38,4 +38,4 @@ ALTER TABLE staff_reception_audit DROP CONSTRAINT IF EXISTS staff_reception_audi
   'appointment.handed_off', 'appointment.cancelled', 'appointment.late', 'appointment.no_show',
   'appointment.sensitivity', 'proxy.grant', 'proxy.change', 'proxy.issue_access',
   'task.create', 'task.change', 'notification.record', 'inventory.item.create', 'inventory.receipt.create', 'inventory.item.approve', 'inventory.receipt.inspect', 'inventory.transfer.dispatch', 'inventory.transfer.receive', 'inventory.discrepancy.claim', 'inventory.discrepancy.reclaim', 'inventory.discrepancy.resolve'
- ));
+ )) NOT VALID;
