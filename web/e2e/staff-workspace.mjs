@@ -645,6 +645,42 @@ test("language follows the browser preference and can be changed from the menu",
   }
 });
 
+test("inventory screen is available in Bengali", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ locale: "bn-BD" });
+    const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    await page.goto(`${baseURL}/staff/`);
+    await page.getByRole("button", { name: "Demo stores manager", exact: true }).click();
+    await page.getByRole("tab", { name: "ইনভেন্টরি", exact: true }).click();
+    await page.getByRole("heading", { name: "কৃত্রিম ইনভেন্টরি ক্যাটালগ" }).waitFor();
+    await page.getByRole("heading", { name: "মজুত ও স্থানান্তর" }).waitFor();
+    await page.getByRole("heading", { name: "সরবরাহকারীর রসিদ ও পরিদর্শন" }).waitFor();
+    await page.getByRole("button", { name: "আইটেম যোগ করুন" }).waitFor();
+    await page.getByRole("button", { name: "মজুত পাঠান" }).waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
+test("AI intake shows a loading state while the suggestion is pending", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10_000);
+    await page.route("**/api/ai/intake-assist", async route => { await new Promise(done => setTimeout(done, 1500)); await route.continue(); });
+    await signIn(page, "Demo receptionist", "AI intake");
+    await page.getByLabel("Reason for visit").fill("Mild cough and sore throat for two days");
+    await page.getByRole("button", { name: "Suggest", exact: true }).click();
+    await page.getByText("Checking safety rules and reading the reason…").waitFor();
+    await page.locator(".ai-result").waitFor();
+    assert.equal(await page.getByText("Checking safety rules and reading the reason…").count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("overview shows a partial failure and keeps the visit queue usable on mobile", { timeout: 60_000 }, async () => {
   const browser = await chromium.launch();
   try {

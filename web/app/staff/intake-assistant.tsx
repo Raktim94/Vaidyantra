@@ -40,6 +40,7 @@ export function IntakeAssistant({ csrf, onExpired, onOpen }: { csrf: string; onE
     </form>
     <div className="chips" aria-label={t("Examples")}>{examples.map((example) => <button key={example} type="button" className="secondary chip" disabled={busy} onClick={() => { setText(t(example)); void suggest(t(example)); }}>{t(example)}</button>)}</div>
     {error && <p role="alert" className="error">{error}</p>}
+    {busy && <p role="status" className="help">{t("Checking safety rules and reading the reason…")}</p>}
     {result && <div className={`ai-result urgency-${result.urgency}`} role="status">
       <div className="ai-head"><span className={`urgency-badge urgency-${result.urgency}`}>{t(result.urgency)}</span><span className="status">{t("Service")}: {t(result.service)}</span>
         <span className="status">{result.source === "ai" ? `AI · ${result.model}` : t("Safety rules only")}</span></div>
