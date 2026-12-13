@@ -44,6 +44,10 @@ Open `https://<PUBLIC_HOST>/staff/`, sign in with a demo account, and run an AI 
 - AI intake answered from the safety rules (`source: rules`): routine for a sore throat, emergency for chest pain with trouble breathing.
 - Remote access used AWS Systems Manager with an instance role. Attach the role before the instance first boots, or reboot the instance so the agent picks it up.
 
+## Update: Cloudflare Tunnel instead of a public IP (13 December 2026)
+
+The demo now runs at `https://hospital.raktimranjit.in` through a named Cloudflare Tunnel. The Elastic IP was released and the security group has **no inbound rules**: `cloudflared` makes an outbound connection, Cloudflare terminates HTTPS, and Caddy serves plain HTTP on port 80 inside the instance (`PUBLIC_HOST=:80`). `FRONT_DESK_PUBLIC_HOSTS` is set to the tunnel hostname in `docker-compose.override.yml`. The tunnel token is stored in AWS Systems Manager Parameter Store (SecureString) and read by the instance role. Observed over HTTPS: `/healthz` ok, demo sign-in, and rule-backed intake (routine, then emergency). The instance still uses an ordinary public IPv4 address for outbound traffic.
+
 ## Unverified
 
 Real Bedrock call (not yet made: the account had no Bedrock model access when tested; including the hand-written SigV4 signer: if instance-role calls return 403, try `AWS_BEARER_TOKEN_BEDROCK` first to separate signing from IAM problems), model ID, IAM policy sufficiency, Docker image build, Compose startup, Caddy certificate issuance. Record the results in the Evidence Pack once run.
