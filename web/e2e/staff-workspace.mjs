@@ -614,6 +614,9 @@ test("language follows the browser preference and can be changed from the menu",
     await page.getByLabel("আসার কারণ").fill("হঠাৎ বুকে ব্যথা এবং শ্বাসকষ্ট");
     await page.getByRole("button", { name: "প্রস্তাব দিন", exact: true }).click();
     await page.getByText("সম্ভাব্য জরুরি অবস্থা").waitFor();
+    await page.getByRole("tab", { name: "সারি", exact: true }).click();
+    await page.getByRole("heading", { name: "বহির্বিভাগের সারি" }).waitFor();
+    await page.getByRole("button", { name: "বহির্বিভাগের সারি লোড করুন" }).waitFor();
     await page.getByRole("tab", { name: "রোগী", exact: true }).click();
     await page.getByRole("heading", { name: "রোগীর পরিচয় ও পরিচর্যাকারীর প্রবেশাধিকার" }).waitFor();
     await page.getByRole("heading", { name: "রোগী নিবন্ধন করুন" }).waitFor();
