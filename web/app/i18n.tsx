@@ -230,7 +230,7 @@ const bn: Record<string, string> = {
   "No appointments are booked today.": "আজ কোনো অ্যাপয়েন্টমেন্ট বুক করা নেই।", "Needs attention": "মনোযোগ দরকার",
   "Nothing is overdue.": "কিছুই মেয়াদোত্তীর্ণ নয়।", "Task": "কাজ", "Review": "পর্যালোচনা", "Due": "সময়সীমা",
   "Open queue": "সারি খুলুন", "Find a patient": "রোগী খুঁজুন", "Catalogue items": "তালিকাভুক্ত পণ্য", "Facility date": "সুবিধার তারিখ",
-  "Manage policy and absences": "নীতি ও অনুপস্থিতি পরিচালনা", "Open inventory": "ইনভেন্টরি খুলুন",
+  "Manage policy and absences": "নীতি ও অনুপস্থিতি পরিচালনা", "Scheduling overview": "সময়সূচি সারসংক্ষেপ", "Clinician absences today": "আজ চিকিৎসকের অনুপস্থিতি", "Active declarations": "সক্রিয় ঘোষণা", "Open cancellation reviews": "খোলা বাতিলকরণ পর্যালোচনা", "Overdue reviews": "মেয়াদোত্তীর্ণ পর্যালোচনা", "Needs a response": "উত্তর প্রয়োজন", "Absences could not be loaded.": "অনুপস্থিতির তথ্য লোড করা যায়নি।", "Cancellation reviews could not be loaded.": "বাতিলকরণ পর্যালোচনার তথ্য লোড করা যায়নি।", "No clinician absences are declared for this date.": "এই তারিখের জন্য কোনো চিকিৎসকের অনুপস্থিতি ঘোষণা করা হয়নি।", "Sick": "অসুস্থ", "Leave": "ছুটি", "Training": "প্রশিক্ষণ", "Other": "অন্যান্য","Open inventory": "ইনভেন্টরি খুলুন",
   "scheduled": "নির্ধারিত", "checked in": "চেক-ইন হয়েছে", "late": "দেরি", "handed off": "হস্তান্তরিত", "cancelled": "বাতিল", "no show": "অনুপস্থিত",
   "Loading overview…": "সারসংক্ষেপ লোড হচ্ছে…",
   "Tasks could not be loaded. Refresh to retry.": "কাজের তালিকা লোড হয়নি। আবার চেষ্টা করতে রিফ্রেশ করুন।",

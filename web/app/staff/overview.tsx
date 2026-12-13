@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useT } from "../i18n";
 import { TodayCharts } from "./overview-charts";
 import { DailyBriefing } from "./daily-briefing";
+import { AdminDashboard } from "./admin-dashboard";
 import { facilityClock, patientLabel, services, type Service } from "../front-desk/model";
 
 type Visit = { id: number; alias: string; fullName?: string; service: Service; status: string; startsAt?: string };
@@ -106,7 +107,7 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen }: { role: str
     </>}
     {doctor && <><div className="stat-grid"><Stat title="Handed off to you" value={data?.visits ? counts.get("handed_off") ?? 0 : null} /><Stat title="Checked in at the desk" value={data?.visits ? waiting : null} tone={waiting ? "warn" : ""} /></div><div className="quick-links"><button className="secondary" onClick={() => onOpen("doctor")}>{t("Open doctor view")}</button></div></>}
     {stores && <div className="stat-grid"><Stat title="Catalogue items" value={data?.items ?? null} /></div>}
-    {role === "scheduling_admin" && <><div className="stat-grid"><Stat title="Facility date" value={data?.today || null} /></div><div className="quick-links"><button className="secondary" onClick={() => onOpen("policy")}>{t("Manage policy and absences")}</button></div></>}
+    {role === "scheduling_admin" && <AdminDashboard date={data?.today ?? ""} onExpired={onExpired} onOpen={onOpen} />}
     {stores && <div className="quick-links"><button className="secondary" onClick={() => onOpen("inventory")}>{t("Open inventory")}</button></div>}
   </section>;
 }
