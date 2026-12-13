@@ -245,3 +245,12 @@ textarea { font: inherit; width: 100%; min-width: 0; padding: 9px 12px; border: 
 @media (max-width: 375px) {
   .overview-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Print only the selected queue ticket, without patient details or the workspace. */
+.queue-ticket-print { display: none; }
+@media print {
+  body.printing-queue-ticket * { visibility: hidden; }
+  body.printing-queue-ticket .queue-ticket-print, body.printing-queue-ticket .queue-ticket-print * { visibility: visible; }
+  body.printing-queue-ticket .queue-ticket-print { display: block; position: fixed; inset: 0; padding: 24px; background: white; color: black; font-size: 16pt; }
+  .queue-ticket-print strong { font-size: 24pt; overflow-wrap: anywhere; }
+}
