@@ -161,7 +161,7 @@ Use a fresh database and the [evaluation demo](#evaluation-demo-synthetic-data) 
 3. **Register and book.** Open **Search** on the front desk, register an unused four-digit code, find the patient and book a slot.
 4. **Queue check-in and handoff.** In **Queue**, check the patient in, then hand off the visit.
 5. **Doctor view.** Sign out and choose the demo doctor. **Doctor view** lists today's handed-off visits.
-6. **Signed visit note.** Open the visit note for a handed-off visit, write a short note and sign it. A signed note cannot be edited, and reception cannot read it.
+6. **Signed visit note.** Open the visit note for a handed-off visit, enter the complaint, findings, diagnosis and plan, then sign the note. A signed note cannot be edited, and reception cannot read it.
 7. **Catalogue check, then import.** Choose the demo stores manager and open **Inventory**. Load the example, choose **Check file** (nothing is written), then **Import accepted rows**. Rejected rows stay out and show their reason.
 8. **Backup and restore check.** With PostgreSQL 18 client tools installed, run `scripts/backup.sh`, then `scripts/restore-check.sh`, both with `DATABASE_URL` set. The check restores the dump into a scratch database, compares row counts and links, and drops the scratch database. Attachments are not covered yet.
 
@@ -203,7 +203,7 @@ Not complete: real staff sign-in, a live AWS deployment, a live Bedrock call, cl
 | --- | --- | --- |
 | Registration, booking, check-in and handoff | Working | Validation with a facility; real identity and production safeguards. |
 | Staff workspace, overview, follow-up, tasks and inventory | Implemented for demo roles and one facility | Broader workflows, real staff identity and complete inventory processes. |
-| Doctor visit note | One signed, immutable note per handed-off visit; doctor role only, refused to reception (403) | No orders, diagnoses, prescriptions, doctor assignment or note search; not clinically validated. |
+| Doctor visit note | One signed, immutable note per handed-off visit with complaint, findings, diagnosis and plan; doctor role only | No structured diagnosis coding, orders, prescriptions, doctor assignment or note search; not clinically validated. |
 | Catalogue import (`catalogue-csv-v1`) | Check first, row-level rejection, immutable batch history with the file's SHA-256 | Only one CSV profile; no HL7 or FHIR; synthetic catalogue only. |
 | Backup and restore check | `scripts/backup.sh` and `scripts/restore-check.sh`; measured on a scratch PostgreSQL 18 (see [submission evidence](docs/SUBMISSION_EVIDENCE.md)) | Database only: attachments are not covered (no attachment store). No scheduled backups, off-site copy or recovery-time target. |
 | Printable queue ticket | Chromium print layout verified | A physical printer has not been tested. |
@@ -212,7 +212,7 @@ Not complete: real staff sign-in, a live AWS deployment, a live Bedrock call, cl
 | Hosting | Local and Docker setups documented; AWS configuration written | No live AWS deployment has been verified, and deployment is currently paused. |
 | Security and readiness | Demo sessions and server-side permission checks | Real identity provider, privacy and operational review, backups and pilot validation. |
 
-Billing, clinical orders, diagnoses, prescriptions, a patient portal, live notifications and multi-facility operation are not implemented. Cancellation review can record an internal notification intent but sends nothing; message drafts and contact attempts do not imply delivery. The [backlog](BACKLOG.md) tracks remaining work and the [roadmap](ROADMAP.md) covers broader hospital features. There is no reliable completion percentage or date, because several items depend on owner decisions or real-world validation.
+Billing, clinical orders, coded diagnoses, prescriptions, a patient portal, live notifications and multi-facility operation are not implemented. Cancellation review can record an internal notification intent but sends nothing; message drafts and contact attempts do not imply delivery. The [backlog](BACKLOG.md) tracks remaining work and the [roadmap](ROADMAP.md) covers broader hospital features. There is no reliable completion percentage or date, because several items depend on owner decisions or real-world validation.
 
 ## Testing
 

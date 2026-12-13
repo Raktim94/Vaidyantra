@@ -14,7 +14,7 @@ export function VisitNote({ appointmentId, instance, csrf, onExpired }: { appoin
   const [note, setNote] = useState<Note | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState({ complaint: "", findings: "", diagnosis: "", plan: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // A retry of the same text reuses its key, so a lost response cannot sign a second note.
@@ -40,15 +40,16 @@ export function VisitNote({ appointmentId, instance, csrf, onExpired }: { appoin
   }, [appointmentId]);
 
   async function sign() {
-    const body = draft.trim();
-    if (busy || body.length === 0) return;
-    if (!pending.current || pending.current.text !== body) pending.current = { text: body, key: crypto.randomUUID() };
+    const fields = { complaint: draft.complaint.trim(), findings: draft.findings.trim(), diagnosis: draft.diagnosis.trim(), plan: draft.plan.trim() };
+    if (busy || Object.values(fields).some((value) => !value)) return;
+    const text = JSON.stringify(fields);
+    if (!pending.current || pending.current.text !== text) pending.current = { text, key: crypto.randomUUID() };
     setBusy(true); setError("");
     try {
-      const response = await fetch(`/api/appointments/${appointmentId}/visit-note`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": instance, "Idempotency-Key": pending.current.key }, body: JSON.stringify({ body }) });
+      const response = await fetch(`/api/appointments/${appointmentId}/visit-note`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": instance, "Idempotency-Key": pending.current.key }, body: text });
       if (response.status === 401) { onExpired(); return; }
       const payload = await response.json().catch(() => null);
-      if (response.ok) { setNote(payload); setDraft(""); pending.current = null; return; }
+      if (response.ok) { setNote(payload); setDraft({ complaint: "", findings: "", diagnosis: "", plan: "" }); pending.current = null; return; }
       setError(payload?.error ?? t("The note was not signed. Refresh and check before trying again."));
     } catch {
       setError(t("The result is unknown. Refresh before signing again."));
@@ -67,9 +68,10 @@ export function VisitNote({ appointmentId, instance, csrf, onExpired }: { appoin
   return <div className="visit-note">
     <h4>{t("Visit note")}</h4>
     <p className="help">{demo ? t("Write the note, then sign it. A signed note cannot be edited. Synthetic demo only: do not type real patient details.") : t("Write the note, then sign it. A signed note cannot be edited.")}</p>
-    <label>{t("Note")}<textarea rows={4} maxLength={1000} value={draft} onChange={(event) => setDraft(event.target.value)} /></label>
-    <p className="help">{draft.length} / 1000</p>
+    {([ ["complaint", "Complaint"], ["findings", "Findings"], ["diagnosis", "Diagnosis"], ["plan", "Plan"] ] as const).map(([field, label]) =>
+      <label key={field}>{t(label)}<textarea rows={3} maxLength={900} value={draft[field]} onChange={(event) => setDraft({ ...draft, [field]: event.target.value })} /></label>
+    )}
     {error && <p role="alert" className="error">{error}</p>}
-    <button disabled={busy || draft.trim().length === 0} onClick={() => void sign()}>{busy ? t("Signing…") : t("Sign note")}</button>
+    <button disabled={busy || Object.values(draft).some((value) => !value.trim())} onClick={() => void sign()}>{busy ? t("Signing…") : t("Sign note")}</button>
   </div>;
 }
