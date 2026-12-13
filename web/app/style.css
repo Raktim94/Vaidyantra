@@ -241,7 +241,7 @@ textarea { font: inherit; width: 100%; min-width: 0; padding: 9px 12px; border: 
 .overview-visit-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
 .overview-visit-head h3 { margin: 0; }
 .overview-visit-list { list-style: none; padding: 0; margin: 12px 0 0; }
-.overview-visit-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); margin: 0 !important; }
+.overview-visit-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); margin: 0 !important; }
 @media (max-width: 375px) {
   .overview-grid { grid-template-columns: minmax(0, 1fr); }
 }
@@ -276,3 +276,9 @@ textarea { font: inherit; width: 100%; min-width: 0; padding: 9px 12px; border: 
 .hour-detail { margin-top: 12px; }
 .hour-detail ul { margin: 8px 0 0; padding: 0; list-style: none; }
 @media (prefers-reduced-motion: no-preference) { .hour-chart rect { transition: opacity .15s; } }
+
+/* Doctor visit note: the panel takes the full row under the visit. */
+.visit-note-slot, .visit-note { flex: 1 0 100%; }
+.visit-note { margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.visit-note h4 { margin: 0 0 6px; }
+.visit-note-body { white-space: pre-wrap; margin: 8px 0 0; }

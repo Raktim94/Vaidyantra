@@ -358,9 +358,9 @@ func TestDemoStaffSignIn(t *testing.T) {
 	}
 }
 
-func TestDoctorIsReadOnly(t *testing.T) {
+func TestDoctorCanOnlyReadProgressAndSignVisitNotes(t *testing.T) {
 	doctor := staffPrincipal{Role: "doctor"}
-	for _, p := range []permission{receptionRead, scheduleRead, staffSelf} {
+	for _, p := range []permission{receptionRead, scheduleRead, staffSelf, clinicalRead, clinicalWrite} {
 		if !doctor.allows(p) {
 			t.Fatalf("doctor must be allowed %s", p)
 		}

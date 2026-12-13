@@ -1,0 +1,128 @@
+package main
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// Outpatient visit note: one signed note per handed-off visit, written by a doctor.
+// The note is immutable once saved (see visit_note_schema.sql). Reception cannot read it.
+const maxVisitNoteBytes = 4000
+
+type visitNote struct {
+	ID            int64     `json:"id"`
+	AppointmentID int64     `json:"appointmentId"`
+	Body          string    `json:"body"`
+	SignedAt      time.Time `json:"signedAt"`
+}
+
+func parseVisitID(r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	return id, err == nil && id > 0
+}
+
+// GET returns the signed note, or 404 while the visit has none.
+func (a app) getVisitNote(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseVisitID(r)
+	if !ok {
+		problem(w, 400, "Select a valid visit.")
+		return
+	}
+	var note visitNote
+	err := a.db.QueryRow(r.Context(), `SELECT id, appointment_id, body, signed_at FROM visit_notes WHERE appointment_id=$1`, id).
+		Scan(&note.ID, &note.AppointmentID, &note.Body, &note.SignedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 404, "No signed note for this visit yet.")
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	respond(w, 200, note)
+}
+
+// POST signs the note. Only a visit reception has handed off can be signed, and
+// only once. A replay with the same key and text returns the saved note.
+func (a app) signVisitNote(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseVisitID(r)
+	key, instance := r.Header.Get("Idempotency-Key"), r.Header.Get("Demo-Instance")
+	var input struct{ Body string }
+	if !decode(w, r, &input) {
+		return
+	}
+	body := strings.TrimSpace(input.Body)
+	switch {
+	case !ok:
+		problem(w, 400, "Select a valid visit.")
+		return
+	case instance == "" || !requestKey.MatchString(key):
+		problem(w, 400, "Select the current database and provide a request key.")
+		return
+	case body == "" || len(body) > maxVisitNoteBytes:
+		problem(w, 400, "Write a note of 1 to 4000 bytes.")
+		return
+	}
+	ctx := r.Context()
+	tx, ok := a.beginWorkflow(w, r, instance, clinicalWrite)
+	if !ok {
+		return
+	}
+	defer tx.Rollback(ctx)
+	actor := requestStaffPrincipal(r).StaffID
+
+	var saved visitNote
+	err := tx.QueryRow(ctx, `SELECT id, appointment_id, body, signed_at FROM visit_notes WHERE instance_id=$1::text::uuid AND author_staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).
+		Scan(&saved.ID, &saved.AppointmentID, &saved.Body, &saved.SignedAt)
+	if err == nil {
+		if saved.AppointmentID != id || saved.Body != body {
+			problem(w, 409, "This note key was already used for different details.")
+			return
+		}
+		respond(w, 200, saved)
+		return
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		databaseError(w, err)
+		return
+	}
+
+	// The row lock stops reception from changing the visit's status while the note is signed.
+	var status string
+	err = tx.QueryRow(ctx, `SELECT status FROM appointments WHERE id=$1 FOR SHARE`, id).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 404, "Visit not found.")
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	if status != "handed_off" {
+		problem(w, 409, "Only a visit that reception has handed off can have a signed note.")
+		return
+	}
+
+	err = tx.QueryRow(ctx, `INSERT INTO visit_notes(appointment_id, body, author_staff_id, instance_id, request_key)
+ VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5) RETURNING id, appointment_id, body, signed_at`, id, body, actor, instance, key).
+		Scan(&saved.ID, &saved.AppointmentID, &saved.Body, &saved.SignedAt)
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23505" {
+		problem(w, 409, "A signed note already exists for this visit.")
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	if !commitWorkflow(w, r, tx, "visit_note.signed", id) {
+		return
+	}
+	respond(w, 201, saved)
+}

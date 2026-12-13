@@ -23,10 +23,11 @@ Agent tasks, in order:
 ## B. Should finish (visible polish)
 - [ ] Empty states and loading states on Overview and AI intake.
 - [x] Mobile layout check at 375 px for Overview, AI intake and the language menu.
-- [ ] Accessibility pass: focus order, contrast for the urgency colours in dark mode, `aria-live` on the AI result.
+- [ ] Accessibility pass: focus order and a screen-reader check remain open. Verified 13 December: every urgency and status text pair meets WCAG AA (4.5:1) in light and dark themes (lowest 5.37:1), and the AI result is a `role="status"` live region.
 - [x] AI daily briefing on Overview (same safety rules, advisory only).
 - [x] Printable queue ticket with facility date and service; patient details are omitted.
 - [x] Read-only doctor view of today's handed-off patients (`doctor` role, Doctor view tab).
+- [x] Signed outpatient visit note for a handed-off visit (issue #20, first slice): doctor-only, one note per visit, audited, immutable in PostgreSQL, hidden from reception. Go integration test and browser test pass; no orders, diagnoses or prescriptions yet.
 
 ## C. Later (not for the MVP)
 Real staff sign-in (OIDC), doctor and room records, live reminders, billing, dedicated walk-in intake, multi-facility policy, audit export. See `ROADMAP.md`.

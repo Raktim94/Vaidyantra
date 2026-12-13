@@ -27,6 +27,8 @@ const (
 	identityResolve permission = "identity.resolve"
 	inventoryRead   permission = "inventory.read"
 	inventoryWrite  permission = "inventory.write"
+	clinicalRead    permission = "clinical.read"
+	clinicalWrite   permission = "clinical.write"
 )
 
 type staffPrincipal struct {
@@ -51,8 +53,9 @@ func (p staffPrincipal) allows(required permission) bool {
 	case "reception_viewer":
 		return required == receptionRead || required == scheduleRead || required == staffSelf
 	case "doctor":
-		// A clinician sees today's reception progress and changes nothing.
-		return required == receptionRead || required == scheduleRead || required == staffSelf
+		// A clinician sees today's reception progress and signs visit notes for handed-off visits.
+		// Reception cannot read or write those notes.
+		return required == receptionRead || required == scheduleRead || required == staffSelf || required == clinicalRead || required == clinicalWrite
 	case "identity_steward":
 		// Everything a receptionist can do, plus identity decisions a receptionist cannot make.
 		return required == receptionRead || required == receptionWrite || required == scheduleRead || required == staffSelf || required == identityResolve
