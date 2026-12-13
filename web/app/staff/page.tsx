@@ -6,7 +6,9 @@ import { FollowUp } from "./follow-up";
 import { QueueWorkspace } from "./queue";
 import { PolicyAdmin } from "./policy-admin";
 import { ReviewHistory } from "./review-history";
-import { DemoSignIn, roleSummary, SignOut } from "./sign-in";
+import { roleSummary, SignOut } from "./sign-in";
+import { AuthGate, ChangePassword } from "./auth";
+import { Team, roleNames } from "./team";
 import { PatientRecords } from "./patient-records";
 import { Tasks } from "./tasks";
 import { useT } from "../i18n";
@@ -17,7 +19,7 @@ import { DoctorView } from "./doctor-view";
 import { PersonSelect, useDirectory } from "./directory";
 import { TabList, TabPanel, type Tab } from "./tabs";
 
-type Session = { staffId: string; role: string; csrfToken: string; instance: string };
+type Session = { staffId: string; role: string; csrfToken: string; instance: string; mustChangePassword?: boolean; facilityName?: string | null; displayName?: string | null };
 type Review = { id: number; instance: string; alias: string; reason: string; ownerId: string; receiverId: string | null; status: string; revision: number; lastEscalation: string | null; policyVersion?: number | null; dueAt?: string | null; overdue?: boolean | null; escalationStaffId?: string | null; escalationEligible?: boolean | null; escalationWorkId?: number | null; escalationWorkState?: string | null; notificationIntentStatus?: string | null };
 type Intent = { id: number; instance: string; actor: string; key: string; action: "accepted" | "declined" | "resolved" | "offered" | "unavailable" | "escalation_noted" | "escalation_acknowledged"; detail: string; receiverId?: string; expectedRevision?: number };
 const storageKey = "vaidyantra.staff.review.pending.v1";
@@ -26,6 +28,7 @@ export default function StaffWorkspace() {
   const { t } = useT();
   const [session, setSession] = useState<Session | null>(null);
   const [demoMode, setDemoMode] = useState(false);
+  const [demoInstance, setDemoInstance] = useState(false);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -37,7 +40,10 @@ export default function StaffWorkspace() {
   const [rejected, setRejected] = useState(false);
   const [tab, setTab] = useState("");
   const { people, nameOf } = useDirectory(Boolean(session));
-  const tabs: Tab[] = !session ? [] : session.role === "doctor" ? [{ id: "overview", label: "Overview" }, { id: "doctor", label: "Doctor view" }] : session.role === "scheduling_admin" ? [{ id: "overview", label: "Overview" }, { id: "policy", label: "Policy and absences" }] : (session.role === "stores_manager" || session.role === "stores_viewer") ? [{ id: "overview", label: "Overview" }, { id: "inventory", label: "Inventory" }] : [
+  const tabs: Tab[] = !session ? [] : session.mustChangePassword ? [] : session.role === "facility_admin" ? [
+    { id: "overview", label: "Overview" }, { id: "team", label: "Team" }, { id: "queue", label: "Queue" }, { id: "follow-up", label: "Follow-up" }, { id: "patients", label: "Patients" },
+    { id: "policy", label: "Policy and absences" }, { id: "inventory", label: "Inventory" }, { id: "reviews", label: "Cancellation reviews" },
+  ] : session.role === "doctor" ? [{ id: "overview", label: "Overview" }, { id: "doctor", label: "Doctor view" }] : session.role === "scheduling_admin" ? [{ id: "overview", label: "Overview" }, { id: "policy", label: "Policy and absences" }] : (session.role === "stores_manager" || session.role === "stores_viewer") ? [{ id: "overview", label: "Overview" }, { id: "inventory", label: "Inventory" }] : [
     { id: "overview", label: "Overview" }, ...(session.role !== "reception_viewer" ? [{ id: "intake", label: "AI intake" }] : []), { id: "queue", label: "Queue" }, { id: "follow-up", label: "Follow-up" }, { id: "patients", label: "Patients" },
     ...(session.role === "receptionist" || session.role === "identity_steward" ? [{ id: "tasks", label: "Tasks" }] : []),
     { id: "reviews", label: "Cancellation reviews" },
@@ -54,7 +60,7 @@ export default function StaffWorkspace() {
       if (!response.ok) throw new Error("Staff access could not be checked. Try refreshing the workspace.");
       const current: Session = await response.json();
       let items: Review[] = [];
-      if (["receptionist", "reception_viewer", "identity_steward"].includes(current.role)) {
+      if (!current.mustChangePassword && ["receptionist", "reception_viewer", "identity_steward", "facility_admin"].includes(current.role)) {
         const list = await fetch("/api/cancellation-reviews", { cache: "no-store" });
         if (!list.ok) throw new Error("The cancellation worklist is unavailable for this session.");
         items = await list.json();
@@ -65,6 +71,7 @@ export default function StaffWorkspace() {
       setError(failure instanceof Error ? failure.message : "Could not load the staff workspace.");
     } finally { setLoading(false); }
   }
+  useEffect(() => { void fetch("/api/setup/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((v) => setDemoInstance(Boolean(v?.demo))).catch(() => undefined); }, []);
   useEffect(() => {
     try {
       const raw = sessionStorage.getItem(storageKey);
@@ -106,24 +113,27 @@ export default function StaffWorkspace() {
   }
   return <WorkspaceShell staff><main id="staff-workspace">
     <header className="staff-header">
-      <div><p className="eyebrow">{t("Vaidyantra · synthetic demo")}</p><h1>{t("Staff workspace")}</h1>
+      <div><p className="eyebrow">{session?.facilityName ? `Vaidyantra · ${session.facilityName}` : demoMode || demoInstance ? t("Vaidyantra · synthetic demo") : "Vaidyantra"}</p><h1>{t("Staff workspace")}</h1>
         <p>{t("Choose a section to continue your work.")}</p></div>
       <div className="staff-session-actions"><button className="secondary" onClick={() => void refresh()} disabled={loading}>{t("Refresh workspace")}</button>
         {session && <SignOut csrf={session.csrfToken} onSignedOut={() => { setSession(null); setReviews([]); void refresh(); }} />}</div>
     </header>
-    {session && <div className="staff-role-summary"><div><span className="eyebrow">{t("Your role · single synthetic facility")}</span><p><strong>{nameOf(session.staffId)} · {t(session.role.replaceAll("_", " "))}</strong></p></div><p>{t(roleSummary[session.role] ?? "No workspace has been configured for this role.")}</p></div>}
-    {!session && !loading && (demoMode ? <p>Open the front desk to use this demo. Staff workspaces require a staff-mode server.</p> : <DemoSignIn onSignedIn={() => void refresh()} />)}
+    {session && <div className="staff-role-summary"><div><span className="eyebrow">{session.facilityName ? t("Your role") : t("Your role · single synthetic facility")}</span><p><strong>{session.displayName || nameOf(session.staffId)} · {t(roleNames[session.role] ?? session.role.replaceAll("_", " "))}</strong></p></div><p>{t(roleSummary[session.role] ?? "No workspace has been configured for this role.")}</p></div>}
+    {!session && !loading && (demoMode ? <p>Open the front desk to use this demo. Staff workspaces require a staff-mode server.</p> : <AuthGate onSignedIn={() => void refresh()} />)}
+    {session?.mustChangePassword && <ChangePassword csrf={session.csrfToken} forced onDone={() => void refresh()} />}
     {loading && <p role="status">{t("Checking staff access…")}</p>}
     {error && <p role="alert">{error}</p>}
     {storageError && <p role="alert">{storageError}</p>}
     {pending && <section aria-label="Unconfirmed review action"><h2>Confirm review action</h2><p>Retry the original action to confirm its result. Keep this tab open until it is resolved.</p><button disabled={loading || !session} onClick={() => void send(pending)}>Retry original action</button>{rejected && <><p>Check the <a href={`/api/cancellation-reviews/${pending.id}/events`} target="_blank" rel="noreferrer">review history</a> before clearing this request: an earlier attempt may have succeeded.</p><button disabled={loading} onClick={() => { if (!window.confirm("Have you checked the review history and want to clear this saved request?")) return; try { sessionStorage.removeItem(storageKey); setPending(null); setRejected(false); } catch { setError("Could not clear saved recovery information."); } }}>Clear checked request</button></>}</section>}
-    {session && <TabList tabs={tabs} active={active} onSelect={select} />}
+    {session && !session.mustChangePassword && <>
+    <TabList tabs={tabs} active={active} onSelect={select} />
     {session && <TabPanel id="overview" active={active}><Overview role={session.role} csrf={session.csrfToken} reviews={reviews} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} onOpen={select} /></TabPanel>}
     {session && session.role !== "doctor" && session.role !== "scheduling_admin" && session.role !== "stores_manager" && session.role !== "stores_viewer" && session.role !== "reception_viewer" && <TabPanel id="intake" active={active}><IntakeAssistant csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} onOpen={select} /></TabPanel>}
+    {session?.role === "facility_admin" && !session.mustChangePassword && <TabPanel id="team" active={active}><Team csrf={session.csrfToken} me={session.staffId} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} onPasswordChanged={() => void refresh()} /></TabPanel>}
     {session?.role === "doctor" && <TabPanel id="doctor" active={active}><DoctorView csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
-    {session && (session.role === "stores_manager" || session.role === "stores_viewer") && <TabPanel id="inventory" active={active}><Inventory actor={session.staffId} instance={session.instance} csrf={session.csrfToken} canWrite={session.role === "stores_manager"} /></TabPanel>}
-    {session?.role === "scheduling_admin" && <TabPanel id="policy" active={active}><PolicyAdmin actor={session.staffId} csrf={session.csrfToken} instance={session.instance} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
-    {session && (session.role === "receptionist" || session.role === "identity_steward") && <TabPanel id="tasks" active={active}><Tasks staffId={session.staffId} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
+    {session && (session.role === "stores_manager" || session.role === "stores_viewer" || session.role === "facility_admin") && !session.mustChangePassword && <TabPanel id="inventory" active={active}><Inventory actor={session.staffId} instance={session.instance} csrf={session.csrfToken} canWrite={session.role === "stores_manager" || session.role === "facility_admin"} /></TabPanel>}
+    {(session?.role === "scheduling_admin" || session?.role === "facility_admin") && !session.mustChangePassword && <TabPanel id="policy" active={active}><PolicyAdmin actor={session.staffId} csrf={session.csrfToken} instance={session.instance} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
+    {session && (session.role === "receptionist" || session.role === "identity_steward") && !session.mustChangePassword && <TabPanel id="tasks" active={active}><Tasks staffId={session.staffId} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && session.role !== "doctor" && session.role !== "scheduling_admin" && session.role !== "stores_manager" && session.role !== "stores_viewer" && <TabPanel id="patients" active={active}><PatientRecords role={session.role} actor={session.staffId} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && session.role !== "doctor" && session.role !== "scheduling_admin" && session.role !== "stores_manager" && session.role !== "stores_viewer" && <TabPanel id="queue" active={active}><QueueWorkspace actor={session.staffId} role={session.role} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && session.role !== "doctor" && session.role !== "scheduling_admin" && session.role !== "stores_manager" && session.role !== "stores_viewer" && <TabPanel id="follow-up" active={active}><FollowUp actor={session.staffId} role={session.role} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
@@ -150,5 +160,6 @@ export default function StaffWorkspace() {
         {(session.role === "receptionist" || session.role === "identity_steward") && review.ownerId === session.staffId && !review.receiverId && <button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "resolved")}>Resolve</button>}
       </li>)}</ul>}
     </section></TabPanel>}
+    </>}
   </main></WorkspaceShell>;
 }

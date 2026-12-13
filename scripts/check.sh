@@ -59,3 +59,23 @@ if [[ -z "$ready" ]]; then
   exit 1
 fi
 node --test e2e/staff-workspace.mjs
+
+# Real installation: no demo flags. A new database shows first-run setup; the
+# administrator adds staff who sign in with their own passwords.
+kill "$server_pid" 2>/dev/null || true
+wait "$server_pid" 2>/dev/null || true
+FRONT_DESK_SETUP_TOKEN=first-run-test-token-0001 FRONT_DESK_WEB_DIR="$root/web/out" "$scratch/front-desk" > "$scratch/real-server.log" 2>&1 &
+server_pid=$!
+ready=
+for attempt in {1..40}; do
+  if curl -fsS http://127.0.0.1:8080/api/setup/status 2>/dev/null | grep -q '"setupRequired":true'; then
+    ready=1
+    break
+  fi
+  sleep .25
+done
+if [[ -z "$ready" ]]; then
+  cat "$scratch/real-server.log" >&2
+  exit 1
+fi
+FRONT_DESK_SETUP_TOKEN=first-run-test-token-0001 node --test e2e/first-run.mjs

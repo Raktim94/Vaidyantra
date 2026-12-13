@@ -5,6 +5,7 @@ import { Register } from "./register";
 import { useT } from "../i18n";
 
 import { patientLabel, patientSearch, type Patient } from "../front-desk/model";
+import { useSite } from "../site";
 type Amendment = { id: number; field: string; priorValue: string | null; newValue: string; reason: string; recordedAt: string };
 type Contact = { id: number; phone: string; relationship: string; recordedAt: string; status: "current" | "removed" | "replaced"; reason: string | null };
 type Link = { id: number; temporaryPatientId: number; targetPatientId: number; reason: string; recordedAt: string };
@@ -19,6 +20,7 @@ const words = (value: string) => value.replaceAll("_", " ");
 // hiding a control here is only guidance. A retried identical request reuses its
 // key and so cannot apply twice.
 export function PatientRecords({ role, actor, instance, csrf, onExpired }: { role: string; actor: string; instance: string; csrf: string; onExpired: () => void }) {
+  const { demo } = useSite();
   const { t } = useT();
   const canWrite = role === "receptionist" || role === "identity_steward";
   const steward = role === "identity_steward";
@@ -167,7 +169,7 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
       </li>)}</ul> : <p>{t("No caregiver access granted.")}</p>}
       {canWrite && <><label>{t("Reason for suspend, revoke or reinstate")} <input value={grantReason} maxLength={500} onChange={(event) => setGrantReason(event.target.value)} /></label>
         <form onSubmit={(event) => { event.preventDefault(); void submit(`/api/patients/${patient.id}/proxy-grants`, { caregiver: caregiver.trim(), relationship, verificationMethod: method, verificationReference: reference.trim(), expiresAt: new Date(expires).toISOString(), scopes }, "Caregiver access granted.", () => { setCaregiver(""); setReference(""); setExpires(""); }); }}>
-          <label>{t("Caregiver (Demo Caregiver 0000)")} <input value={caregiver} onChange={(event) => setCaregiver(event.target.value)} required /></label>
+          <label>{demo ? t("Caregiver (Demo Caregiver 0000)") : t("Caregiver")} <input value={caregiver} onChange={(event) => setCaregiver(event.target.value)} required /></label>
           <label>{t("Relationship")} <select value={relationship} onChange={(event) => setRelationship(event.target.value)}>{relationships.map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label>
           <label>{t("Authority verified by")} <select value={method} onChange={(event) => setMethod(event.target.value)}>{verifications.map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label>
           <label>{t("Verification reference")} <input value={reference} maxLength={200} onChange={(event) => setReference(event.target.value)} required /></label>

@@ -6,6 +6,7 @@ import { TodayCharts } from "./overview-charts";
 import { DailyBriefing } from "./daily-briefing";
 import { AdminDashboard } from "./admin-dashboard";
 import { facilityClock, patientLabel, services, type Service } from "../front-desk/model";
+import { useSite } from "../site";
 
 type Visit = { id: number; alias: string; fullName?: string; service: Service; status: string; startsAt?: string };
 type Task = { id: number; title: string; status: string; overdue: boolean; dueAt: string };
@@ -30,11 +31,12 @@ function Stat({ title, value, tone = "", note }: { title: string; value: number 
 // A read-only summary built from the same server endpoints the other tabs use.
 // A section that fails to load shows an en dash rather than blocking the rest.
 export function Overview({ role, csrf, reviews, onExpired, onOpen }: { role: string; csrf: string; reviews: Review[]; onExpired: () => void; onOpen: (tab: string) => void }) {
+  const { demo } = useSite();
   const { t } = useT();
   const [data, setData] = useState<Data | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const reception = ["receptionist", "reception_viewer", "identity_steward"].includes(role);
+  const reception = ["receptionist", "reception_viewer", "identity_steward", "facility_admin"].includes(role);
   const canManageTasks = role === "receptionist" || role === "identity_steward";
   const doctor = role === "doctor";
   const stores = role === "stores_manager" || role === "stores_viewer";
@@ -67,7 +69,7 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen }: { role: str
   const waiting = (counts.get("checked_in") ?? 0) + (counts.get("late") ?? 0);
 
   return <section aria-labelledby="overview-heading">
-    <div className="overview-head"><div><h2 id="overview-heading">{t("Overview")}</h2><p>{data?.today ? `${t("Facility date")} ${data.today} · ${t("Synthetic single facility")}` : t("Synthetic single facility")}</p></div>
+    <div className="overview-head"><div><h2 id="overview-heading">{t("Overview")}</h2><p>{data?.today ? `${t("Facility date")} ${data.today}${demo ? ` · ${t("Synthetic single facility")}` : ""}` : demo ? t("Synthetic single facility") : ""}</p></div>
       <button className="secondary" disabled={busy} onClick={() => void load()}>{busy ? t("Refreshing…") : t("Refresh figures")}</button></div>
     {error && <p role="alert" className="error">{error}</p>}
     {busy && !data && <p role="status">{t("Loading overview…")}</p>}
@@ -107,7 +109,7 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen }: { role: str
     </>}
     {doctor && <><div className="stat-grid"><Stat title="Handed off to you" value={data?.visits ? counts.get("handed_off") ?? 0 : null} /><Stat title="Checked in at the desk" value={data?.visits ? waiting : null} tone={waiting ? "warn" : ""} /></div><div className="quick-links"><button className="secondary" onClick={() => onOpen("doctor")}>{t("Open doctor view")}</button></div></>}
     {stores && <div className="stat-grid"><Stat title="Catalogue items" value={data?.items ?? null} /></div>}
-    {role === "scheduling_admin" && <AdminDashboard date={data?.today ?? ""} onExpired={onExpired} onOpen={onOpen} />}
+    {(role === "scheduling_admin" || role === "facility_admin") && <AdminDashboard date={data?.today ?? ""} onExpired={onExpired} onOpen={onOpen} />}
     {stores && <div className="quick-links"><button className="secondary" onClick={() => onOpen("inventory")}>{t("Open inventory")}</button></div>}
   </section>;
 }

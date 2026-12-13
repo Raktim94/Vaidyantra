@@ -26,7 +26,7 @@ Small outpatient reception teams juggle patient lookup, appointment slots, walk-
 
 It is built on a Go API, PostgreSQL and a Next.js frontend, and is designed to grow into wider hospital workflows once the reception foundation is validated with a real facility.
 
-> **Project status: pre-pilot, not clinical software.** Vaidyantra currently runs one facility. The demo staff sign-in does not verify real identities. It has not been deployed for, or validated with, real patients. Facility validation, security and operational review are required before any pilot. See [Project status](#project-status).
+> **Project status: pre-pilot, not clinical software.** Vaidyantra currently runs one facility, with first-run setup and per-person password accounts. It has not been deployed for, or validated with, real patients. Facility validation, security and operational review are required before any pilot. See [Project status](#project-status).
 
 ## Features
 
@@ -84,57 +84,67 @@ Reception and staff captures come from the project's Chromium browser tests; sta
 
 ## Quick start
 
-### Docker (recommended)
+Vaidyantra installs as a real application: an empty database, a one-time setup token, your own administrator, then your own staff. Nothing is pre-filled, and there are no built-in accounts.
 
-A published image is available at [`ghcr.io/raktim94/vaidyantra:0.1.0`](https://github.com/Raktim94/Vaidyantra/pkgs/container/vaidyantra). The [Compose configuration](compose.yaml) below builds the application from the checkout and adds PostgreSQL.
+### Docker (recommended)
 
 ```bash
 git clone https://github.com/Raktim94/Vaidyantra.git
 cd Vaidyantra
-cp .env.example .env        # then set a unique alphanumeric database password
-docker compose up --build
+cp .env.example .env            # set DB_PASSWORD to a unique alphanumeric value
+docker compose up -d --build
+docker compose logs app | grep "FIRST-RUN SETUP"
 ```
 
-Open `http://127.0.0.1:18080` on the Docker host. Data persists in a Docker volume. The configuration binds to loopback only, so other machines cannot reach it. The same sign-in limits apply.
+1. Open `http://127.0.0.1:18080` (set `VAIDYANTRA_BIND=0.0.0.0` in `.env` to reach it from other computers on your network).
+2. Paste the **setup token** from the log line above (it is also saved as `setup-token` in the data volume). Enter the facility name and create the **administrator**. The token stops working once setup is done.
+3. Open **Team** and add each colleague with a role and a temporary password. They choose their own password at first sign-in.
 
-Verification of the packaging is partial: the amd64 image was pulled and passed health and API checks on a test host, and its registry manifest includes arm64. Packaged browser sign-in, ARM64 runtime and the [CasaOS/ZimaOS manifest](casaos/README.md) are not yet verified.
+Data persists in Docker volumes. Staff sign in with a username and password (PBKDF2-SHA-256, 600,000 iterations); ten wrong attempts lock an account for 15 minutes; an administrator can reset a password, change a role or disable an account, which ends that person's sessions, and the last administrator cannot be removed. Over plain HTTP on a trusted network the session cookie is not marked Secure; put HTTPS in front of the app (for example Caddy, see [AWS deployment](docs/AWS_DEPLOYMENT.md)) before using it more widely.
+
+Packaging status: the Compose file, Dockerfile and [CasaOS/ZimaOS manifest](casaos/README.md) changed for this flow and have **not** been run in Docker or CasaOS yet; the Go and browser tests below ran against a real PostgreSQL database.
 
 ### From source
 
-Requires Node.js 26, Go 1.26.8 or later, and PostgreSQL 18, with an empty database dedicated to sample data.
+Requires Node.js 26, Go 1.26.8 or later, and PostgreSQL 18 with an empty database.
 
 ```bash
 npm ci --prefix web
 npm run build --prefix web
 cd api
-export DATABASE_URL='postgres://USER:PASSWORD@127.0.0.1:5432/vaidyantra_dev'
-FRONT_DESK_DEMO=1 FRONT_DESK_WEB_DIR=../web/out go run .
+export DATABASE_URL='postgres://USER:PASSWORD@127.0.0.1:5432/vaidyantra'
+FRONT_DESK_WEB_DIR=../web/out go run .
 ```
 
-Open <http://127.0.0.1:8080>, register the code `0042`, pick a date and book a slot, then use the queue to check the patient in and hand off.
+The server prints `FIRST-RUN SETUP: ... setup token: ...`. Open <http://127.0.0.1:8080>, finish setup, and add staff. Set `FRONT_DESK_SETUP_TOKEN` (16+ characters) to choose the token yourself, and `FRONT_DESK_DATA_DIR` to also save it as a file.
 
-### Staff workspace
+### Evaluation demo (synthetic data)
 
-Start the server with staff sessions and the demo sign-in:
+To try the screens with fixed synthetic accounts instead, start the server in demo mode. This is the only mode with demo accounts and the "Demo Patient" charts; it does not verify identity and must never hold real patient data.
 
 ```bash
 FRONT_DESK_DEMO=1 FRONT_DESK_ACCESS_MODE=staff FRONT_DESK_DEMO_STAFF_LOGIN=1 FRONT_DESK_WEB_DIR=../web/out go run .
 ```
 
-Open <http://127.0.0.1:8080/staff/> and choose a demo account. The workspace shows tabs for the signed-in role (Overview, AI intake, queue, follow-up, patients, tasks, cancellation reviews, doctor view, inventory, policy and absences). Arrow keys switch tabs, and an address such as `/staff/#patients` links straight to one.
+### Staff workspace
+
+After sign-in the workspace shows tabs for the signed-in role (Overview, AI intake, queue, follow-up, patients, tasks, cancellation reviews, doctor view, inventory, policy and absences, and Team for administrators). Arrow keys switch tabs, and an address such as `/staff/#patients` links straight to one.
 
 | Role | What it covers |
 | --- | --- |
+| Administrator | Adds and removes staff, resets passwords, changes roles; also publishes policy and can do any reception or stores task. Cannot read or sign clinical notes. |
 | Scheduling administrator | Publishes queue policy, message templates and clinician absences; withdraws a mistaken absence or records an early return (the declaration stays on record). |
 | Receptionist | Manages the queue, delays, contact attempts, affected visits, rescheduling and message drafts, including absence-notice drafts for every affected visit. Nothing is sent. |
-| Receptionist and identity steward | Register patients and correct birth dates, phone numbers and caregiver access. Only a steward can reinstate access or link a temporary chart to a permanent one. |
+| Receptionist and identity steward | Register patients (the server assigns the chart number) and correct birth dates, phone numbers and caregiver access. Only a steward can reinstate access or link a temporary chart to a permanent one. |
 | Receptionist and identity steward | Create shared tasks, offer them to a colleague by name (ownership moves only on acceptance), escalate overdue work and see notification intents. |
+| Doctor | Sees today's handed-off patients and signs one visit note per handed-off visit. |
+| Stores manager / viewer | Manage or view the item catalogue, receipts, stock and transfers. |
 
-Demo sign-in does not verify identity and is available only when its flag is enabled. Use the loopback setup above for local work. For staff API integration tests, `FRONT_DESK_ACCESS_MODE=staff` enables session and permission checks; see the [staff session decision](docs/decisions/STAFF_SESSION_FOUNDATION.md). OIDC sign-in is tracked in issue #3.
+See the [staff session decision](docs/decisions/STAFF_SESSION_FOUNDATION.md). Single sign-on (OIDC) is tracked in issue #3.
 
 ### Guided walkthrough
 
-Use a fresh database and the staff-mode server above. All data is synthetic, and this is a demo, not clinical software. The intake examples work with the built-in safety rules and no AI provider.
+Use a fresh database and the [evaluation demo](#evaluation-demo-synthetic-data) server above. All data is synthetic, and this is a demo, not clinical software. The intake examples work with the built-in safety rules and no AI provider.
 
 1. **Sign in and open Overview.** Choose the demo receptionist and review today's appointment, queue and task counts.
 2. **AI intake.** Open **AI intake**. Run the routine example, then the emergency example, and note the advisory result, the urgency and the source badge. Use the built-in text so no patient details are entered.

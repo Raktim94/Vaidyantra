@@ -25,7 +25,7 @@ export default function FrontDesk() {
   const [booked, setBooked] = useState<{ id: number; date: string; instance: string } | null>(null);
   const [failure, setFailure] = useState("");
   const recovery = useBookingRecovery();
-  const demo = useResource<{ id: string; canWrite?: boolean; staffMode?: boolean }>("demo-instance", revision);
+  const demo = useResource<{ id: string; canWrite?: boolean; staffMode?: boolean; demo?: boolean }>("demo-instance", revision);
   const facility = useResource<SchedulingPolicy>("scheduling-policy", revision);
   const date = chosenDate ?? facility.data?.today ?? "";
   const alternatePolicy = useResource<SchedulingPolicy>(date && date !== facility.data?.today ? "scheduling-policy?date=" + date : null, revision);
@@ -36,6 +36,7 @@ export default function FrontDesk() {
   const pending = recovery.intents[0] ?? null;
   const paused = !recovery.ready || !demo.ready || Boolean(pending);
   const writesPaused = paused || demo.data?.canWrite === false;
+  const isDemo = demo.data?.demo !== false;
   const search = patientSearch(patientCode);
   const patients = useResource<Patient[]>(demo.data || !demo.error ? search.path : null, revision, search.query);
   const queue = useResource<Appointment[]>(date ? "appointments?date=" + date : null, revision);
@@ -121,7 +122,7 @@ export default function FrontDesk() {
 
   return <WorkspaceShell onToday={() => { setDate(null); setSlot(""); }}>
       <main id="workspace" aria-busy={busy}>
-        <header className="page-header"><div><p className="eyebrow">{t("Outpatient reception")}</p><h1>{t("Front desk")}</h1><p>{t("Find a patient, reserve a time, and manage arrivals.")}</p></div><span className="demo-label">{t("Synthetic data demo")}</span></header>
+        <header className="page-header"><div><p className="eyebrow">{t("Outpatient reception")}</p><h1>{t("Front desk")}</h1><p>{t("Find a patient, reserve a time, and manage arrivals.")}</p></div>{isDemo && <span className="demo-label">{t("Synthetic data demo")}</span>}</header>
         <div className="day-bar">
           <label>{t("Booking and queue date")}<input type="date" value={date} disabled={busy || paused} onChange={(event) => { setDate(event.target.value); setSlot(""); }} /></label>
           <div className="day-context">{clock && <strong>{clock.name}</strong>}{policy.data && <span>{clockTime(policy.data.opensMinute)}–{clockTime(policy.data.closesMinute)} · {t("Starts every {minutes} minutes", { minutes: policy.data.slotMinutes })}</span>}{(policy.error || facility.error) && <span role="alert">{(policy.error || facility.error)?.includes("Sign in") ? <>{t("Sign in to load the schedule.")} <a href="/staff/">{t("Staff workspace")}</a></> : t("Schedule details could not load. Refresh to retry.")}</span>}</div>
@@ -129,7 +130,7 @@ export default function FrontDesk() {
         </div>
         <div className="feedback" aria-live="polite">{busy && <p>{t("Saving changes…")}</p>}{notice && <p className="success">{notice}{booked && demo.data?.staffMode && <> <a href={`/staff/?visit=${booked.id}&date=${booked.date}&instance=${encodeURIComponent(booked.instance)}#follow-up`}>{t("Reschedule this appointment")}</a></>}</p>}</div>
         {failure && <p role="alert" className="error">{t(failure)} {!pending && t("Your entries are preserved. Refresh to check the current records before retrying.")}</p>}
-        {demo.error && <p role="alert" className="error">{demo.error.includes("Sign in") ? <>{t("Sign in to use the front desk.")} <a href="/staff/">{t("Staff workspace")}</a></> : t("The demo database could not be identified. Changes are paused. Refresh to retry.")}</p>}
+        {demo.error && <p role="alert" className="error">{demo.error.includes("Sign in") ? <>{t("Sign in to use the front desk.")} <a href="/staff/">{t("Staff workspace")}</a></> : isDemo ? t("The demo database could not be identified. Changes are paused. Refresh to retry.") : t("The database could not be identified. Changes are paused. Refresh to retry.")}</p>}
         {demo.data?.canWrite === false && <p className="help">{t("Your role can view reception records. An authorized colleague can register patients and manage visits.")}</p>}
         {recovery.error && <p role="alert" className="error">{recovery.error}</p>}
         {pending && <section className="recovery" aria-label={t("Unconfirmed booking")}><h2>{t("Check the booking result")}</h2><p>{t("Patient reference #{id}", { id: pending.data.patientId })} · {t(services[pending.data.service])} · {pending.data.localTime.replace("T", " at ")}{clock && " · " + clock.name}</p><p>{t("This request is saved in this browser. Retry it to confirm the result; if it never reached the server, it can book the original time while that time is still in the future. No request is sent automatically. Keep this site’s browser data until recovery is complete.")}</p><p>{t("{count} unresolved booking request(s). Resolve each before making other changes.", { count: recovery.intents.length })}</p><button disabled={busy || !recovery.ready} onClick={() => void change(() => sendBooking(pending), t("Booking request confirmed. Check its current status in the queue."))}>{t("Retry original booking")}</button></section>}
@@ -153,18 +154,18 @@ export default function FrontDesk() {
             <p className="help">{t("Leave blank to show the latest 100 patients.")}</p>
             {patients.loading && <p role="status">{t("Loading patient register…")}</p>}
             {patients.error && <p role="alert" className="error">{t("Could not load the patient register.")} <button className="secondary" onClick={refresh}>{t("Retry register")}</button></p>}
-            {incompatiblePatients && <p role="alert" className="error">{t("Patient records belong to a different demo database. Refresh the patient register before booking.")}</p>}
-            {patients.ready && !patients.data?.length && <p>{t("No patients found. Check the search or register a new demo patient.")}</p>}
-            <div className="register-block"><h3>{t("New patient?")}</h3><form onSubmit={register}>
+            {incompatiblePatients && <p role="alert" className="error">{isDemo ? t("Patient records belong to a different demo database. Refresh the patient register before booking.") : t("Patient records changed. Refresh the patient register before booking.")}</p>}
+            {patients.ready && !patients.data?.length && <p>{isDemo ? t("No patients found. Check the search or register a new demo patient.") : t("No patients found. Check the search or register a new patient.")}</p>}
+            <div className="register-block"><h3>{t("New patient?")}</h3>{!isDemo ? <p><a href="/staff/#patients">{t("Register a new patient in the staff workspace")}</a></p> : <form onSubmit={register}>
               <label>{t("New demo patient code")}<input value={code} onChange={(event) => setCode(event.target.value)} pattern="[0-9]{4}" inputMode="numeric" maxLength={4} placeholder="0042" required disabled={busy || writesPaused} /></label>
               <button className="secondary" disabled={busy || writesPaused}>{t("Register patient")}</button>
-            </form></div>
+            </form>}</div>
           </section>
           <section id="book" aria-labelledby="booking-heading">
             <div className="section-heading"><div><h2 id="booking-heading">{t("Book an appointment")}</h2><p>{t("Availability includes bookings and active holds.")}</p></div></div>
             <form onSubmit={book} className="booking-form">
               <div className="field"><label htmlFor="booking-patient">{t("Patient")}</label><select id="booking-patient" value={patient?.id ?? ""} onChange={(event) => { setSelected(patientOptions.find((p) => String(p.id) === event.target.value) ?? null); setSlot(""); }} required disabled={busy || paused || !patients.ready}>
-                <option value="">{t("Select a demo patient")}</option>{patientOptions.map((p) => <option key={p.id} value={p.id}>{patientLabel(p)}</option>)}
+                <option value="">{isDemo ? t("Select a demo patient") : t("Select a patient")}</option>{patientOptions.map((p) => <option key={p.id} value={p.id}>{patientLabel(p)}</option>)}
               </select></div>
               <div className="field"><label htmlFor="booking-service">Service</label><select id="booking-service" value={service} onChange={(event) => { setService(event.target.value as Service); setSlot(""); }} disabled={busy || paused}>{Object.entries(services).map(([id, label]) => <option key={id} value={id}>{t(label)}</option>)}</select></div>
               <div className="field"><label htmlFor="booking-time">{t("Time")}</label><select id="booking-time" value={selectedSlot ? slot : ""} onChange={(event) => { slotPatient.current = patient; setSlot(event.target.value); }} required disabled={busy || paused || !availability.ready}>
@@ -177,7 +178,7 @@ export default function FrontDesk() {
             </form>
           </section>
         </div>
-        <footer>{t("One facility · Synthetic reception demo · Handoff records reception progress, not a completed consultation.")}</footer>
+        <footer>{isDemo ? t("One facility · Synthetic reception demo · Handoff records reception progress, not a completed consultation.") : t("Handoff records reception progress, not a completed consultation.")}</footer>
       </main>
     </WorkspaceShell>;
 }

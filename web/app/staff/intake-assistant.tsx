@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useT } from "../i18n";
+import { useSite } from "../site";
 
 type Suggestion = { source: "ai" | "rules"; model?: string; service: string; urgency: "routine" | "expedited" | "emergency"; redFlags: string[]; summary: string; questions: string[]; notice: string; disclaimer: string };
 
@@ -9,6 +10,7 @@ const examples = ["Mild cough and sore throat for two days", "Dressing change an
 
 // Advisory only: shows what the server suggests and never changes a record.
 export function IntakeAssistant({ csrf, onExpired, onOpen }: { csrf: string; onExpired: () => void; onOpen: (tab: string) => void }) {
+  const { demo } = useSite();
   const { t, locale } = useT();
   const [text, setText] = useState("");
   const [result, setResult] = useState<Suggestion | null>(null);
@@ -56,6 +58,6 @@ export function IntakeAssistant({ csrf, onExpired, onOpen }: { csrf: string; onE
       <div className="quick-links"><button className="secondary" onClick={() => void copy()}>{copied ? t("Copied") : t("Copy handoff note")}</button><button className="secondary" onClick={print}>{t("Print handoff note")}</button><button className="secondary" onClick={() => onOpen("queue")}>{t("Open queue")}</button><button className="secondary" onClick={() => onOpen("patients")}>{t("Find a patient")}</button></div>
       <p className="help">{result.disclaimer}</p>
     </div>}
-    {result && <div className="handoff-print"><h1>{t("Handoff note")}</h1><p><strong>{t(result.urgency)}</strong> · {t(result.service)}</p><p>{result.summary}</p><p>{t("Advisory only. Staff decide.")} {t("Synthetic demo only")}</p></div>}
+    {result && <div className="handoff-print"><h1>{t("Handoff note")}</h1><p><strong>{t(result.urgency)}</strong> · {t(result.service)}</p><p>{result.summary}</p><p>{t("Advisory only. Staff decide.")} {demo ? t("Synthetic demo only") : ""}</p></div>}
   </section>;
 }

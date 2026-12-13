@@ -35,7 +35,7 @@ ALTER TABLE appointments ALTER COLUMN scheduling_policy_version DROP DEFAULT;
 ALTER TABLE staff_grants
     DROP CONSTRAINT IF EXISTS staff_grants_role_check,
     ADD CONSTRAINT staff_grants_role_check
-        CHECK (role IN ('receptionist', 'reception_viewer', 'scheduling_admin', 'doctor')) NOT VALID;
+        CHECK (role IN ('receptionist', 'reception_viewer', 'scheduling_admin', 'doctor', 'facility_admin')) NOT VALID;
 
 CREATE TABLE IF NOT EXISTS scheduling_publications (
     version integer PRIMARY KEY REFERENCES facility_scheduling_policies(version),

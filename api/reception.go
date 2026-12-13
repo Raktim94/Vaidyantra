@@ -24,7 +24,7 @@ func (a app) demoInstance(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"id": id, "canWrite": !a.staffAccess || requestStaffPrincipal(r).allows(receptionWrite), "staffMode": a.staffAccess})
+	respond(w, 200, map[string]any{"id": id, "canWrite": !a.staffAccess || requestStaffPrincipal(r).allows(receptionWrite), "staffMode": a.staffAccess, "demo": !a.real})
 }
 
 // Bind references to the database that supplied them, including while a write commits.

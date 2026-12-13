@@ -285,3 +285,10 @@ textarea { font: inherit; width: 100%; min-width: 0; padding: 9px 12px; border: 
 .visit-note { margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .visit-note h4 { margin: 0 0 6px; }
 .visit-note-body { white-space: pre-wrap; margin: 8px 0 0; }
+
+/* First-run setup, sign-in, password and team forms */
+.auth-card { display: grid; gap: 14px; max-width: 460px; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); }
+.auth-card form { display: grid; gap: 14px; }
+.auth-card h2, .auth-card h3 { margin: 0; }
+.auth-card label { display: grid; gap: 6px; }
+.auth-card .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }

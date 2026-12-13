@@ -6,6 +6,7 @@ import { useT } from "../i18n";
 type Account = { subject: string; label: string; role: string };
 
 export const roleSummary: Record<string, string> = {
+  facility_admin: "Runs the facility: adds staff, publishes policy, and can do any reception or stores task.",
   receptionist: "Manage the queue, patient records, follow-up and shared work.",
   identity_steward: "Manage reception work and review patient identity decisions.",
   reception_viewer: "View reception work. Changes require an authorized staff member.",

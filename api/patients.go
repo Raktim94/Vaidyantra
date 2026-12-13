@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -13,7 +14,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-var demoCode = regexp.MustCompile(`^[0-9]{4}$`)
+var demoCode = regexp.MustCompile(`^[0-9]{4,6}$`)
+var demoCodeExact = regexp.MustCompile(`^[0-9]{4}$`)
 
 type patient struct {
 	ID       int     `json:"id"`
@@ -56,7 +58,7 @@ func (a app) searchPatients(w http.ResponseWriter, r *http.Request) {
 func (a app) listPatients(w http.ResponseWriter, r *http.Request, code, name, phone string) {
 	rows, err := a.db.Query(r.Context(), `SELECT p.id, p.alias, d.id::text, p.full_name
  FROM patients p CROSS JOIN demo_instance d
- WHERE ($1 = '' OR p.alias = 'Demo Patient ' || $1)
+ WHERE ($1 = '' OR p.alias IN ('Demo Patient ' || $1, 'Patient ' || $1))
    AND ($2 = '' OR strpos(lower(p.full_name), lower($2)) > 0)
    AND ($3 = '' OR EXISTS (
        SELECT 1 FROM patient_contacts c
@@ -91,7 +93,9 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	if !demoCode.MatchString(input.Code) {
+	if a.real && input.Code == "" {
+		// A real installation numbers charts itself; staff never invent chart codes.
+	} else if (!a.real && !demoCodeExact.MatchString(input.Code)) || (a.real && !demoCode.MatchString(input.Code)) {
 		problem(w, 400, "Enter a four digit patient code.")
 		return
 	}
@@ -114,6 +118,9 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 		born = input.BirthDate
 	}
 	p := patient{Alias: "Demo Patient " + input.Code}
+	if a.real {
+		p.Alias = "Patient " + input.Code
+	}
 	tx, err := a.db.Begin(r.Context())
 	if err != nil {
 		databaseError(w, err)
@@ -281,6 +288,14 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if a.real && input.Code == "" {
+		var next int
+		if err = tx.QueryRow(r.Context(), `SELECT COALESCE(MAX(substring(alias from '[0-9]+$')::int), 0) + 1 FROM patients`).Scan(&next); err != nil {
+			databaseError(w, err)
+			return
+		}
+		p.Alias = fmt.Sprintf("Patient %04d", next)
+	}
 	err = tx.QueryRow(r.Context(), `WITH registered AS (
 		INSERT INTO patients (alias, full_name, birth_date, is_temporary) VALUES ($1, $2, $3::date, $4) RETURNING id, alias
 	) SELECT p.id, p.alias, d.id::text FROM registered p CROSS JOIN demo_instance d`, p.Alias, name, born, input.Temporary).Scan(&p.ID, &p.Alias, &p.Instance)

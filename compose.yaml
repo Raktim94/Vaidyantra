@@ -1,7 +1,13 @@
-# Copy .env.example to .env and set a unique password.
+# Vaidyantra for a real facility.
+#   cp .env.example .env     (then set DB_PASSWORD)
+#   docker compose up -d --build
+#   docker compose logs app | grep "FIRST-RUN SETUP"
+# Open the address, paste the setup token, create the administrator. No sample data,
+# no built-in accounts: you add your own staff from the Team tab.
 services:
   db:
     image: postgres:18
+    restart: unless-stopped
     environment:
       POSTGRES_USER: frontdesk
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
@@ -15,17 +21,19 @@ services:
       retries: 20
   app:
     build: .
-    image: vaidyantra-demo:local
+    image: vaidyantra:local
+    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://frontdesk:${DB_PASSWORD}@db:5432/frontdesk?sslmode=disable
-      FRONT_DESK_DEMO: "1"
-      FRONT_DESK_ACCESS_MODE: staff
-      FRONT_DESK_DEMO_STAFF_LOGIN: "1"
       FRONT_DESK_LISTEN: 0.0.0.0:8080
+      FRONT_DESK_DATA_DIR: /data
+    volumes:
+      - vaidyantra_data:/data
     ports:
-      - "127.0.0.1:${VAIDYANTRA_PORT:-18080}:8080"
+      - "${VAIDYANTRA_BIND:-127.0.0.1}:${VAIDYANTRA_PORT:-18080}:8080"
 volumes:
   vaidyantra_db:
+  vaidyantra_data:

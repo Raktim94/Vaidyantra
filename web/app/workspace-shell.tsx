@@ -1,9 +1,11 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { LanguageSelect, useT } from "./i18n";
 
 export function WorkspaceShell({ staff = false, children, onToday }: { staff?: boolean; children: ReactNode; onToday?: () => void }) {
   const { t } = useT();
   const front = staff ? "/" : "";
+  const [site, setSite] = useState<{ demo: boolean; facilityName: string } | null>(null);
+  useEffect(() => { void fetch("/api/setup/status", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((v) => setSite(v)).catch(() => undefined); }, []);
   return <>
     <a className="skip-link" href={staff ? "#staff-workspace" : "#workspace"}>{t("Skip to workspace")}</a>
     <div className="app-shell">
@@ -18,7 +20,7 @@ export function WorkspaceShell({ staff = false, children, onToday }: { staff?: b
           <a href="/staff/" aria-current={staff ? "page" : undefined}>{t("Staff workspace")}</a>
         </nav>
         <div className="rail-language"><LanguageSelect /></div>
-        <div className="rail-note"><strong>{t("Reception demo")}</strong><p>{t("Synthetic records only.")}</p></div>
+        {site && !site.demo ? (site.facilityName && <div className="rail-note"><strong>{site.facilityName}</strong></div>) : <div className="rail-note"><strong>{t("Reception demo")}</strong><p>{t("Synthetic records only.")}</p></div>}
       </aside>
       {children}
     </div>

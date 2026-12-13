@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 type Candidate = { id: number; alias: string; fullName: string | null; birthDate: string | null; lastHandoff?: string; phoneSuffixes?: string[] };
 import { useT } from "../i18n";
 import type { Patient } from "../front-desk/model";
+import { useSite } from "../site";
 type Intent = { actor: string; instance: string; key: string; body: string };
 const storageKey = "vaidyantra.staff.registration.pending.v1";
 const storagePrefix = `${storageKey}.`;
@@ -13,6 +14,7 @@ const storagePrefix = `${storageKey}.`;
 // nothing and lists candidates; a person reviews them and either opens one or
 // confirms this is a different patient. Nothing is merged or reused.
 export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegistered }: { actor: string; instance: string; csrf: string; onExpired: () => void; onOpenCode: (code: string) => void; onRegistered: (patient: Patient) => void }) {
+  const { demo } = useSite();
   const [pending, setPending] = useState<Intent[]>([]);
   const [storageReady, setStorageReady] = useState(false);
   const [rejected, setRejected] = useState(false);
@@ -103,23 +105,23 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
   }
   function register(confirmDistinct: boolean, nextPage = false) {
     if (!storageReady || pending.length || busy) return;
-    const body = JSON.stringify({ code, ...(name.trim() ? { fullName: name.trim() } : {}), ...(born ? { birthDate: born } : {}), ...(temporary ? { temporary: true } : {}), ...((confirmDistinct || nextPage) ? { reviewToken, reviewAfter: candidates[candidates.length - 1]?.id } : {}), ...(confirmDistinct ? { confirmDistinct: true, distinctReason: distinctReason.trim() } : {}) });
+    const body = JSON.stringify({ ...(code ? { code } : {}), ...(name.trim() ? { fullName: name.trim() } : {}), ...(born ? { birthDate: born } : {}), ...(temporary ? { temporary: true } : {}), ...((confirmDistinct || nextPage) ? { reviewToken, reviewAfter: candidates[candidates.length - 1]?.id } : {}), ...(confirmDistinct ? { confirmDistinct: true, distinctReason: distinctReason.trim() } : {}) });
     const intent = { actor, instance, key: crypto.randomUUID(), body };
     try { localStorage.setItem(storagePrefix + intent.key, JSON.stringify(intent)); setPending(items => [...items, intent]); void send(intent); }
     catch { setError("Could not save recovery information. No registration was sent."); }
   }
-  const codeOf = (alias: string) => alias.replace("Demo Patient ", "");
+  const codeOf = (alias: string) => alias.replace(/^(Demo )?Patient /, "");
   function submit(event: FormEvent) { event.preventDefault(); setCandidates([]); setDistinctReason(""); void register(false); }
 
   return <section aria-labelledby="register-heading"><h3 id="register-heading">{t("Register a patient")}</h3>
-    {pending.map(intent => <section key={intent.key} aria-label="Unconfirmed registration"><h4>Confirm registration for chart {JSON.parse(intent.body).code}</h4><p>Retry the saved request to confirm its result. It may create the original chart if the first request did not reach the server. Saved requests remain in this browser after closing the tab unless browser data is cleared.</p><button type="button" disabled={busy || intent.actor !== actor || intent.instance !== instance} onClick={() => void send(intent)}>Retry saved registration</button>{(rejected || intent.actor !== actor || intent.instance !== instance) && <><p>Check the original register before clearing this request. If the account or database has changed, sign in as the original staff member on the original database to retry.</p><button type="button" disabled={busy} onClick={() => { if (window.confirm("Have you checked the original register? Clearing loses the ability to retry this saved request.")) { try { clearSaved(intent); } catch { setError("Could not clear saved recovery information."); } } }}>Clear checked registration</button></>}</section>)}
+    {pending.map(intent => <section key={intent.key} aria-label="Unconfirmed registration"><h4>Confirm registration{JSON.parse(intent.body).code ? ` for chart ${JSON.parse(intent.body).code}` : ""}</h4><p>Retry the saved request to confirm its result. It may create the original chart if the first request did not reach the server. Saved requests remain in this browser after closing the tab unless browser data is cleared.</p><button type="button" disabled={busy || intent.actor !== actor || intent.instance !== instance} onClick={() => void send(intent)}>Retry saved registration</button>{(rejected || intent.actor !== actor || intent.instance !== instance) && <><p>Check the original register before clearing this request. If the account or database has changed, sign in as the original staff member on the original database to retry.</p><button type="button" disabled={busy} onClick={() => { if (window.confirm("Have you checked the original register? Clearing loses the ability to retry this saved request.")) { try { clearSaved(intent); } catch { setError("Could not clear saved recovery information."); } } }}>Clear checked registration</button></>}</section>)}
     <form onSubmit={submit}><fieldset disabled={busy || !storageReady || pending.length > 0}>
-      <label>{t("Code for the new chart")} <input value={code} inputMode="numeric" maxLength={4} onChange={(event) => { setCode(event.target.value); setCandidates([]); }} required /></label>
+      {demo && <label>{t("Code for the new chart")} <input value={code} inputMode="numeric" maxLength={4} onChange={(event) => { setCode(event.target.value); setCandidates([]); }} required /></label>}
       <label><input type="checkbox" checked={temporary} onChange={(event) => { setTemporary(event.target.checked); setCandidates([]); }} /> {t("Temporary chart (identity not yet confirmed)")}</label>
       {temporary && <p>{t("Use a temporary chart only when identity is unavailable or uncertain. An identity steward must review and link it later.")}</p>}
       <label>{t("Full name")} {temporary && t("(if known)")} <input value={name} maxLength={120} onChange={(event) => { setName(event.target.value); setCandidates([]); }} required={!temporary} /></label>
       <label>{t("Birth date (optional)")} <input type="date" value={born} onChange={(event) => { setBorn(event.target.value); setCandidates([]); }} /></label>
-      <button disabled={busy || !storageReady || pending.length > 0 || !/^\d{4}$/.test(code) || (!temporary && !name.trim())}>{t("Register patient")}</button><p className="help">{t("Enter a four-digit chart code and a name, or choose a temporary chart.")}</p>
+      <button disabled={busy || !storageReady || pending.length > 0 || (demo && !/^\d{4}$/.test(code)) || (!temporary && !name.trim())}>{t("Register patient")}</button><p className="help">{demo ? t("Enter a four-digit chart code and a name, or choose a temporary chart.") : t("Enter the patient's name, or choose a temporary chart. The chart number is assigned automatically.")}</p>
     </fieldset></form>
     {error && <p role="alert">{error}</p>}{message && <p className="success" role="status">{message}</p>}
     {candidates.length > 0 && <div role="group" aria-labelledby="near-heading"><h4 id="near-heading">{t("Possible existing patient")}</h4>

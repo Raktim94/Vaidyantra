@@ -3,6 +3,7 @@
 import { patientLabel, services, type Service } from "../front-desk/model";
 import { useT } from "../i18n";
 import { useEffect, useState } from "react";
+import { useSite } from "../site";
 
 type QueueItem = { appointment: { id: number; instance: string; alias: string; fullName?: string; service: string; status: string }; action: { id: number; ticket: string; entryKind: string; priority: string; reason: string } };
 type Policy = { version: number; allowExpedited: boolean; reason?: string };
@@ -11,6 +12,7 @@ type Visit = { id: number; instance: string; alias: string; service: string; sta
 type Intent = { id: number; instance: string; actor: string; key: string; body: { policyVersion: number; entryKind: string; priority: string; reason: string; expectedId: number } };
 const recoveryKey = "vaidyantra.staff.queue.pending.v1";
 export function QueueWorkspace({ actor, role, csrf, onExpired }: { actor: string; role: string; csrf: string; onExpired: () => void }) {
+  const { demo } = useSite();
   const { t } = useT();
   const [slip, setSlip] = useState<{ ticket: string; service: string; date: string } | null>(null);
   const [facilityDate, setFacilityDate] = useState("");
@@ -67,7 +69,7 @@ export function QueueWorkspace({ actor, role, csrf, onExpired }: { actor: string
     try { sessionStorage.setItem(recoveryKey, JSON.stringify(item)); setPending(item); void send(item); } catch { setError("Could not save recovery information. No action was sent."); }
   }
   return <section aria-labelledby="outpatient-heading">
-    {slip && <div className="queue-ticket-print"><h1>{t("Queue ticket")}</h1><p>{t("Ticket number")}</p><strong>{slip.ticket}</strong><p>{t("Facility date")}: {slip.date}</p><p>{t("Service")}: {t(services[slip.service as Service] ?? slip.service)}</p><p>{t("Synthetic demo only")}</p></div>}
+    {slip && <div className="queue-ticket-print"><h1>{t("Queue ticket")}</h1><p>{t("Ticket number")}</p><strong>{slip.ticket}</strong><p>{t("Facility date")}: {slip.date}</p><p>{t("Service")}: {t(services[slip.service as Service] ?? slip.service)}</p>{demo && <p>{t("Synthetic demo only")}</p>}</div>}
     <h2 id="outpatient-heading">{t("Outpatient queue")}</h2>
     <button disabled={busy} onClick={() => void refresh()}>{t("Load outpatient queue")}</button>
     {error && <p role="alert">{error}</p>}

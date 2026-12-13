@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
+import { useSite } from "../site";
 
 type Note = { id: number; appointmentId: number; body: string; signedAt: string };
 
 // A doctor writes one note for a handed-off visit and signs it. A signed note cannot be
 // edited, and reception cannot read it. Synthetic demo only.
 export function VisitNote({ appointmentId, instance, csrf, onExpired }: { appointmentId: number; instance: string; csrf: string; onExpired: () => void }) {
+  const { demo } = useSite();
   const { t } = useT();
   const [note, setNote] = useState<Note | null>(null);
   const [loading, setLoading] = useState(true);
@@ -64,7 +66,7 @@ export function VisitNote({ appointmentId, instance, csrf, onExpired }: { appoin
   </div>;
   return <div className="visit-note">
     <h4>{t("Visit note")}</h4>
-    <p className="help">{t("Write the note, then sign it. A signed note cannot be edited. Synthetic demo only: do not type real patient details.")}</p>
+    <p className="help">{demo ? t("Write the note, then sign it. A signed note cannot be edited. Synthetic demo only: do not type real patient details.") : t("Write the note, then sign it. A signed note cannot be edited.")}</p>
     <label>{t("Note")}<textarea rows={4} maxLength={1000} value={draft} onChange={(event) => setDraft(event.target.value)} /></label>
     <p className="help">{draft.length} / 1000</p>
     {error && <p role="alert" className="error">{error}</p>}

@@ -1,4 +1,4 @@
-name: Publish demo image
+name: Publish image
 
 # Run only for an explicitly selected release after package verification.
 on:

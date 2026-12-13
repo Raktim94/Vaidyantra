@@ -1,9 +1,14 @@
 # CasaOS / ZimaOS package (draft)
 
-The manifest is a draft for a single-facility demo. The pinned image `ghcr.io/raktim94/vaidyantra:0.1.0` is publicly pullable for amd64 and arm64. The manifest has not yet been tested in the CasaOS or ZimaOS interface. The demo does not verify staff identities and must never contain real patient data.
+A single-facility Vaidyantra install: the app plus its PostgreSQL database. There is **no demo data and no built-in account**.
 
-The app binds to loopback; on the host, open `http://127.0.0.1:18080`. A different machine cannot connect with this configuration. Before installation, change the database password in both the database environment and the app's `DATABASE_URL` to the same unique alphanumeric value. Back up the PostgreSQL data directory before updates. The template has not been submitted to an app store.
+1. Install the app. Before installing, change the database password (`change-this-database-password`, used in both services) to a unique alphanumeric value.
+2. Open the app's container log and copy the setup token printed after `FIRST-RUN SETUP`.
+3. Open the app, paste the token, name the facility and create the administrator. Setup then closes for good.
+4. From **Team**, add each colleague with a role and a temporary password; they choose their own at first sign-in.
 
-## Verification
+Plain HTTP on a trusted local network works (the session cookie is then not marked Secure). Put HTTPS in front of it before exposing it any wider. Back up the PostgreSQL data directory before updates.
 
-On 13 December 2026, the local Compose image built on an amd64 Docker host at `192.168.1.40`. The PostgreSQL container became healthy, `/healthz`, `/` and `/staff/` returned success, a demo staff login and protected scheduling request succeeded, and an unapproved Host header was rejected. The host's default Docker address pools were exhausted, so the test used an isolated, explicitly chosen non-overlapping subnet. The published amd64 image was also pulled anonymously and returned a healthy response. The test containers were stopped afterward. This was not a CasaOS UI installation, arm64 test, physical-device test, or browser sign-in test.
+## Status
+
+The manifest pins `ghcr.io/raktim94/vaidyantra:0.2.0`, which must be published (the **Publish demo image** workflow, run by hand) before the manifest can pull. It has not been tested in the CasaOS or ZimaOS interface and has not been submitted to an app store. The earlier `0.1.0` image is demo-only and has no setup flow.

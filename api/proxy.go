@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -46,6 +47,13 @@ func scanProxyGrant(row pgx.Row) (g proxyGrant, err error) {
 }
 
 var caregiverRef = regexp.MustCompile(`^Demo Caregiver [0-9]{4}$`)
+
+// A real installation names the caregiver instead of using a placeholder code.
+func validCaregiverName(name string) bool {
+	n := len([]rune(strings.TrimSpace(name)))
+	return name == strings.TrimSpace(name) && n >= 2 && n <= 80 && !strings.ContainsFunc(name, unicode.IsControl)
+}
+
 var proxyRelationships = []string{"parent", "guardian", "spouse", "adult_child", "other_authorised"}
 var proxyVerifications = []string{"identity_document", "court_order", "signed_consent", "facility_record"}
 var proxyScopes = []string{"appointments", "appointment_events"}
@@ -77,7 +85,7 @@ func (a app) createProxyGrant(w http.ResponseWriter, r *http.Request) {
 	slices.Sort(scopes)
 	scopes = slices.Compact(scopes)
 	switch {
-	case !caregiverRef.MatchString(input.Caregiver):
+	case !caregiverRef.MatchString(input.Caregiver) && !(a.real && validCaregiverName(input.Caregiver)):
 		problem(w, 400, "Select a verified caregiver.")
 	case !slices.Contains(proxyRelationships, input.Relationship):
 		problem(w, 400, "Select the caregiver's relationship.")

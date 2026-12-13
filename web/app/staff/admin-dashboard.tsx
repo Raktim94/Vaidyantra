@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useT } from "../i18n";
+import { useSite } from "../site";
 
 type Absence = { id: number; provider: string; date: string; reason: string; status: "active" | "withdrawn" | "returned" };
 type Review = { id: number; alias: string; reason: string; status: string; overdue?: boolean | null };
@@ -11,6 +12,7 @@ const reasonLabel: Record<string, string> = { sick: "Sick", leave: "Leave", trai
 // Read-only summary for scheduling administrators. It uses only the endpoints this
 // role may read; changes still happen on the Policy and absences tab.
 export function AdminDashboard({ date, onExpired, onOpen }: { date: string; onExpired: () => void; onOpen: (tab: string) => void }) {
+  const { demo } = useSite();
   const { t } = useT();
   const [absences, setAbsences] = useState<Absence[] | null>(null);
   const [reviews, setReviews] = useState<Review[] | null>(null);
@@ -39,7 +41,7 @@ export function AdminDashboard({ date, onExpired, onOpen }: { date: string; onEx
   const overdue = openReviews.filter((item) => item.overdue);
 
   return <section aria-labelledby="admin-dashboard-heading" className="admin-dashboard">
-    <div className="overview-head"><div><h2 id="admin-dashboard-heading">{t("Scheduling overview")}</h2><p>{date ? `${t("Facility date")} ${date}` : t("Synthetic single facility")}</p></div>
+    <div className="overview-head"><div><h2 id="admin-dashboard-heading">{t("Scheduling overview")}</h2><p>{date ? `${t("Facility date")} ${date}` : (demo ? t("Synthetic single facility") : "")}</p></div>
       <button className="secondary" disabled={busy} onClick={() => void load()}>{busy ? t("Refreshing…") : t("Refresh figures")}</button></div>
     {error && <p role="alert" className="error">{error}</p>}
     <div className="stat-grid">

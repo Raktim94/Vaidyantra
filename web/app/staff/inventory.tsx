@@ -8,8 +8,10 @@ type Item = { id: number; name: string; form: string; strength: string; baseUnit
 type Pending = { actor: string; instance: string; key: string; item: Omit<Item, "id"> };
 const storageKey = "vaidyantra.inventory.item.pending.v1";
 import { CatalogueImport } from "./catalogue-import";
+import { useSite } from "../site";
 
 export function Inventory({ actor, instance, csrf, canWrite }: { actor: string; instance: string; csrf: string; canWrite: boolean }) {
+  const { demo } = useSite();
   const { t } = useT();
   const [items, setItems] = useState<Item[]>([]), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null), [ready, setReady] = useState(false);
@@ -25,7 +27,7 @@ export function Inventory({ actor, instance, csrf, canWrite }: { actor: string; 
     } catch (e) { setError(e instanceof Error ? e.message : "Could not confirm the item."); } finally { setBusy(false); }
   }
   function create() { if (!ready || pending || busy) return; const p: Pending = { actor, instance, key: crypto.randomUUID(), item: { name: name.trim(), form: form.trim(), strength: strength.trim(), baseUnit: unit.trim() } }; try { sessionStorage.setItem(storageKey, JSON.stringify(p)); setPending(p); void send(p); } catch { setError("Could not save recovery information. No request was sent."); } }
-  return <section><h2>{t("Synthetic inventory catalogue")}</h2><p>{t("Catalogue entries identify items; approval and physical inspection are separate stores actions. This synthetic workflow is not clinical validation.")}</p>
+  return <section><h2>{demo ? t("Synthetic inventory catalogue") : t("Inventory catalogue")}</h2><p>{demo ? t("Catalogue entries identify items; approval and physical inspection are separate stores actions. This synthetic workflow is not clinical validation.") : t("Catalogue entries identify items; approval and physical inspection are separate stores actions.")}</p>
     {error && <p role="alert">{t(error)}</p>}
     {canWrite && pending && <div><p>{t("An item request needs confirmation.")}</p><button disabled={busy} onClick={() => void send(pending)}>{t("Retry original request")}</button></div>}
     {canWrite && <form onSubmit={e => { e.preventDefault(); create(); }}>

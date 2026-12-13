@@ -54,22 +54,32 @@ var catalogueImportSchema string
 //go:embed contact_schema.sql
 var contactSchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema
+//go:embed accounts_schema.sql
+var accountsSchema string
+
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema
 
 type app struct {
 	db          *pgxpool.Pool
 	zone        *time.Location
 	staffAccess bool
 	demoSignIn  bool
+	// real is a production installation: first-run setup, password accounts, no demo data.
+	real  bool
+	setup *setupGate
 }
 
 func main() {
-	if os.Getenv("FRONT_DESK_DEMO") != "1" || os.Getenv("DATABASE_URL") == "" {
-		log.Fatal("Set FRONT_DESK_DEMO=1 and DATABASE_URL for the synthetic demo database")
+	if os.Getenv("DATABASE_URL") == "" {
+		log.Fatal("Set DATABASE_URL to the PostgreSQL database")
 	}
+	demo := os.Getenv("FRONT_DESK_DEMO") == "1"
 	mode := os.Getenv("FRONT_DESK_ACCESS_MODE")
 	if mode != "" && mode != "demo" && mode != "staff" {
 		log.Fatal("FRONT_DESK_ACCESS_MODE must be demo or staff")
+	}
+	if !demo && mode == "demo" {
+		log.Fatal("FRONT_DESK_ACCESS_MODE=demo needs FRONT_DESK_DEMO=1")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -85,7 +95,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	a := app{db: db, zone: zone, staffAccess: mode == "staff", demoSignIn: os.Getenv("FRONT_DESK_DEMO_STAFF_LOGIN") == "1"}
+	a := app{db: db, zone: zone, staffAccess: mode == "staff" || !demo, demoSignIn: demo && os.Getenv("FRONT_DESK_DEMO_STAFF_LOGIN") == "1", real: !demo, setup: &setupGate{}}
 	if a.demoSignIn {
 		if !a.staffAccess {
 			log.Fatal("FRONT_DESK_DEMO_STAFF_LOGIN=1 requires FRONT_DESK_ACCESS_MODE=staff")
@@ -95,6 +105,20 @@ func main() {
 		}
 		log.Print("Synthetic demo staff sign-in is enabled. It does not verify identity; never use it with real data.")
 	}
+	if a.real {
+		done, _, err := a.setupDone(ctx)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if !done {
+			if a.setup.token, err = loadSetupToken(); err != nil {
+				log.Fatal(err)
+			}
+			log.Printf("FIRST-RUN SETUP: open the app in a browser and enter this setup token: %s", a.setup.token)
+		} else {
+			clearSetupTokenFile()
+		}
+	}
 	mux := a.routes()
 	if root := os.Getenv("FRONT_DESK_WEB_DIR"); root != "" {
 		mux.Handle("/", http.FileServer(http.Dir(root)))
@@ -103,11 +127,19 @@ func main() {
 	if listen == "" {
 		listen = "127.0.0.1:8080"
 	}
-	if len(publicHosts) > 0 {
-		log.Print("Public hosts enabled. The demo sign-in does not verify identity; serve synthetic data only.")
+	var handler http.Handler = openBoundary(mux)
+	if demo {
+		handler = demoBoundary(mux)
+		if len(publicHosts) > 0 {
+			log.Print("Public hosts enabled. The demo sign-in does not verify identity; serve synthetic data only.")
+		}
 	}
-	srv := &http.Server{Addr: listen, Handler: demoBoundary(mux), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second}
-	log.Printf("Front desk demo listening on %s", listen)
+	srv := &http.Server{Addr: listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second}
+	if demo {
+		log.Printf("Front desk demo listening on %s", listen)
+	} else {
+		log.Printf("Vaidyantra listening on %s", listen)
+	}
 	log.Fatal(srv.ListenAndServe())
 }
 
@@ -204,6 +236,15 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("GET /api/scheduling-providers", a.requireStaff(scheduleRead, a.schedulingProviders))
 		mux.HandleFunc("GET /api/appointments/affected", a.requireStaff(receptionRead, a.affectedAppointments))
 		mux.HandleFunc("POST /api/appointments/{id}/reschedule", a.requireStaff(receptionWrite, a.reschedule))
+		mux.HandleFunc("GET /api/setup/status", a.setupStatus)
+		if a.real {
+			mux.HandleFunc("POST /api/setup", a.completeSetup)
+			mux.HandleFunc("POST /api/staff/login", a.passwordLogin)
+			mux.HandleFunc("POST /api/staff/password", a.requireStaff(staffSelf, a.changeOwnPassword))
+			mux.HandleFunc("GET /api/staff/accounts", a.requireStaff(staffManage, a.listAccounts))
+			mux.HandleFunc("POST /api/staff/accounts", a.requireStaff(staffManage, a.createAccount))
+			mux.HandleFunc("PATCH /api/staff/accounts/{id}", a.requireStaff(staffManage, a.updateAccount))
+		}
 		if a.demoSignIn {
 			mux.HandleFunc("GET /api/staff/demo-accounts", a.demoAccounts)
 			mux.HandleFunc("POST /api/staff/demo-login", a.demoLogin)

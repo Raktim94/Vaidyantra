@@ -1,11 +1,11 @@
-# Draft: the pinned image is published; installation in CasaOS has not been tested.
-name: vaidyantra-demo
+# Draft: installation in CasaOS has not been tested. The 0.2.0 image must be published before this works.
+name: vaidyantra
 services:
   db:
     image: postgres:18
     environment:
       POSTGRES_USER: frontdesk
-      POSTGRES_PASSWORD: change-this-demo-password
+      POSTGRES_PASSWORD: change-this-database-password
       POSTGRES_DB: frontdesk
     volumes:
       - /DATA/AppData/$AppID/postgres:/var/lib/postgresql
@@ -15,37 +15,36 @@ services:
       timeout: 5s
       retries: 20
   app:
-    image: ghcr.io/raktim94/vaidyantra:0.1.0
+    image: ghcr.io/raktim94/vaidyantra:0.2.0
     depends_on:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://frontdesk:change-this-demo-password@db:5432/frontdesk?sslmode=disable
-      FRONT_DESK_DEMO: "1"
-      FRONT_DESK_ACCESS_MODE: staff
-      FRONT_DESK_DEMO_STAFF_LOGIN: "1"
+      DATABASE_URL: postgres://frontdesk:change-this-database-password@db:5432/frontdesk?sslmode=disable
       FRONT_DESK_LISTEN: 0.0.0.0:8080
+      FRONT_DESK_DATA_DIR: /data
+    volumes:
+      - /DATA/AppData/$AppID/data:/data
     ports:
       - target: 8080
         published: "18080"
-        host_ip: 127.0.0.1
         protocol: tcp
 x-casaos:
-  id: com.raktim94.vaidyantra-demo
+  id: com.raktim94.vaidyantra
   architectures: [amd64, arm64]
   main: app
   author: Raktim Ranjit
   category: Health
   title:
-    en_US: Vaidyantra demo
+    en_US: Vaidyantra
   tagline:
-    en_US: Outpatient reception and appointment management prototype
+    en_US: Hospital reception, appointments and queue management
   description:
-    en_US: Single-facility reception demo. Not clinical software. Do not use real patient data.
+    en_US: Reception and outpatient workflow for a single facility. Open it, finish first-run setup with the setup token, then add your staff. Pre-pilot software: not validated for clinical use.
   tips:
     before_install:
-      en_US: This CasaOS manifest has not been tested in the CasaOS interface. Change the database password in both services. Demo staff sign-in does not verify identity. The port is bound to loopback only.
+      en_US: The database is reachable only by the app, but change its password (shown twice, same value in both services) before installing. After install, open the app container logs and copy the setup token printed after "FIRST-RUN SETUP", then open the app to create the administrator. Use HTTPS in front of it if it is reachable beyond your own network.
   index: /
   scheme: http
   port_map: "18080"
-  version: "0.1.0"
+  version: "0.2.0"

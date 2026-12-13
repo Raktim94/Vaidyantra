@@ -7,7 +7,9 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -29,6 +31,7 @@ const (
 	inventoryWrite  permission = "inventory.write"
 	clinicalRead    permission = "clinical.read"
 	clinicalWrite   permission = "clinical.write"
+	staffManage     permission = "staff.manage"
 )
 
 type staffPrincipal struct {
@@ -36,7 +39,9 @@ type staffPrincipal struct {
 	FacilityID string    `json:"facilityId"`
 	Role       string    `json:"role"`
 	ExpiresAt  time.Time `json:"expiresAt"`
-	instanceID string
+	// An administrator-issued password must be replaced before anything else.
+	MustChangePassword bool `json:"mustChangePassword"`
+	instanceID         string
 }
 
 type staffPrincipalKey struct{}
@@ -48,6 +53,9 @@ func requestStaffPrincipal(r *http.Request) staffPrincipal {
 
 func (p staffPrincipal) allows(required permission) bool {
 	switch p.Role {
+	case "facility_admin":
+		// Runs the facility: staff, policy, reception, stores. Clinical notes stay with doctors.
+		return required != clinicalRead && required != clinicalWrite
 	case "receptionist":
 		return required == receptionRead || required == receptionWrite || required == scheduleRead || required == staffSelf
 	case "reception_viewer":
@@ -104,9 +112,32 @@ func staffSessionCookie(token string) *http.Cookie {
 	return &http.Cookie{Name: staffCookie, Value: token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime.Seconds())}
 }
 
+// Browsers only keep a Secure cookie over HTTPS or on localhost. A clinic server
+// reached over plain HTTP on the local network gets the same cookie without the
+// Secure/__Host- prefix; put the app behind HTTPS (see docs) for anything wider.
+const staffCookiePlain = "vaidyantra-staff"
+
+func secureRequest(r *http.Request) bool {
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		return true
+	}
+	host := r.Host
+	if value, _, err := net.SplitHostPort(host); err == nil {
+		host = value
+	}
+	return host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]"
+}
+
+func staffSessionCookieFor(r *http.Request, token string) *http.Cookie {
+	if secureRequest(r) {
+		return staffSessionCookie(token)
+	}
+	return &http.Cookie{Name: staffCookiePlain, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime.Seconds())}
+}
+
 func requestSessionToken(r *http.Request) string {
 	// Ambiguous duplicate cookies must not select an arbitrary credential.
-	cookies := r.CookiesNamed(staffCookie)
+	cookies := append(r.CookiesNamed(staffCookie), r.CookiesNamed(staffCookiePlain)...)
 	if len(cookies) != 1 {
 		return ""
 	}
@@ -129,7 +160,7 @@ func readStaffSession(r *http.Request, db rowQuerier, lock bool) (staffPrincipal
 		return principal, "", pgx.ErrNoRows
 	}
 	digest := sessionDigest(token)
-	query := `SELECT s.staff_id::text, s.facility_id::text, g.role, s.expires_at, s.instance_id::text
+	query := `SELECT s.staff_id::text, s.facility_id::text, g.role, s.expires_at, a.must_change_password, s.instance_id::text
  FROM staff_sessions s JOIN staff_accounts a ON a.id = s.staff_id
  JOIN staff_grants g ON g.staff_id = s.staff_id AND g.facility_id = s.facility_id
  JOIN staff_facility f ON f.id = s.facility_id CROSS JOIN demo_instance i
@@ -139,7 +170,7 @@ func readStaffSession(r *http.Request, db rowQuerier, lock bool) (staffPrincipal
 		query += " FOR SHARE OF a, g, s"
 	}
 	err := db.QueryRow(r.Context(), query, digest[:]).Scan(
-		&principal.StaffID, &principal.FacilityID, &principal.Role, &principal.ExpiresAt, &principal.instanceID)
+		&principal.StaffID, &principal.FacilityID, &principal.Role, &principal.ExpiresAt, &principal.MustChangePassword, &principal.instanceID)
 	return principal, token, err
 }
 
@@ -185,6 +216,10 @@ func (a app) requireStaff(required permission, next http.HandlerFunc) http.Handl
 			problem(w, 403, "This staff role cannot perform this action.")
 			return
 		}
+		if principal.MustChangePassword && required != staffSelf {
+			problem(w, 403, "Change your temporary password before continuing.")
+			return
+		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			expected := csrfToken(token)
 			if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(expected)) != 1 {
@@ -211,11 +246,15 @@ func (a app) currentStaff(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
+	var facility, display *string
+	_ = a.db.QueryRow(r.Context(), `SELECT f.name, s.display_name FROM staff_facility f, staff_accounts s WHERE f.singleton AND s.id=$1::text::uuid`, principal.StaffID).Scan(&facility, &display)
 	respond(w, 200, struct {
 		staffPrincipal
-		CSRFToken string `json:"csrfToken"`
-		Instance  string `json:"instance"`
-	}{principal, csrfToken(token), principal.instanceID})
+		CSRFToken    string  `json:"csrfToken"`
+		Instance     string  `json:"instance"`
+		FacilityName *string `json:"facilityName"`
+		DisplayName  *string `json:"displayName"`
+	}{principal, csrfToken(token), principal.instanceID, facility, display})
 }
 
 func (a app) logoutStaff(w http.ResponseWriter, r *http.Request) {
@@ -225,6 +264,9 @@ func (a app) logoutStaff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cookie := staffSessionCookie("")
+	if len(r.CookiesNamed(staffCookiePlain)) > 0 {
+		cookie = &http.Cookie{Name: staffCookiePlain, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode}
+	}
 	cookie.MaxAge = -1
 	cookie.Expires = time.Unix(1, 0)
 	http.SetCookie(w, cookie)

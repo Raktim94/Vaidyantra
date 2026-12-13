@@ -2,7 +2,7 @@
 
 ## Current support boundary
 
-The current branch is a loopback-only synthetic reception demo. The default demo runs without staff authentication. The [optional staff session foundation](docs/decisions/STAFF_SESSION_FOUNDATION.md) protects API routes when enabled and has no live identity-provider integration. Use the repository with synthetic data only. Do not expose it through a public proxy or tunnel. The demo's host/origin checks are browser-boundary controls, not staff authentication.
+A real installation (the default) requires first-run setup with a one-time token, then per-person password accounts: PBKDF2-SHA-256 (600,000 iterations), a 15-minute lockout after ten wrong attempts, administrator-controlled roles, session revocation on password reset, role change and disable, and at least one enabled administrator at all times. Over plain HTTP the session cookie is not Secure: put HTTPS in front of any deployment beyond a trusted network. It has no live identity-provider integration ([staff session decision](docs/decisions/STAFF_SESSION_FOUNDATION.md)) and has not been independently audited. The loopback demo (`FRONT_DESK_DEMO=1`) is synthetic-data only: its sign-in does not verify identity and must not be exposed publicly; its host/origin checks are browser-boundary controls, not staff authentication.
 
 Use only synthetic records in the demo, tests, logs and screenshots. Read the [focused reception security decisions](docs/decisions/RECEPTION_SECURITY.md), [verification limits](VERIFICATION.md) and [pilot prerequisites](ROADMAP.md#before-a-hospital-pilot). The repository does not claim a complete security audit, compliance certification or production support.
 

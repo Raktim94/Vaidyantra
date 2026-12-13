@@ -58,3 +58,28 @@ func demoBoundary(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// openBoundary guards a real installation. It is reached by the facility's own
+// network name or address, so it does not pin the host; it still refuses
+// cross-site requests and any Origin that is not this server.
+func openBoundary(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			problem(w, http.StatusForbidden, "Cross-site access is not allowed.")
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" {
+			parsed, err := url.Parse(origin)
+			if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host != r.Host || parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+				problem(w, http.StatusForbidden, "Use the same origin as the application.")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}

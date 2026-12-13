@@ -1,5 +1,7 @@
 # AWS deployment (synthetic demo) and Amazon Bedrock
 
+> This stack runs the **evaluation demo** (`FRONT_DESK_DEMO=1`, fixed synthetic accounts). For a real facility use [`compose.yaml`](../compose.yaml) (first-run setup, no demo data) and put Caddy in front of it for HTTPS.
+
 Status: **deployed once on 13 December 2026 (see Observed below); Bedrock not verified.** Keep all data synthetic: the demo sign-in does not verify identity.
 
 ## Architecture
