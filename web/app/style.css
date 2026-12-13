@@ -174,6 +174,9 @@ footer { color: var(--muted); font-size: 12px; padding-top: 24px; }
  .tab-scroll-hint + .tabs { margin-top: 6px; }
 }
 
+@media (max-width: 540px) {
+ .catalogue-table td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--secondary); }
+}
 .duplicate-comparison { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); margin: 12px 0; }
 .duplicate-comparison > div { display: grid; gap: 4px; align-content: start; border: 1px solid var(--line); border-radius: var(--radius-control); padding: 12px; }
 .duplicate-comparison h5 { font-size: inherit; margin: 0 0 4px; }
