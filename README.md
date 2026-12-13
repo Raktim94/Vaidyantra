@@ -34,7 +34,8 @@ It is built on a Go API, PostgreSQL and a Next.js frontend, and is designed to g
 - **Appointment booking.** Choose a service and a slot (30 minutes by default). Availability reflects service capacity and the selected patient's bookings across services, and PostgreSQL makes the final decision on overlap and capacity.
 - **Arrivals and handoff.** Open the queue for a date, check a patient in, hand off a checked-in appointment, or cancel a scheduled one to release its slot. Every change is persisted with an event history in IST.
 - **Safe retries.** Booking retries recover the same appointment after a lost response. Unresolved requests survive closing the page in the same browser and origin, with an explicit retry when reception returns.
-- **Staff workspace.** Role-aware Overview, queue admission with policy, delays, rescheduling, affected-visit follow-up, message drafts, shared tasks, cancellation reviews, patient identity corrections and inventory workflows. A read-only **doctor** account sees today's handed-off patients, who is waiting at the desk and who has not arrived. It shows reception progress only, no clinical information.
+- **Staff workspace.** Role-aware Overview, queue admission with policy, delays, rescheduling, affected-visit follow-up, message drafts, shared tasks, cancellation reviews, patient identity corrections and inventory workflows. A **doctor** account sees today's handed-off patients, who is waiting at the desk and who has not arrived, and can sign one **visit note** for each handed-off visit.
+- **Signed visit note.** A doctor writes a note for a handed-off visit and signs it. The server allows one signed note per visit, records who signed it in the audit log, and PostgreSQL refuses any later edit or delete. Reception cannot read notes. The note is synthetic demo text, not a clinical record. It has no orders, diagnoses or prescriptions.
 - **Printable queue ticket.** Prints the service and facility date for an admitted visit, without patient details.
 - **AI intake assistant.** Suggests service, urgency, warning signs and a handoff note from a typed reason. The note can be copied or printed (no patient details). Deterministic safety rules always run and a model can never lower their urgency. It is advisory and never changes a record. Without a configured provider, the rules answer on their own.
 - **English and Bengali.** Core reception, Overview and intake screens follow the browser language or the saved language choice.
@@ -168,13 +169,14 @@ Vaidyantra is an outpatient reception and appointment management system in activ
 | --- | --- | --- |
 | Registration, booking, check-in and handoff | Working | Validation with a facility; real identity and production safeguards. |
 | Staff workspace, overview, follow-up, tasks and inventory | Implemented for demo roles and one facility | Broader workflows, real staff identity and complete inventory processes. |
+| Doctor visit note | One signed, immutable note per handed-off visit | No orders, diagnoses, prescriptions, doctor assignment or note search; not clinically validated. |
 | Printable queue ticket | Chromium print layout verified | A physical printer has not been tested. |
 | AI intake | Rule-backed advice works without a model; provider integrations are implemented | Live Bedrock use is unverified; clinical and Bengali wording review is needed. It does not diagnose or change records. |
 | English and Bengali | Core reception, Overview and intake screens | Some staff screens and server messages remain English; native-speaker review is pending. |
 | Hosting | Local and Docker setups documented; AWS configuration written | No live AWS deployment has been verified, and deployment is currently paused. |
 | Security and readiness | Demo sessions and server-side permission checks | Real identity provider, privacy and operational review, backups and pilot validation. |
 
-Billing, clinical consultation, a patient portal, live notifications and multi-facility operation are not implemented. Cancellation review can record an internal notification intent but sends nothing; message drafts and contact attempts do not imply delivery. The [backlog](BACKLOG.md) tracks remaining work and the [roadmap](ROADMAP.md) covers broader hospital features. There is no reliable completion percentage or date, because several items depend on owner decisions or real-world validation.
+Billing, clinical orders, diagnoses, prescriptions, a patient portal, live notifications and multi-facility operation are not implemented. Cancellation review can record an internal notification intent but sends nothing; message drafts and contact attempts do not imply delivery. The [backlog](BACKLOG.md) tracks remaining work and the [roadmap](ROADMAP.md) covers broader hospital features. There is no reliable completion percentage or date, because several items depend on owner decisions or real-world validation.
 
 ## Testing
 

@@ -811,7 +811,7 @@ test("daily briefing ranks today's counts and works without a model", { timeout:
   }
 });
 
-test("a doctor sees today's handed-off patients and cannot change anything", { timeout: 60_000 }, async () => {
+test("a doctor sees handed-off patients, signs a visit note and cannot change reception records", { timeout: 60_000 }, async () => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
@@ -834,6 +834,24 @@ test("a doctor sees today's handed-off patients and cannot change anything", { t
     await page.locator(".overview-panel", { has: page.getByRole("heading", { name: "Scheduled, not yet arrived" }) }).getByText("Demo Patient 1003").waitFor();
     assert.equal(await page.getByText("Demo Patient 1004").count(), 0, "cancelled visits are not listed");
     assert.equal(await page.getByRole("button", { name: /Check in|Hand off|Cancel/ }).count(), 0);
+    // A doctor signs one visit note for the handed-off visit. Once signed it is read-only.
+    let signedNote = null;
+    await page.route(/\/api\/appointments\/1\/visit-note$/, route => {
+      if (route.request().method() === "POST") {
+        signedNote = { id: 1, appointmentId: 1, body: JSON.parse(route.request().postData()).body, signedAt: new Date().toISOString() };
+        return route.fulfill({ status: 201, json: signedNote });
+      }
+      return signedNote ? route.fulfill({ json: signedNote }) : route.fulfill({ status: 404, json: { error: "No signed note for this visit yet." } });
+    });
+    await ready.getByRole("button", { name: "Visit note", exact: true }).click();
+    const note = page.locator(".visit-note");
+    const sign = note.getByRole("button", { name: "Sign note", exact: true });
+    await sign.waitFor();
+    assert.equal(await sign.isDisabled(), true, "an empty note cannot be signed");
+    await note.getByLabel("Note", { exact: true }).fill("Synthetic review: chest clear, follow-up in two weeks.");
+    await sign.click();
+    await note.getByText("This note cannot be changed.").waitFor();
+    assert.equal(await note.getByLabel("Note", { exact: true }).count(), 0, "a signed note has no editor");
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     // The server, not the page, denies writes.
     const api = page.context().request;

@@ -44,6 +44,13 @@ For the open issues, follow [docs/DELIVERY_PLAYBOOK.md](docs/DELIVERY_PLAYBOOK.m
 - Inventory receipts and inspection decisions are immutable and actor-attributed. Transfer dispatches serialize under the facility lock, deduct accepted central quantity, and record short receipts as discrepancies. Current balances are synthetic and expire by the facility's existing Asia/Kolkata date; there is no stock reservation, consumption, recall, discrepancy resolution or configurable location policy yet. Stock is paginated and can change between pages; it is not a point-in-time snapshot. Transfer views are limited to 200 rows. Do not close #24/#25 until all criteria are met.
 - Short-transfer discrepancies have immutable claim and resolution events. Only the current owner can resolve. Another stores manager can take over if the owner account is disabled; there is no recovery for an enabled owner who is unavailable or has lost their stores grant. A resolution note does not restore stock. Keep #24 open until that and its remaining criteria are addressed.
 
+## Visit notes (13 December 2026)
+
+- Doctors (`doctor` role) sign one note per handed-off visit: `api/visit_note.go`, `api/visit_note_schema.sql`, `web/app/staff/visit-note.tsx`. Permissions are `clinical.read` and `clinical.write`, granted only to `doctor`. Reception must stay refused (403).
+- A signed note is immutable through a trigger. Test cleanup must disable `immutable_visit_notes` for its own fixture rows only, on the disposable database. Do not weaken the trigger.
+- `staff_reception_audit.action` is widened in `visit_note_schema.sql`. Keep its list equal to the newest list: the last list is in `contact_schema.sql` plus the actions that `inventory_schema.sql` later added.
+- Appointment fixtures in Go tests need `scheduling_policy_version` and a slot inside the policy window (version 1: 08:00–18:00, 30-minute slots, Asia/Kolkata).
+
 ## Owner instruction: English only until further notice (13 December 2026)
 
 - Do not translate anything and do not add Bengali strings. Write new user-visible text in English only.
