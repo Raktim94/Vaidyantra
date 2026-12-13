@@ -254,3 +254,22 @@ textarea { font: inherit; width: 100%; min-width: 0; padding: 9px 12px; border: 
   body.printing-queue-ticket .queue-ticket-print { display: block; position: fixed; inset: 0; padding: 24px; background: white; color: black; font-size: 16pt; }
   .queue-ticket-print strong { font-size: 24pt; overflow-wrap: anywhere; }
 }
+
+/* Overview hourly chart */
+.chart-panel { margin-bottom: 20px; }
+.chips .chip[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand-ink); border-color: var(--brand); }
+.chips .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.chips .dot.status-scheduled, .hour-chart .seg-scheduled { background: var(--info); fill: var(--info); }
+.chips .dot.status-checked_in, .hour-chart .seg-checked_in { background: var(--warning); fill: var(--warning); }
+.chips .dot.status-late, .hour-chart .seg-late { background: var(--danger); fill: var(--danger); }
+.chips .dot.status-handed_off, .hour-chart .seg-handed_off { background: var(--success); fill: var(--success); }
+.hour-chart .seg-cancelled, .hour-chart .seg-no_show { fill: var(--muted); }
+.hour-chart { width: 100%; max-width: 640px; height: auto; display: block; }
+.hour-chart .hour-bar { cursor: pointer; outline: none; }
+.hour-chart .hour-bar:hover rect:not(:first-child), .hour-chart .hour-bar.selected rect:not(:first-child) { opacity: .8; }
+.hour-chart .hour-bar:focus-visible rect:first-child { stroke: var(--brand); stroke-width: 2; }
+.hour-chart .axis, .hour-chart .value { font-size: 11px; fill: var(--secondary); font-variant-numeric: tabular-nums; }
+.hour-chart .value { fill: var(--ink); font-weight: 600; }
+.hour-detail { margin-top: 12px; }
+.hour-detail ul { margin: 8px 0 0; padding: 0; list-style: none; }
+@media (prefers-reduced-motion: no-preference) { .hour-chart rect { transition: opacity .15s; } }

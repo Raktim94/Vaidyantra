@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useT } from "../i18n";
+import { TodayCharts } from "./overview-charts";
 import { facilityClock, patientLabel, services, type Service } from "../front-desk/model";
 
 type Visit = { id: number; alias: string; fullName?: string; service: Service; status: string; startsAt?: string };
@@ -90,6 +91,7 @@ export function Overview({ role, reviews, onExpired, onOpen }: { role: string; r
             {urgentReviews.slice(0, 5).map((review) => <li key={`r${review.id}`}><span className="status status-late">{t("Review")}</span> {review.alias} · {review.reason}</li>)}</ul>}
         </div>
       </div>
+      {data?.visits && data.timeZone && <TodayCharts visits={data.visits} timeZone={data.timeZone} />}
       <div className="overview-panel overview-visits"><div className="overview-visit-head"><h3>{t("Visits needing action")}</h3><button className="secondary" onClick={() => onOpen("queue")}>{t("Open queue")}</button></div>
         {!data?.visits ? <p className="help">{!busy && t("Today's appointments are unavailable.")}</p> : actionable.length === 0 ? <p className="help">{t("No visits need action right now.")}</p> :
           <ul className="overview-visit-list">{actionable.slice(0, 5).map(visit => <li key={visit.id}>

@@ -180,6 +180,8 @@ const bn: Record<string, string> = {
   "Overview": "সারসংক্ষেপ", "AI intake": "এআই ইনটেক", "Queue": "সারি", "Follow-up": "ফলো-আপ", "Patients": "রোগী",
   "Cancellation reviews": "বাতিলের পর্যালোচনা", "Policy and absences": "নীতি ও অনুপস্থিতি", "Inventory": "ইনভেন্টরি",
   // Overview
+  "Appointments by hour": "ঘণ্টা অনুযায়ী অ্যাপয়েন্টমেন্ট", "Filter by status": "অবস্থা অনুযায়ী ফিল্টার", "All": "সব", "appointments": "অ্যাপয়েন্টমেন্ট",
+  "No appointments in this hour.": "এই ঘণ্টায় কোনো অ্যাপয়েন্টমেন্ট নেই।", "Select an hour to see its visits.": "ভিজিট দেখতে একটি ঘণ্টা বেছে নিন।",
   "Synthetic single facility": "একটি কৃত্রিম সুবিধা", "Refresh figures": "সংখ্যা রিফ্রেশ করুন", "Refreshing…": "রিফ্রেশ হচ্ছে…",
   "Some summary figures could not be loaded.": "কিছু সারসংক্ষেপ সংখ্যা লোড করা যায়নি।",
   "Appointments today": "আজকের অ্যাপয়েন্টমেন্ট", "Waiting at desk": "ডেস্কে অপেক্ষায়", "Checked in or late": "চেক-ইন বা দেরিতে আসা",

@@ -664,6 +664,32 @@ test("overview shows a partial failure and keeps the visit queue usable on mobil
   }
 });
 
+test("overview hourly chart filters by status and lists an hour's visits", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+    page.setDefaultTimeout(10_000);
+    const at = (hour) => new Date(Date.now() + hour * 3_600_000).toISOString();
+    const visit = (id, alias, status, hour) => ({ id, instance: "x", alias, service: "general", startsAt: at(hour), status });
+    await page.route(/\/api\/appointments\?date=/, route => route.fulfill({ json: [
+      visit(1, "Demo Patient 1001", "scheduled", 1), visit(2, "Demo Patient 1002", "scheduled", 1),
+      visit(3, "Demo Patient 1003", "checked_in", 1), visit(4, "Demo Patient 1004", "handed_off", 3),
+    ] }));
+    await signIn(page, "Demo receptionist");
+    const panel = page.locator(".chart-panel");
+    await panel.getByRole("heading", { name: "Appointments by hour" }).waitFor();
+    assert.equal(await panel.locator(".hour-bar").count() >= 3, true);
+    await panel.getByRole("button", { name: /^All 4/ }).waitFor();
+    await panel.locator(".hour-bar", { has: page.locator("text.value", { hasText: "3" }) }).first().click();
+    await panel.getByText("Demo Patient 1003").waitFor();
+    await panel.getByRole("button", { name: /^scheduled 2/ }).click();
+    assert.equal(await panel.getByText("Demo Patient 1003").count(), 0);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  } finally {
+    await browser.close();
+  }
+});
+
 test("a doctor sees today's handed-off patients and cannot change anything", { timeout: 60_000 }, async () => {
   const browser = await chromium.launch();
   try {
