@@ -180,6 +180,10 @@ const bn: Record<string, string> = {
   "Overview": "সারসংক্ষেপ", "AI intake": "এআই ইনটেক", "Queue": "সারি", "Follow-up": "ফলো-আপ", "Patients": "রোগী",
   "Cancellation reviews": "বাতিলের পর্যালোচনা", "Policy and absences": "নীতি ও অনুপস্থিতি", "Inventory": "ইনভেন্টরি",
   // Overview
+  "Daily briefing": "দৈনিক ব্রিফিং", "Make today's briefing": "আজকের ব্রিফিং তৈরি করুন", "Refresh briefing": "ব্রিফিং রিফ্রেশ করুন", "The briefing could not be made.": "ব্রিফিং তৈরি করা যায়নি।",
+  "High": "উচ্চ", "Medium": "মাঝারি", "Info": "তথ্য", "Open": "খুলুন", "Nothing needs attention right now.": "এই মুহূর্তে কিছুতেই মনোযোগ দরকার নেই।",
+  "patients are late for their appointment": "জন রোগী অ্যাপয়েন্টমেন্টে দেরি করছেন", "cancellation reviews are overdue": "টি বাতিলের পর্যালোচনা মেয়াদোত্তীর্ণ",
+  "tasks are overdue": "টি কাজ মেয়াদোত্তীর্ণ", "patients are waiting at the desk": "জন রোগী ডেস্কে অপেক্ষা করছেন", "patients did not show up": "জন রোগী আসেননি", "patients have not arrived yet": "জন রোগী এখনও আসেননি",
   "Appointments by hour": "ঘণ্টা অনুযায়ী অ্যাপয়েন্টমেন্ট", "Filter by status": "অবস্থা অনুযায়ী ফিল্টার", "All": "সব", "appointments": "অ্যাপয়েন্টমেন্ট",
   "No appointments in this hour.": "এই ঘণ্টায় কোনো অ্যাপয়েন্টমেন্ট নেই।", "Select an hour to see its visits.": "ভিজিট দেখতে একটি ঘণ্টা বেছে নিন।",
   "Synthetic single facility": "একটি কৃত্রিম সুবিধা", "Refresh figures": "সংখ্যা রিফ্রেশ করুন", "Refreshing…": "রিফ্রেশ হচ্ছে…",

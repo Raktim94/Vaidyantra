@@ -690,6 +690,29 @@ test("overview hourly chart filters by status and lists an hour's visits", { tim
   }
 });
 
+test("daily briefing ranks today's counts and works without a model", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+    page.setDefaultTimeout(10_000);
+    const at = (hour) => new Date(Date.now() + hour * 3_600_000).toISOString();
+    const visit = (id, status) => ({ id, instance: "x", alias: `Demo Patient ${1000 + id}`, service: "general", startsAt: at(id), status });
+    await page.route(/\/api\/appointments\?date=/, route => route.fulfill({ json: [visit(1, "late"), visit(2, "checked_in"), visit(3, "scheduled")] }));
+    let sent = "";
+    page.on("request", request => { if (request.url().endsWith("/api/ai/daily-briefing")) sent = request.postData() ?? ""; });
+    await signIn(page, "Demo receptionist");
+    await page.getByRole("button", { name: "Make today's briefing" }).click();
+    const panel = page.locator(".briefing");
+    await panel.getByText("patients are late for their appointment").waitFor();
+    await panel.getByText("patients are waiting at the desk").waitFor();
+    assert.match(await panel.locator(".attention li").first().innerText(), /late/);
+    assert.equal(/Demo Patient|alias|fullName/.test(sent), false);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  } finally {
+    await browser.close();
+  }
+});
+
 test("a doctor sees today's handed-off patients and cannot change anything", { timeout: 60_000 }, async () => {
   const browser = await chromium.launch();
   try {

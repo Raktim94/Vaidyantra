@@ -122,8 +122,12 @@ Rules: never diagnose or name a condition as certain; if unsure choose the safer
 // is set, otherwise the Anthropic API when ANTHROPIC_API_KEY is set. With neither,
 // the caller falls back to the deterministic rules.
 func completeText(ctx context.Context, text, lang string) (reply, model string, err error) {
+	return completeWith(ctx, systemPrompt(lang), text)
+}
+
+func completeWith(ctx context.Context, system, text string) (reply, model string, err error) {
 	if model = os.Getenv("FRONT_DESK_BEDROCK_MODEL"); model != "" {
-		reply, err = bedrockComplete(ctx, model, systemPrompt(lang), text)
+		reply, err = bedrockComplete(ctx, model, system, text)
 		return reply, model, err
 	}
 	key := os.Getenv("ANTHROPIC_API_KEY")
@@ -134,7 +138,7 @@ func completeText(ctx context.Context, text, lang string) (reply, model string, 
 	if model == "" {
 		model = "claude-haiku-5-5"
 	}
-	body, _ := json.Marshal(map[string]any{"model": model, "max_tokens": 400, "system": systemPrompt(lang), "messages": []map[string]string{{"role": "user", "content": text}}})
+	body, _ := json.Marshal(map[string]any{"model": model, "max_tokens": 400, "system": system, "messages": []map[string]string{{"role": "user", "content": text}}})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, aiEndpoint, bytes.NewReader(body))
 	if err != nil {
 		return "", model, err
