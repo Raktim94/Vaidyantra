@@ -2,7 +2,7 @@
 
 <img src="docs/assets/hero-animated.svg" alt="Vaidyantra: hospital operations, starting at reception. Find a patient, book a time, manage arrivals." width="100%">
 
-# Vaidyantra
+# Vaidyantra — Open-Source Hospital Management Software
 
 **Open-source hospital management software, starting with outpatient reception.**
 
@@ -82,9 +82,11 @@ All patients, dates and identifiers in these images are synthetic. Reception and
 
 ### Docker (recommended)
 
-A published image is available at [`ghcr.io/raktim94/vaidyantra:0.1.0`](https://github.com/Raktim94/Vaidyantra/pkgs/container/vaidyantra), with a [Compose configuration](compose.yaml) that adds PostgreSQL.
+A published image is available at [`ghcr.io/raktim94/vaidyantra:0.1.0`](https://github.com/Raktim94/Vaidyantra/pkgs/container/vaidyantra). The [Compose configuration](compose.yaml) below builds the application from the checkout and adds PostgreSQL.
 
 ```bash
+git clone https://github.com/Raktim94/Vaidyantra.git
+cd Vaidyantra
 cp .env.example .env        # then set a unique alphanumeric database password
 docker compose up --build
 ```
@@ -122,7 +124,7 @@ Open <http://127.0.0.1:8080/staff/> and choose a synthetic account. The workspac
 | Scheduling administrator | Publishes queue policy, message templates and clinician absences; withdraws a mistaken absence or records an early return (the declaration stays on record). |
 | Receptionist | Manages the queue, delays, contact attempts, affected visits, rescheduling and message drafts, including absence-notice drafts for every affected visit. Nothing is sent. |
 | Receptionist and identity steward | Register patients and correct birth dates, phone numbers and caregiver access. Only a steward can reinstate access or link a temporary chart to a permanent one. |
-| All staff | Create shared tasks, offer them to a colleague by name (ownership moves only on acceptance), escalate overdue work and see notification intents. |
+| Receptionist and identity steward | Create shared tasks, offer them to a colleague by name (ownership moves only on acceptance), escalate overdue work and see notification intents. |
 
 Synthetic sign-in does not verify identity and is available only when its flag is enabled. Use the loopback setup above for local work. For staff API integration tests, `FRONT_DESK_ACCESS_MODE=staff` enables session and permission checks; see the [staff session decision](docs/decisions/STAFF_SESSION_FOUNDATION.md). OIDC sign-in is tracked in issue #3.
 
