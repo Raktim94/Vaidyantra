@@ -1006,3 +1006,30 @@ test("doctor selects the destination laboratory department", { timeout: 60_000 }
     assert.equal(posted.departmentId, 123);
   } finally { await browser.close(); }
 });
+
+test("pharmacist searches the approved catalogue", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+    page.setDefaultTimeout(10_000);
+    await page.route(/\/api\/pharmacy\/catalogue\?/, (route) => {
+      const query = new URL(route.request().url()).searchParams.get("query");
+      return route.fulfill({ json: query === "missing" ? [] : [{ id: 1, name: "Synthetic item", form: "tablet", strength: "10 mg", baseUnit: "tablet" }] });
+    });
+    await signIn(page, "Demo pharmacist");
+    const panel = page.getByRole("tabpanel", { name: "Pharmacy" });
+    await panel.getByText("Synthetic item").waitFor();
+    await panel.getByText(/does not confirm stock availability/).waitFor();
+    const search = panel.getByLabel("Search catalogue");
+    for (const width of [375, 768, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await search.focus();
+      assert.equal(await search.evaluate((element) => element === document.activeElement), true);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `pharmacy fits at ${width}px`);
+    }
+    await search.fill("missing");
+    await panel.getByRole("button", { name: "Search", exact: true }).click();
+    await panel.getByText("No approved catalogue items match this search.").waitFor();
+    assert.equal(await panel.getByText("Synthetic item").count(), 0);
+  } finally { await browser.close(); }
+});

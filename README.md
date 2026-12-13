@@ -203,6 +203,7 @@ Not complete: real staff sign-in, a live AWS deployment, a live Bedrock call, cl
 | --- | --- | --- |
 | Registration, booking, check-in and handoff | Working | Validation with a facility; real identity and production safeguards. |
 | Staff workspace, overview, follow-up, tasks and inventory | Implemented for demo roles and one facility | Broader workflows, real staff identity and complete inventory processes. |
+| Pharmacy | Pharmacists can search the stores-approved catalogue. | Approval does not establish stock, clinical suitability or medication status; prescribing and dispensing are not implemented. |
 | Laboratory | Doctors order a test for a handed-off visit and can choose a laboratory department; technicians collect and record results for their own department or unassigned orders if they have no department. | Three predefined tests, at most 200 recent orders displayed; no integrations or clinical validation. |
 | Doctor visit note | One signed, immutable note per handed-off visit with complaint, findings, diagnosis and plan; doctor role and matching department only | No structured diagnosis coding, prescriptions, doctor assignment or note search; not clinically validated. |
 | Catalogue import (`catalogue-csv-v1`) | Check first, row-level rejection, immutable batch history with the file's SHA-256 | Only one CSV profile; no HL7 or FHIR; synthetic catalogue only. |
