@@ -22,7 +22,7 @@ Agent tasks, in order:
 
 ## B. Should finish (visible polish)
 - [ ] Empty states and loading states on Overview and AI intake.
-- [ ] Mobile layout check at 375 px for Overview, AI intake and the language menu.
+- [x] Mobile layout check at 375 px for Overview, AI intake and the language menu.
 - [ ] Accessibility pass: focus order, contrast for the urgency colours in dark mode, `aria-live` on the AI result.
 - [x] AI daily briefing on Overview (same safety rules, advisory only).
 - [x] Printable queue ticket with facility date and service; patient details are omitted.

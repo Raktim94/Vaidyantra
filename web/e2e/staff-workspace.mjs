@@ -681,6 +681,26 @@ test("AI intake shows a loading state while the suggestion is pending", { timeou
   }
 });
 
+test("AI intake and the language menu fit a 375 px screen", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+    page.setDefaultTimeout(10_000);
+    await signIn(page, "Demo receptionist", "AI intake");
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    assert(await fits(), "intake page overflows before a result");
+    const menu = page.getByLabel("Language / ভাষা");
+    const box = await menu.boundingBox();
+    assert(box && box.x >= 0 && box.x + box.width <= 375 && box.height >= 24, "language menu is off screen or too small");
+    await page.getByLabel("Reason for visit").fill("Sudden chest pain and short of breath");
+    await page.getByRole("button", { name: "Suggest", exact: true }).click();
+    await page.locator(".ai-result").waitFor();
+    assert(await fits(), "intake page overflows with a result");
+  } finally {
+    await browser.close();
+  }
+});
+
 test("overview shows a partial failure and keeps the visit queue usable on mobile", { timeout: 60_000 }, async () => {
   const browser = await chromium.launch();
   try {
