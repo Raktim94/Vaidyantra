@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS lab_orders (
   OR (status='resulted' AND collected_by IS NOT NULL AND collected_at IS NOT NULL AND resulted_by IS NOT NULL AND resulted_at IS NOT NULL AND result IS NOT NULL AND length(btrim(result)) BETWEEN 1 AND 2000 AND octet_length(result) <= 2000))
 );
 
+-- Older orders remain unassigned and are visible to unassigned laboratory staff.
+ALTER TABLE lab_orders ADD COLUMN IF NOT EXISTS lab_department_id bigint REFERENCES facility_departments(id);
+CREATE INDEX IF NOT EXISTS lab_orders_department_status ON lab_orders(lab_department_id, status, ordered_at);
+
 ALTER TABLE staff_reception_audit DROP CONSTRAINT IF EXISTS staff_reception_audit_action_check,
  ADD CONSTRAINT staff_reception_audit_action_check CHECK (action IN (
   'patient.register', 'patient.amend_birth_date', 'patient.add_contact', 'patient.retire_contact', 'patient.reconcile', 'appointment.book', 'appointment.hold', 'appointment.checked_in',

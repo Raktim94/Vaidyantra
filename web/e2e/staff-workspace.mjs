@@ -980,3 +980,29 @@ test("doctor orders a test and laboratory staff record a result", { timeout: 60_
     await page.getByRole("region", { name: "Visit lab orders" }).locator(".lab-result").getByText("Synthetic result").waitFor();
   } finally { await browser.close(); }
 });
+
+test("doctor selects the destination laboratory department", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+    page.setDefaultTimeout(10_000);
+    let posted = null;
+    await page.route(/\/api\/appointments\?date=/, (route) => route.fulfill({ json: [{ id: 1, instance: "x", alias: "Demo Patient 1001", service: "general", startsAt: new Date().toISOString(), status: "handed_off" }] }));
+    await page.route("**/api/lab/departments", (route) => route.fulfill({ json: [{ id: 123, name: "Central laboratory" }] }));
+    await page.route("**/api/appointments/1/lab-orders", (route) => { posted = JSON.parse(route.request().postData()); return route.fulfill({ status: 201, json: { id: 1, status: "ordered" } }); });
+    await signIn(page, "Demo doctor", "Doctor view");
+    await page.getByRole("button", { name: "Visit note", exact: true }).click();
+    const lab = page.getByRole("region", { name: "Visit lab orders" });
+    const destination = lab.getByLabel("Laboratory department");
+    await destination.selectOption("123");
+    for (const width of [375, 768, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await destination.focus();
+      assert.equal(await destination.evaluate((element) => element === document.activeElement), true);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `lab destination fits at ${width}px`);
+    }
+    await lab.getByRole("button", { name: "Order test" }).click();
+    await lab.getByText("Lab test ordered.").waitFor();
+    assert.equal(posted.departmentId, 123);
+  } finally { await browser.close(); }
+});

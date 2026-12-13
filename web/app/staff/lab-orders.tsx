@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useT } from "../i18n";
 
 type Test = { code: string; name: string };
-type Order = { id: number; appointmentId: number; patient: string; testCode: string; status: string; result: string | null; orderedAt: string; collectedAt: string | null; resultedAt: string | null };
+type Order = { id: number; appointmentId: number; patient: string; testCode: string; department: string | null; status: string; result: string | null; orderedAt: string; collectedAt: string | null; resultedAt: string | null };
 type Props = { instance: string; csrf: string; onExpired: () => void; appointmentId?: number };
 
 // The API controls who can order, collect and result. This view never accepts a role from the browser.
@@ -12,6 +12,8 @@ export function LabOrders({ instance, csrf, onExpired, appointmentId }: Props) {
   const { t } = useT();
   const [catalogue, setCatalogue] = useState<Test[]>([]);
   const [orders, setOrders] = useState<Order[] | null>(null);
+  const [departments, setDepartments] = useState<{ id: number; name: string }[]>([]);
+  const [department, setDepartment] = useState("");
   const [choice, setChoice] = useState("");
   const [result, setResult] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
@@ -22,14 +24,15 @@ export function LabOrders({ instance, csrf, onExpired, appointmentId }: Props) {
   async function load() {
     setError("");
     try {
-      const [catalogueResponse, orderResponse] = await Promise.all([
+      const [catalogueResponse, orderResponse, departmentResponse] = await Promise.all([
         fetch("/api/lab/catalogue", { cache: "no-store" }),
         fetch(`/api/lab/orders${doctor ? `?appointmentId=${appointmentId}` : ""}`, { cache: "no-store" }),
+        fetch("/api/lab/departments", { cache: "no-store" }),
       ]);
-      if (catalogueResponse.status === 401 || orderResponse.status === 401) { onExpired(); return; }
-      if (!catalogueResponse.ok || !orderResponse.ok) throw new Error();
+      if ([catalogueResponse, orderResponse, departmentResponse].some((response) => response.status === 401)) { onExpired(); return; }
+      if (!catalogueResponse.ok || !orderResponse.ok || !departmentResponse.ok) throw new Error();
       const tests: Test[] = await catalogueResponse.json();
-      setCatalogue(tests); setChoice((current) => current || tests[0]?.code || ""); setOrders(await orderResponse.json());
+      setCatalogue(tests); setDepartments(await departmentResponse.json()); setChoice((current) => current || tests[0]?.code || ""); setOrders(await orderResponse.json());
     } catch { setError(t("Lab orders could not be loaded. Try again.")); }
   }
   useEffect(() => { void load(); }, [appointmentId]);
@@ -51,9 +54,9 @@ export function LabOrders({ instance, csrf, onExpired, appointmentId }: Props) {
       <button type="button" className="secondary" disabled={busy} onClick={() => void load()}>{t("Refresh")}</button></div>
     {error && <p role="alert" className="error">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    {doctor && <div className="inline-fields"><label>{t("Test")}<select value={choice} onChange={(event) => setChoice(event.target.value)}>{catalogue.map((item) => <option key={item.code} value={item.code}>{t(item.name)}</option>)}</select></label><button type="button" disabled={busy || !choice} onClick={() => void send(`/api/appointments/${appointmentId}/lab-orders`, { testCode: choice }, "Lab test ordered.")}>{busy ? t("Saving…") : t("Order test")}</button></div>}
+    {doctor && <><div className="inline-fields"><label>{t("Test")}<select value={choice} onChange={(event) => setChoice(event.target.value)}>{catalogue.map((item) => <option key={item.code} value={item.code}>{t(item.name)}</option>)}</select></label><label>{t("Laboratory department")}<select value={department} onChange={(event) => setDepartment(event.target.value)}><option value="">{t("Unassigned laboratory")}</option>{departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><button type="button" disabled={busy || !choice || orders === null} onClick={() => void send(`/api/appointments/${appointmentId}/lab-orders`, { testCode: choice, ...(department ? { departmentId: Number(department) } : {}) }, "Lab test ordered.")}>{busy ? t("Saving…") : t("Order test")}</button></div><p className="help">{t("Unassigned orders are visible to laboratory staff without a department.")}</p></>}
     {orders === null ? <p role="status">{t("Loading lab orders…")}</p> : orders.length === 0 ? <p className="empty-state">{t("No lab orders yet.")}</p> : <ul className="lab-order-list">{orders.map((order) => <li key={order.id}>
-      <div className="lab-order-header"><div><strong>{t(testName(order.testCode))}</strong>{!doctor && <span className="cell-meta">{order.patient} · {t("Visit")} {order.appointmentId}</span>}</div><span className="lab-status">{t(order.status)}</span></div>
+      <div className="lab-order-header"><div><strong>{t(testName(order.testCode))}</strong><span className="cell-meta">{order.department ?? t("Unassigned laboratory")}</span>{!doctor && <span className="cell-meta">{order.patient} · {t("Visit")} {order.appointmentId}</span>}</div><span className="lab-status">{t(order.status)}</span></div>
       <p className="help">{t("Ordered")} {new Date(order.orderedAt).toLocaleString()}{order.collectedAt ? ` · ${t("Collected")} ${new Date(order.collectedAt).toLocaleString()}` : ""}{order.resultedAt ? ` · ${t("Resulted")} ${new Date(order.resultedAt).toLocaleString()}` : ""}</p>
       {order.result && <p className="lab-result"><strong>{t("Result")}</strong><br />{order.result}</p>}
       {!doctor && order.status === "ordered" && <button type="button" disabled={busy} onClick={() => void send(`/api/lab/orders/${order.id}/actions`, { action: "collect" }, "Sample marked collected.")}>{t("Mark collected")}</button>}
