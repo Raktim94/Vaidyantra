@@ -4,6 +4,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { useResource } from "../front-desk/api";
 import { facilityClock, patientLabel, services, type Appointment, type SchedulingPolicy } from "../front-desk/model";
 import { PersonSelect, useDirectory } from "./directory";
+import { useT } from "../i18n";
 
 type Task = { id: number; kind: string; title: string; appointmentId: number | null; ownerStaffId: string; pendingOwnerId: string | null; escalationStaffId: string | null; status: string; dueAt: string; overdue: boolean; escalatedAt: string | null; evidence: string | null; version: number };
 type Intent = { id: number; taskId: number; purpose: string; state: string; attempts: number; reviewCycle: number };
@@ -13,6 +14,7 @@ const words = (value: string) => value.replaceAll("_", " ");
 // Shared work with explicit ownership. An offer moves nothing until the receiver
 // accepts, and notification intents are shown as intents: nothing is delivered.
 export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string; instance: string; csrf: string; onExpired: () => void }) {
+  const { t } = useT();
   const keys = useRef(new Map<string, string>());
   const [status, setStatus] = useState("open");
   const [mine, setMine] = useState(true);
@@ -86,54 +88,54 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
       "Task created.", () => { setTitle(""); setDue(""); setAppointmentId(""); setEscalation(""); });
   }
 
-  return <section aria-labelledby="tasks-heading"><h2 id="tasks-heading">Shared tasks</h2>
-    <p>Signed in as {nameOf(staffId)}. Notification intents are recorded but never sent.</p>{directoryError && <p role="alert">{directoryError}</p>}
+  return <section aria-labelledby="tasks-heading"><h2 id="tasks-heading">{t("Shared tasks")}</h2>
+    <p>{t("Signed in as {name}. Notification intents are recorded but never sent.", { name: nameOf(staffId) })}</p>{directoryError && <p role="alert">{directoryError}</p>}
     <form onSubmit={create}>
-      <label>Task type <select value={kind} onChange={(event) => setKind(event.target.value)}>{["callback", "handoff", "follow_up", "other"].map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label>
-      <label>Title <input value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} required /></label>
-      <label>Due <input type="datetime-local" value={due} onChange={(event) => setDue(event.target.value)} required /></label>
+      <label>{t("Task type")} <select value={kind} onChange={(event) => setKind(event.target.value)}>{["callback", "handoff", "follow_up", "other"].map((item) => <option key={item} value={item}>{t(words(item))}</option>)}</select></label>
+      <label>{t("Title")} <input value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} required /></label>
+      <label>{t("Due")} <input type="datetime-local" value={due} onChange={(event) => setDue(event.target.value)} required /></label>
       <details onToggle={(event) => { if (event.currentTarget.open) setVisitPickerOpen(true); }}>
-        <summary>{chosenVisit ? "Visit: " + patientLabel(chosenVisit) : "Attach an appointment (optional)"}</summary>
-        <label>Visit date <input type="date" value={date ?? ""} onChange={(event) => { setVisitDate(event.target.value); setAppointmentId(""); }} /></label>
-        <div className="field"><label htmlFor="task-appointment">Appointment</label><select id="task-appointment" value={appointmentId} disabled={!visits.ready} onChange={(event) => setAppointmentId(event.target.value)}>
-          <option value="">No appointment</option>
+        <summary>{chosenVisit ? t("Visit") + ": " + patientLabel(chosenVisit) : t("Attach an appointment (optional)")}</summary>
+        <label>{t("Visit date")} <input type="date" value={date ?? ""} onChange={(event) => { setVisitDate(event.target.value); setAppointmentId(""); }} /></label>
+        <div className="field"><label htmlFor="task-appointment">{t("Appointment")}</label><select id="task-appointment" value={appointmentId} disabled={!visits.ready} onChange={(event) => setAppointmentId(event.target.value)}>
+          <option value="">{t("No appointment")}</option>
           {options.map(visit => <option key={visit.id} value={visit.id}>{patientLabel(visit)} · {clock?.time(new Date(visit.startsAt))} · {services[visit.service]}</option>)}
         </select></div>
-        {(policy.error || visits.error) && <p role="alert">Appointments could not load. Choose another date or refresh the workspace.</p>}
-        {visits.ready && !options.length && <p>No appointments for this date.</p>}
+        {(policy.error || visits.error) && <p role="alert">{t("Appointments could not load. Choose another date or refresh the workspace.")}</p>}
+        {visits.ready && !options.length && <p>{t("No appointments for this date.")}</p>}
       </details>
-      <PersonSelect label="Escalation contact (optional)" value={escalation} onChange={setEscalation} people={people} exclude={staffId} emptyLabel="No escalation contact" />
-      <button disabled={busy || !title.trim() || !due || Boolean(appointmentId && !chosenVisit)}>Create task</button>
+      <PersonSelect label={t("Escalation contact (optional)")} value={escalation} onChange={setEscalation} people={people} exclude={staffId} emptyLabel={t("No escalation contact")} />
+      <button disabled={busy || !title.trim() || !due || Boolean(appointmentId && !chosenVisit)}>{t("Create task")}</button>
     </form>
     <form onSubmit={(event) => { event.preventDefault(); void load(); }}>
-      <label>Show <select value={status} onChange={(event) => setStatus(event.target.value)}><option value="open">Open</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></label>
-      <label><input type="checkbox" checked={mine} onChange={(event) => setMine(event.target.checked)} /> Only tasks involving me</label>
-      <button disabled={busy}>Load tasks</button>
+      <label>{t("Show")} <select value={status} onChange={(event) => setStatus(event.target.value)}><option value="open">{t("open")}</option><option value="completed">{t("completed")}</option><option value="cancelled">{t("cancelled")}</option></select></label>
+      <label><input type="checkbox" checked={mine} onChange={(event) => setMine(event.target.checked)} /> {t("Only tasks involving me")}</label>
+      <button disabled={busy}>{t("Load tasks")}</button>
     </form>
-    {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
+    {error && <p role="alert">{t(error)}</p>}{message && <p role="status">{t(message)}</p>}
     {tasks && <>
-      <label>Note (required to complete or cancel) <input value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} /></label>
-      <PersonSelect label="Colleague for handoff or escalation" value={receiver} onChange={setReceiver} people={people} exclude={staffId} emptyLabel="Choose a colleague" />
-      {tasks.length === 0 ? <p>No tasks.</p> : <ul>{tasks.map((task) => {
+      <label>{t("Note (required to complete or cancel)")} <input value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} /></label>
+      <PersonSelect label={t("Colleague for handoff or escalation")} value={receiver} onChange={setReceiver} people={people} exclude={staffId} emptyLabel={t("Choose a colleague")} />
+      {tasks.length === 0 ? <p>{t("No tasks.")}</p> : <ul>{tasks.map((task) => {
         const owner = task.ownerStaffId === staffId, offered = task.pendingOwnerId === staffId, open = task.status === "open";
-        return <li key={task.id}><strong>{task.title}</strong> · {words(task.kind)} · {task.status} · due {new Date(task.dueAt).toLocaleString()}{task.overdue ? " (overdue)" : ""}
-          {" "}· owner {owner ? "you" : nameOf(task.ownerStaffId)} · escalation contact {task.escalationStaffId ? nameOf(task.escalationStaffId) : "none"}{task.pendingOwnerId && <> · offered to {offered ? "you" : nameOf(task.pendingOwnerId)}</>}{task.escalatedAt && <> · escalated</>}{task.evidence && <> · {task.evidence}</>}
+        return <li key={task.id}><strong>{task.title}</strong> · {t(words(task.kind))} · {t(task.status)} · {t("due")} {new Date(task.dueAt).toLocaleString()}{task.overdue ? " (" + t("overdue") + ")" : ""}
+          {" "}· {t("owner")} {owner ? t("you") : nameOf(task.ownerStaffId)} · {t("escalation contact")} {task.escalationStaffId ? nameOf(task.escalationStaffId) : t("none")}{task.pendingOwnerId && <> · {t("offered to")} {offered ? t("you") : nameOf(task.pendingOwnerId)}</>}{task.escalatedAt && <> · {t("escalated")}</>}{task.evidence && <> · {task.evidence}</>}
           {open && <>
-            {owner && !task.pendingOwnerId && <button className="secondary" disabled={busy || !receiver.trim()} onClick={() => act(task, "handoff", "Handoff offered. You stay accountable until it is accepted.", { targetStaffId: receiver.trim() })}>Offer handoff</button>}
-            {owner && task.pendingOwnerId && <button className="secondary" disabled={busy} onClick={() => act(task, "withdraw", "Offer withdrawn.")}>Withdraw offer</button>}
-            {offered && <><button disabled={busy} onClick={() => act(task, "accept", "Task accepted. You are now accountable.")}>Accept</button><button className="secondary" disabled={busy} onClick={() => act(task, "decline", "Offer declined.")}>Decline</button></>}
-            {owner && <button className="secondary" disabled={busy || !receiver.trim() || receiver === task.escalationStaffId} onClick={() => act(task, "change_escalation", "Escalation contact changed. Escalate again when needed.", { targetStaffId: receiver.trim() })}>Set escalation contact to selected colleague</button>}
-            {owner && (task.overdue || task.pendingOwnerId) && task.escalationStaffId && !task.escalatedAt && <button className="secondary" disabled={busy} onClick={() => act(task, "escalate", "Escalation recorded for the contact.")}>Escalate</button>}
-            {owner && <button disabled={busy || !note.trim()} onClick={() => act(task, "complete", "Task completed.")}>Complete</button>}
-            <button className="secondary" disabled={busy || !note.trim()} onClick={() => { if (window.confirm(`Cancel "${task.title}"?`)) act(task, "cancel", "Task cancelled."); }}>Cancel task</button>
+            {owner && !task.pendingOwnerId && <button className="secondary" disabled={busy || !receiver.trim()} onClick={() => act(task, "handoff", "Handoff offered. You stay accountable until it is accepted.", { targetStaffId: receiver.trim() })}>{t("Offer handoff")}</button>}
+            {owner && task.pendingOwnerId && <button className="secondary" disabled={busy} onClick={() => act(task, "withdraw", "Offer withdrawn.")}>{t("Withdraw offer")}</button>}
+            {offered && <><button disabled={busy} onClick={() => act(task, "accept", "Task accepted. You are now accountable.")}>{t("Accept")}</button><button className="secondary" disabled={busy} onClick={() => act(task, "decline", "Offer declined.")}>{t("Decline")}</button></>}
+            {owner && <button className="secondary" disabled={busy || !receiver.trim() || receiver === task.escalationStaffId} onClick={() => act(task, "change_escalation", "Escalation contact changed. Escalate again when needed.", { targetStaffId: receiver.trim() })}>{t("Set escalation contact to selected colleague")}</button>}
+            {owner && (task.overdue || task.pendingOwnerId) && task.escalationStaffId && !task.escalatedAt && <button className="secondary" disabled={busy} onClick={() => act(task, "escalate", "Escalation recorded for the contact.")}>{t("Escalate")}</button>}
+            {owner && <button disabled={busy || !note.trim()} onClick={() => act(task, "complete", "Task completed.")}>{t("Complete")}</button>}
+            <button className="secondary" disabled={busy || !note.trim()} onClick={() => { if (window.confirm(t("Cancel \"{title}\"?", { title: task.title }))) act(task, "cancel", "Task cancelled."); }}>{t("Cancel task")}</button>
           </>}
         </li>; })}</ul>}
-      <h3>Notification intents for you</h3>
-      {inbox.length === 0 ? <p>None waiting.</p> : <ul>{inbox.map((item) => <li key={item.id}>Task {item.taskId} · {words(item.purpose)} · {item.state}
-        <button className="secondary" disabled={busy || item.state === "review"} onClick={() => void send(`/api/task-notifications/${item.id}/acknowledge`, null, "Acknowledged.", () => {}, false)}>Acknowledge</button></li>)}</ul>}
-      <h3>Notifications waiting for your review</h3>
-      {review.length === 0 ? <p>None waiting.</p> : <ul>{review.map((item) => <li key={item.id}>Task {item.taskId} · {words(item.purpose)} · {item.attempts} failed attempts
-        <button disabled={busy} onClick={() => void send(`/api/task-notifications/${item.id}/requeue`, { reviewCycle: item.reviewCycle }, "Requeued for a fresh run of attempts.", () => {})}>Requeue</button></li>)}</ul>}
+      <h3>{t("Notification intents for you")}</h3>
+      {inbox.length === 0 ? <p>{t("None waiting.")}</p> : <ul>{inbox.map((item) => <li key={item.id}>{t("Task")} {item.taskId} · {t(words(item.purpose))} · {t(item.state)}
+        <button className="secondary" disabled={busy || item.state === "review"} onClick={() => void send(`/api/task-notifications/${item.id}/acknowledge`, null, "Acknowledged.", () => {}, false)}>{t("Acknowledge")}</button></li>)}</ul>}
+      <h3>{t("Notifications waiting for your review")}</h3>
+      {review.length === 0 ? <p>{t("None waiting.")}</p> : <ul>{review.map((item) => <li key={item.id}>{t("Task")} {item.taskId} · {t(words(item.purpose))} · {t("{n} failed attempts", { n: item.attempts })}
+        <button disabled={busy} onClick={() => void send(`/api/task-notifications/${item.id}/requeue`, { reviewCycle: item.reviewCycle }, "Requeued for a fresh run of attempts.", () => {})}>{t("Requeue")}</button></li>)}</ul>}
     </>}
   </section>;
 }

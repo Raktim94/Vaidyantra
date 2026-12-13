@@ -629,6 +629,11 @@ test("language follows the browser preference and can be changed from the menu",
     await page.getByRole("button", { name: "ফলো-আপ লোড করুন" }).click();
     await page.getByText("কোনো অমীমাংসিত বিলম্ব নেই।").waitFor();
     await page.getByText("পুনরায় যোগাযোগের কাজ নেই।").waitFor();
+    await page.getByRole("tab", { name: "কাজ", exact: true }).click();
+    await page.getByRole("heading", { name: "যৌথ কাজ" }).waitFor();
+    await page.getByRole("button", { name: "কাজ তৈরি করুন" }).waitFor();
+    await page.getByRole("button", { name: "কাজ লোড করুন" }).click();
+    await page.getByRole("heading", { name: "আপনার জন্য বিজ্ঞপ্তির অনুরোধ" }).waitFor();
     // The menu overrides the browser preference and the choice is remembered.
     await page.getByLabel("Language / ভাষা").selectOption("en");
     await page.getByRole("tab", { name: "Overview" }).waitFor();
