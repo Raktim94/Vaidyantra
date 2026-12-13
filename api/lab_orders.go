@@ -54,7 +54,7 @@ func (a app) listLabOrders(w http.ResponseWriter, r *http.Request) {
 		}
 		visitID = id
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT o.id,o.appointment_id,p.alias,o.test_code,o.status,o.result,o.ordered_by::text,o.ordered_at,o.collected_by::text,o.collected_at,o.resulted_by::text,o.resulted_at FROM lab_orders o JOIN appointments a ON a.id=o.appointment_id JOIN patients p ON p.id=a.patient_id WHERE ($1::bigint=0 OR o.appointment_id=$1) ORDER BY o.ordered_at DESC,o.id DESC LIMIT 200`, visitID)
+	rows, err := a.db.Query(r.Context(), `SELECT o.id,o.appointment_id,p.alias,o.test_code,o.status,o.result,o.ordered_by::text,o.ordered_at,o.collected_by::text,o.collected_at,o.resulted_by::text,o.resulted_at FROM lab_orders o JOIN appointments a ON a.id=o.appointment_id JOIN patients p ON p.id=a.patient_id WHERE ($1::bigint=0 OR o.appointment_id=$1) AND ($2::text = '' OR EXISTS (SELECT 1 FROM staff_grants g WHERE g.staff_id::text=$2 AND g.department_id IS NOT DISTINCT FROM a.department_id)) ORDER BY o.ordered_at DESC,o.id DESC LIMIT 200`, visitID, doctorScope(r))
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -102,6 +102,9 @@ func (a app) createLabOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
+	if !doctorVisitAccess(w, r, tx, id) {
+		return
+	}
 	var status string
 	err := tx.QueryRow(r.Context(), `SELECT status FROM appointments WHERE id=$1 FOR SHARE`, id).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {

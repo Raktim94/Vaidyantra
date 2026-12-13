@@ -27,6 +27,17 @@ func parseVisitID(r *http.Request) (int64, bool) {
 	return id, err == nil && id > 0
 }
 
+// Clinical notes are never available in anonymous reception demo mode.
+func (a app) requireClinicalStaff(required permission, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !a.staffAccess {
+			problem(w, http.StatusForbidden, "Staff access is required for clinical notes.")
+			return
+		}
+		a.requireStaff(required, next)(w, r)
+	}
+}
+
 // GET returns the signed note, or 404 while the visit has none.
 func (a app) getVisitNote(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseVisitID(r)
@@ -34,8 +45,11 @@ func (a app) getVisitNote(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Select a valid visit.")
 		return
 	}
+	if !doctorVisitAccess(w, r, a.db, id) {
+		return
+	}
 	var note visitNote
-	err := a.db.QueryRow(r.Context(), `SELECT id, appointment_id, body, signed_at FROM visit_notes WHERE appointment_id=$1`, id).
+	err := a.db.QueryRow(r.Context(), `SELECT n.id, n.appointment_id, n.body, n.signed_at FROM visit_notes n JOIN appointments a ON a.id=n.appointment_id JOIN staff_grants g ON g.staff_id=$2::text::uuid AND g.facility_id=$3::text::uuid WHERE n.appointment_id=$1 AND a.department_id IS NOT DISTINCT FROM g.department_id`, id, requestStaffPrincipal(r).StaffID, requestStaffPrincipal(r).FacilityID).
 		Scan(&note.ID, &note.AppointmentID, &note.Body, &note.SignedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 404, "No signed note for this visit yet.")
@@ -90,6 +104,9 @@ func (a app) signVisitNote(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(ctx)
 	actor := requestStaffPrincipal(r).StaffID
+	if !doctorVisitAccess(w, r, tx, id) {
+		return
+	}
 
 	var saved visitNote
 	err := tx.QueryRow(ctx, `SELECT id, appointment_id, body, signed_at FROM visit_notes WHERE instance_id=$1::text::uuid AND author_staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).

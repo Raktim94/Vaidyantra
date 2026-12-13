@@ -51,7 +51,7 @@ export function DoctorView({ csrf, onExpired }: { csrf: string; onExpired: () =>
   return <section aria-labelledby="doctor-heading">
     <div className="overview-head"><div><h2 id="doctor-heading">{t("Doctor view")}</h2><p>{data ? `${t("Facility date")} ${data.policy.today}${clock ? " · " + clock.name : ""}` : t("Today's visits")}</p></div>
       <button className="secondary" disabled={busy} onClick={() => void load()}>{busy ? t("Refreshing…") : t("Refresh figures")}</button></div>
-    <p className="help">{t("A handoff records reception progress, not a consultation. For a handed-off visit you can sign one visit note. Reception cannot read these notes.")}</p>
+    <p className="help">{t("A handoff records reception progress, not a consultation. This view shows visits assigned to your department. If you have no department, it shows unassigned visits. Reception cannot read visit notes.")}</p>
     {error && <p role="alert" className="error">{error}</p>}
     {busy && !data && <p role="status">{t("Loading today's visits…")}</p>}
     {data && <>
