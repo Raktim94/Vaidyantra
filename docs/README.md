@@ -1,6 +1,6 @@
 # Documentation
 
-Start with the [current release brief](../requirements/PROJECT_REQUIREMENTS.md) and [demo setup](../README.md#run-the-demo). The implementation is outpatient reception for one synthetic facility; the wider hospital platform remains a proposal.
+Start with the [current release brief](../requirements/PROJECT_REQUIREMENTS.md) and [quick start](../README.md#quick-start). The implementation is outpatient reception for one synthetic facility; the wider hospital platform remains a proposal.
 
 ## Implemented reception
 
