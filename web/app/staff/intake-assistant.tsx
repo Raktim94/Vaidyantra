@@ -40,6 +40,7 @@ export function IntakeAssistant({ csrf, onExpired, onOpen }: { csrf: string; onE
     <p>{t("Type why the patient is visiting. The assistant suggests a service, an urgency and a handoff note. Staff make the decision. Do not type names or phone numbers.")}</p>
     <form onSubmit={(event) => { event.preventDefault(); void suggest(); }}>
       <label>{t("Reason for visit")}<textarea rows={3} maxLength={500} value={text} onChange={(event) => setText(event.target.value)} placeholder={t("For example: fever and cough since yesterday")} /></label>
+      <p className="help" aria-live="off">{text.length} / 500</p>
       <button disabled={busy || text.trim().length < 3}>{busy ? t("Thinking…") : t("Suggest")}</button>
     </form>
     <div className="chips" aria-label={t("Examples")}>{examples.map((example) => <button key={example} type="button" className="secondary chip" disabled={busy} onClick={() => { setText(t(example)); void suggest(t(example)); }}>{t(example)}</button>)}</div>

@@ -721,6 +721,20 @@ test("AI intake result can be printed as a handoff note without patient details"
   }
 });
 
+test("AI intake shows how much of the 500 character limit is used", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10_000);
+    await signIn(page, "Demo receptionist", "AI intake");
+    await page.getByText("0 / 500").waitFor();
+    await page.getByLabel("Reason for visit").fill("Mild cough");
+    await page.getByText("10 / 500").waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
 test("overview shows a partial failure and keeps the visit queue usable on mobile", { timeout: 60_000 }, async () => {
   const browser = await chromium.launch();
   try {
