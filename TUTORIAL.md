@@ -4,7 +4,7 @@ This walkthrough uses synthetic data in the loopback demo. Vaidyantra is a proto
 
 ## Start the demo
 
-Follow the prerequisites and startup commands in [Run the hospital reception demo](README.md#run-the-hospital-reception-demo). Open `http://localhost:8080` on the same machine. The default demo has one synthetic facility in India Standard Time and no browser sign-in.
+Follow the prerequisites and startup commands in [Quick start](README.md#quick-start). Open `http://localhost:8080` on the same machine. The default demo has one synthetic facility in India Standard Time and no browser sign-in.
 
 ![Desktop reception workspace with patient lookup, booking and a synthetic appointment queue](docs/assets/reception-desktop.png)
 
