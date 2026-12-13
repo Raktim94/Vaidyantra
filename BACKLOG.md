@@ -26,7 +26,7 @@ Agent tasks, in order:
 - [ ] Accessibility pass: focus order, contrast for the urgency colours in dark mode, `aria-live` on the AI result.
 - [ ] AI daily briefing on Overview (same safety rules, advisory only).
 - [x] Printable queue ticket with facility date and service; patient details are omitted.
-- [ ] Read-only doctor view of today's handed-off patients.
+- [x] Read-only doctor view of today's handed-off patients (`doctor` role, Doctor view tab).
 
 ## C. Later (not for the MVP)
 Real staff sign-in (OIDC), doctor and room records, live reminders, billing, dedicated walk-in intake, multi-facility policy, audit export. See `ROADMAP.md`.

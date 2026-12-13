@@ -662,3 +662,39 @@ test("overview shows a partial failure and keeps the visit queue usable on mobil
     await browser.close();
   }
 });
+
+test("a doctor sees today's handed-off patients and cannot change anything", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+    page.setDefaultTimeout(10_000);
+    const at = (hour) => new Date(Date.now() + hour * 3_600_000).toISOString();
+    const visit = (id, alias, fullName, status, hour, extra = {}) => ({ id, instance: "x", alias, fullName, service: "general", startsAt: at(hour), status, ...extra });
+    await page.route(/\/api\/appointments\?date=/, route => route.fulfill({ json: [
+      visit(1, "Demo Patient 1001", "Anita Sharma", "handed_off", -2),
+      visit(2, "Demo Patient 1002", "Ravi Das", "checked_in", -1, { waitingSince: at(-0.5) }),
+      visit(3, "Demo Patient 1003", undefined, "scheduled", 2),
+      visit(4, "Demo Patient 1004", undefined, "cancelled", 1),
+    ] }));
+    await signIn(page, "Demo doctor");
+    assert.deepEqual(await page.getByRole("tab").allInnerTexts(), ["Overview", "Doctor view"]);
+    await openTab(page, "Doctor view");
+    const ready = page.locator(".overview-panel", { has: page.getByRole("heading", { name: "Handed off to you" }) });
+    await ready.getByText("Anita Sharma · Demo Patient 1001").waitFor();
+    assert.equal(await ready.getByText("Ravi Das").count(), 0);
+    await page.locator(".overview-panel", { has: page.getByRole("heading", { name: "Checked in at the desk" }) }).getByText("Ravi Das").waitFor();
+    await page.locator(".overview-panel", { has: page.getByRole("heading", { name: "Scheduled, not yet arrived" }) }).getByText("Demo Patient 1003").waitFor();
+    assert.equal(await page.getByText("Demo Patient 1004").count(), 0, "cancelled visits are not listed");
+    assert.equal(await page.getByRole("button", { name: /Check in|Hand off|Cancel/ }).count(), 0);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    // The server, not the page, denies writes.
+    const api = page.context().request;
+    const session = await (await api.get(`${baseURL}/api/staff/session`)).json();
+    const headers = { ...json, "X-CSRF-Token": session.csrfToken, "Demo-Instance": session.instance, "Idempotency-Key": "doctor-denied" };
+    assert.equal((await api.post(`${baseURL}/api/patients`, { headers, data: { code: "6601" } })).status(), 403);
+    assert.equal((await api.get(`${baseURL}/api/outpatient-queue`)).status(), 200);
+    assert.equal((await api.get(`${baseURL}/api/inventory/items`)).status(), 403);
+  } finally {
+    await browser.close();
+  }
+});

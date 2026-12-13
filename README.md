@@ -32,7 +32,7 @@ It is built on a Go API, PostgreSQL and a Next.js frontend, and is designed to g
 - **Appointment booking.** Choose a service and a slot (30 minutes by default). Availability reflects service capacity and the selected patient's bookings across services, and PostgreSQL makes the final decision on overlap and capacity.
 - **Arrivals and handoff.** Open the queue for a date, check a patient in, hand off a checked-in appointment, or cancel a scheduled one to release its slot. Every change is persisted with an event history in IST.
 - **Safe retries.** Booking retries recover the same appointment after a lost response. Unresolved requests survive closing the page in the same browser and origin, with an explicit retry when reception returns.
-- **Staff workspace.** Role-aware Overview, queue admission with policy, delays, rescheduling, affected-visit follow-up, message drafts, shared tasks, cancellation reviews, patient identity corrections and inventory workflows.
+- **Staff workspace.** Role-aware Overview, queue admission with policy, delays, rescheduling, affected-visit follow-up, message drafts, shared tasks, cancellation reviews, patient identity corrections and inventory workflows. A read-only **doctor** account sees today's handed-off patients, who is waiting at the desk and who has not arrived. It shows reception progress only, no clinical information.
 - **Printable queue ticket.** Prints the service and facility date for an admitted visit, without patient details.
 - **AI intake assistant.** Suggests service, urgency, warning signs and a handoff note from a typed reason. Deterministic safety rules always run and a model can never lower their urgency. It is advisory and never changes a record. Without a configured provider, the rules answer on their own.
 - **English and Bengali.** Core reception, Overview and intake screens follow the browser language or the saved language choice.
@@ -117,7 +117,7 @@ Start the server with staff sessions and the synthetic sign-in:
 FRONT_DESK_DEMO=1 FRONT_DESK_ACCESS_MODE=staff FRONT_DESK_DEMO_STAFF_LOGIN=1 FRONT_DESK_WEB_DIR=../web/out go run .
 ```
 
-Open <http://127.0.0.1:8080/staff/> and choose a synthetic account. The workspace shows tabs for the signed-in role (Overview, AI intake, queue, follow-up, patients, tasks, cancellation reviews, inventory, policy and absences). Arrow keys switch tabs, and an address such as `/staff/#patients` links straight to one.
+Open <http://127.0.0.1:8080/staff/> and choose a synthetic account. The workspace shows tabs for the signed-in role (Overview, AI intake, queue, follow-up, patients, tasks, cancellation reviews, doctor view, inventory, policy and absences). Arrow keys switch tabs, and an address such as `/staff/#patients` links straight to one.
 
 | Role | What it covers |
 | --- | --- |

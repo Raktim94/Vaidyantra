@@ -357,3 +357,17 @@ func TestDemoStaffSignIn(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDoctorIsReadOnly(t *testing.T) {
+	doctor := staffPrincipal{Role: "doctor"}
+	for _, p := range []permission{receptionRead, scheduleRead, staffSelf} {
+		if !doctor.allows(p) {
+			t.Fatalf("doctor must be allowed %s", p)
+		}
+	}
+	for _, p := range []permission{receptionWrite, schedulePublish, identityResolve, inventoryRead, inventoryWrite} {
+		if doctor.allows(p) {
+			t.Fatalf("doctor must not be allowed %s", p)
+		}
+	}
+}

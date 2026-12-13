@@ -33,6 +33,7 @@ export function Overview({ role, reviews, onExpired, onOpen }: { role: string; r
   const [error, setError] = useState("");
   const reception = ["receptionist", "reception_viewer", "identity_steward"].includes(role);
   const canManageTasks = role === "receptionist" || role === "identity_steward";
+  const doctor = role === "doctor";
   const stores = role === "stores_manager" || role === "stores_viewer";
 
   async function load() {
@@ -41,7 +42,7 @@ export function Overview({ role, reviews, onExpired, onOpen }: { role: string; r
       const policy = await read<{ today: string; timeZone: string }>("/api/scheduling-policy", onExpired);
       const today = policy?.today ?? "";
       const [visits, queue, tasks, items] = await Promise.all([
-        reception && today ? read<Visit[]>(`/api/appointments?date=${encodeURIComponent(today)}`, onExpired) : null,
+        (reception || doctor) && today ? read<Visit[]>(`/api/appointments?date=${encodeURIComponent(today)}`, onExpired) : null,
         reception ? read<unknown[]>("/api/outpatient-queue", onExpired) : null,
         canManageTasks ? read<Task[]>("/api/tasks?status=open", onExpired) : null,
         stores ? read<Item[]>("/api/inventory/items", onExpired) : null,
@@ -99,6 +100,7 @@ export function Overview({ role, reviews, onExpired, onOpen }: { role: string; r
       </div>
       <div className="quick-links">{canManageTasks && <button className="secondary" onClick={() => onOpen("intake")}>{t("AI intake")}</button>}<button className="secondary" onClick={() => onOpen("patients")}>{t("Find a patient")}</button><button className="secondary" onClick={() => onOpen("follow-up")}>{t("Follow-up")}</button></div>
     </>}
+    {doctor && <><div className="stat-grid"><Stat title="Handed off to you" value={data?.visits ? counts.get("handed_off") ?? 0 : null} /><Stat title="Checked in at the desk" value={data?.visits ? waiting : null} tone={waiting ? "warn" : ""} /></div><div className="quick-links"><button className="secondary" onClick={() => onOpen("doctor")}>{t("Open doctor view")}</button></div></>}
     {stores && <div className="stat-grid"><Stat title="Catalogue items" value={data?.items ?? null} /></div>}
     {role === "scheduling_admin" && <><div className="stat-grid"><Stat title="Facility date" value={data?.today || null} /></div><div className="quick-links"><button className="secondary" onClick={() => onOpen("policy")}>{t("Manage policy and absences")}</button></div></>}
     {stores && <div className="quick-links"><button className="secondary" onClick={() => onOpen("inventory")}>{t("Open inventory")}</button></div>}

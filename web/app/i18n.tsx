@@ -164,6 +164,15 @@ const bn: Record<string, string> = {
   "Publish reception policies and record clinician absences.": "রিসেপশন নীতি প্রকাশ করুন ও চিকিৎসকের অনুপস্থিতি নথিভুক্ত করুন।",
   "Manage the item catalogue, receipts and transfers.": "পণ্য তালিকা, প্রাপ্তি ও স্থানান্তর পরিচালনা করুন।",
   "View the item catalogue, receipts, stock and transfers.": "পণ্য তালিকা, প্রাপ্তি, মজুত ও স্থানান্তর দেখুন।",
+  // Doctor view
+  "doctor": "চিকিৎসক", "Doctor view": "চিকিৎসকের তালিকা", "Open doctor view": "চিকিৎসকের তালিকা খুলুন",
+  "See today's patients as reception hands them off. Read-only.": "রিসেপশন যাদের হস্তান্তর করছে, আজকের সেই রোগীদের দেখুন। শুধু দেখা যায়।",
+  "Today's visits": "আজকের ভিজিট", "Loading today's visits…": "আজকের ভিজিট লোড হচ্ছে…",
+  "Today's visits could not be loaded. Refresh to retry.": "আজকের ভিজিট লোড করা যায়নি। আবার চেষ্টা করতে রিফ্রেশ করুন।",
+  "Read-only. A handoff records reception progress, not a consultation. No clinical information is shown here.": "শুধু দেখা যায়। হস্তান্তর মানে রিসেপশনের কাজের অগ্রগতি, পরামর্শ নয়। এখানে কোনো চিকিৎসা-সংক্রান্ত তথ্য দেখানো হয় না।",
+  "Handed off to you": "আপনার কাছে হস্তান্তরিত", "No patients have been handed off yet.": "এখনও কোনো রোগী হস্তান্তর করা হয়নি।",
+  "Checked in at the desk": "ডেস্কে চেক-ইন করেছেন", "No one is waiting at the desk.": "ডেস্কে কেউ অপেক্ষা করছেন না।",
+  "Scheduled, not yet arrived": "নির্ধারিত, এখনও আসেননি", "No visits are waiting to arrive.": "আসার অপেক্ষায় কোনো ভিজিট নেই।",
   "receptionist": "রিসেপশনিস্ট", "identity steward": "পরিচয় তত্ত্বাবধায়ক", "reception viewer": "রিসেপশন দর্শক",
   "scheduling admin": "সময়সূচি প্রশাসক", "stores manager": "ভাণ্ডার ব্যবস্থাপক", "stores viewer": "ভাণ্ডার দর্শক",
   // Tabs

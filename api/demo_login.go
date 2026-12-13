@@ -24,6 +24,7 @@ var demoStaffAccounts = []demoStaffAccount{
 	{"demo-receptionist", "Demo receptionist", "receptionist"},
 	{"demo-receptionist-2", "Second demo receptionist", "receptionist"},
 	{"demo-viewer", "Demo reception viewer", "reception_viewer"},
+	{"demo-doctor", "Demo doctor", "doctor"},
 	{"demo-admin", "Demo scheduling administrator", "scheduling_admin"},
 	{"demo-steward", "Demo identity steward", "identity_steward"},
 	{"demo-stores", "Demo stores manager", "stores_manager"},
