@@ -70,3 +70,32 @@ The owner wants a demonstrable hackathon MVP, not more hardening. Earlier work s
 ## Owner update 13 December 2026
 
 - Do not deploy. Prioritize new visible MVP features; pause standalone translation work. Preserve existing bilingual support when adding features.
+
+## Branch cleanup record (13 December 2026)
+
+**Why this was done.** The owner was working on a different project (their billing software) and believes some commits were posted into this repository by mistake. While cleaning up, the owner asked for a clean `main` and a preserved copy of the original for review. Organizer rules require that evidence is preserved, so nothing was deleted.
+
+**Branches**
+- `OG-main` is the original `main` exactly as it was before the cleanup (tip `8ad9a9e`, 393 commits). It is the evidence/review branch. Do not commit to it, rebase it, delete it or force-push it.
+- `main` is the new working branch, rebuilt from the same history. File contents are identical to `OG-main` (before this note was added). The only change is that the `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>` trailer was removed from the messages of two commits, which changes their hashes and the hashes of every commit after them.
+
+| Commit message | Original (`OG-main`) | Clean (`main`) |
+|---|---|---|
+| Add Overview dashboard, AI intake assistant and English/Bengali language support | `3865e52` | `1bd1b10` |
+| Merge PR #145 | `b35280c` | `a5c428b` |
+| Add Amazon Bedrock provider, AWS hosting files, backlog and agent notes | `4119aa7` | `fefe269` |
+| Merge PR #146 | `8772557` | `18b744f` |
+
+Both original commits were authored and committed by `Raktim94`. Claude was only a co-author trailer, never the committer.
+
+**Evidence kept**
+- `OG-main` on GitHub (original history, untouched).
+- Full verified git bundle taken before the change: `/Users/raktimranjit/code/Vaidyantra-evidence/vaidyantra-full-2026-12-13.bundle` (local to the owner's Mac).
+
+**Still open**
+- Which commits, if any, came from the billing project is not yet identified. A search of commit messages and file names found no billing references. The owner should list them so they can be removed from `main` while staying in `OG-main`.
+- Open branches and pull requests based on the old hashes (for example `feature/bedrock-aws-backlog`) still point at the original history. Rebase them onto `main` before reuse.
+
+**Rules for the next agent**
+- Treat `main` as the working branch and `OG-main` as read-only.
+- Do not add `Co-Authored-By` lines to commits unless the owner asks.
