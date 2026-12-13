@@ -16,6 +16,7 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     // A new install shows setup, never demo accounts.
     await page.goto(`${baseURL}/staff/`);
     await page.getByRole("heading", { name: "Set up Vaidyantra" }).waitFor();
+    assert.equal(await page.getByRole("progressbar", { name: "Setup progress" }).getAttribute("value"), "1");
     assert.equal(await page.getByText(/demo|synthetic/i).count(), 0, "no demo wording on a real install");
 
     // The wizard must fit a 375px phone at every step (nothing is saved until the last step).
@@ -56,6 +57,7 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await page.getByLabel("Type").selectOption("hospital");
     await page.getByLabel("Address (optional)").fill("12 Lake Road");
     await page.getByLabel("Phone (optional)").fill("+91 33 5550 0100");
+    await page.getByLabel("Registration number (optional)").fill("REG-123");
     await page.getByRole("button", { name: "Next" }).click();
 
     // Administrator: mismatched passwords are caught on the spot.
@@ -80,7 +82,13 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await page.getByRole("heading", { name: "Review" }).waitFor();
     await page.getByText("Reception, Outpatient, Laboratory, Day Care").waitFor();
     await page.getByText("Lakeside Clinic · Hospital").waitFor();
-    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByText("REG-123").waitFor();
+    assert.equal(await page.getByRole("progressbar", { name: "Setup progress" }).getAttribute("value"), "6");
+    for (const width of [375, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `review fits at ${width}px`);
+    }
+    await page.getByRole("button", { name: "Edit departments" }).click();
     await page.getByRole("checkbox", { name: "Laboratory" }).waitFor();
     await page.getByRole("button", { name: "Next" }).click();
     await page.getByRole("button", { name: "Create administrator and continue" }).click();
