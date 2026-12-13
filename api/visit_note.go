@@ -53,11 +53,25 @@ func (a app) getVisitNote(w http.ResponseWriter, r *http.Request) {
 func (a app) signVisitNote(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseVisitID(r)
 	key, instance := r.Header.Get("Idempotency-Key"), r.Header.Get("Demo-Instance")
-	var input struct{ Body string }
+	var input struct {
+		Body      string `json:"body"`
+		Complaint string `json:"complaint"`
+		Findings  string `json:"findings"`
+		Diagnosis string `json:"diagnosis"`
+		Plan      string `json:"plan"`
+	}
 	if !decode(w, r, &input) {
 		return
 	}
 	body := strings.TrimSpace(input.Body)
+	fields := []string{strings.TrimSpace(input.Complaint), strings.TrimSpace(input.Findings), strings.TrimSpace(input.Diagnosis), strings.TrimSpace(input.Plan)}
+	if fields[0] != "" || fields[1] != "" || fields[2] != "" || fields[3] != "" {
+		if body != "" || fields[0] == "" || fields[1] == "" || fields[2] == "" || fields[3] == "" {
+			problem(w, 400, "Complete complaint, findings, diagnosis and plan.")
+			return
+		}
+		body = "Complaint: " + fields[0] + "\n\nFindings: " + fields[1] + "\n\nDiagnosis: " + fields[2] + "\n\nPlan: " + fields[3]
+	}
 	switch {
 	case !ok:
 		problem(w, 400, "Select a valid visit.")

@@ -48,9 +48,9 @@ func TestVisitNoteSigningRules(t *testing.T) {
 		exec("DELETE FROM appointments WHERE patient_id IN (SELECT id FROM patients WHERE alias = 'Demo Patient 9971')")
 		exec("DELETE FROM patients WHERE alias = 'Demo Patient 9971'")
 	}()
-	exec(`INSERT INTO staff_accounts (issuer, subject) VALUES ($1, 'note-doctor'), ($1, 'note-reception')`, issuer)
+	exec(`INSERT INTO staff_accounts (issuer, subject) VALUES ($1, 'note-doctor'), ($1, 'note-reception'), ($1, 'note-admin')`, issuer)
 	exec(`INSERT INTO staff_grants (staff_id, facility_id, role)
-		SELECT a.id, f.id, CASE a.subject WHEN 'note-doctor' THEN 'doctor' ELSE 'receptionist' END
+		SELECT a.id, f.id, CASE a.subject WHEN 'note-doctor' THEN 'doctor' WHEN 'note-admin' THEN 'facility_admin' ELSE 'receptionist' END
 		FROM staff_accounts a CROSS JOIN staff_facility f WHERE a.issuer = $1`, issuer)
 	exec(`INSERT INTO patients (alias) VALUES ('Demo Patient 9971')`)
 	var handedOff, scheduled int
@@ -77,7 +77,7 @@ func TestVisitNoteSigningRules(t *testing.T) {
 		}
 		return token
 	}
-	doctor, reception := issue("note-doctor"), issue("note-reception")
+	doctor, reception, admin := issue("note-doctor"), issue("note-reception"), issue("note-admin")
 	call := func(method, path, body, token, key string, want int) string {
 		t.Helper()
 		r := httptest.NewRequest(method, "http://localhost:8080"+path, strings.NewReader(body)).WithContext(ctx)
@@ -94,9 +94,13 @@ func TestVisitNoteSigningRules(t *testing.T) {
 		return w.Body.String()
 	}
 	notePath := func(id int) string { return "/api/appointments/" + strconv.Itoa(id) + "/visit-note" }
-	sign := `{"body":"Synthetic review: chest clear, follow-up in two weeks."}`
+	sign := `{"complaint":"Synthetic cough","findings":"Chest clear","diagnosis":"Synthetic diagnosis","plan":"Follow up"}`
 
+	call("GET", notePath(handedOff), "", "", "", http.StatusUnauthorized)
 	call("GET", notePath(handedOff), "", reception, "", http.StatusForbidden)
+	call("GET", notePath(handedOff), "", admin, "", http.StatusForbidden)
+	call("POST", notePath(handedOff), sign, admin, "admin-note-1", http.StatusForbidden)
+	call("POST", notePath(handedOff), `{"complaint":"Cough"}`, doctor, "incomplete-note", http.StatusBadRequest)
 	call("POST", notePath(handedOff), sign, reception, "reception-note-1", http.StatusForbidden)
 	call("POST", notePath(scheduled), sign, doctor, "doctor-note-early", http.StatusConflict)
 	call("GET", notePath(handedOff), "", doctor, "", http.StatusNotFound)
@@ -107,7 +111,7 @@ func TestVisitNoteSigningRules(t *testing.T) {
 	if err = json.Unmarshal([]byte(call("POST", notePath(handedOff), sign, doctor, "doctor-note-1", http.StatusCreated)), &signed); err != nil {
 		t.Fatal(err)
 	}
-	if signed.AppointmentID != int64(handedOff) || signed.Body == "" {
+	if signed.AppointmentID != int64(handedOff) || !strings.Contains(signed.Body, "Diagnosis: Synthetic diagnosis") || !strings.Contains(signed.Body, "Plan: Follow up") {
 		t.Fatalf("unexpected signed note: %+v", signed)
 	}
 	// A retried identical request returns the same note and writes no second audit row.

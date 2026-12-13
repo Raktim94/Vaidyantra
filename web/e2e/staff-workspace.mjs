@@ -838,7 +838,8 @@ test("a doctor sees handed-off patients, signs a visit note and cannot change re
     let signedNote = null;
     await page.route(/\/api\/appointments\/1\/visit-note$/, route => {
       if (route.request().method() === "POST") {
-        signedNote = { id: 1, appointmentId: 1, body: JSON.parse(route.request().postData()).body, signedAt: new Date().toISOString() };
+        const fields = JSON.parse(route.request().postData());
+        signedNote = { id: 1, appointmentId: 1, body: `Complaint: ${fields.complaint}\n\nFindings: ${fields.findings}\n\nDiagnosis: ${fields.diagnosis}\n\nPlan: ${fields.plan}`, signedAt: new Date().toISOString() };
         return route.fulfill({ status: 201, json: signedNote });
       }
       return signedNote ? route.fulfill({ json: signedNote }) : route.fulfill({ status: 404, json: { error: "No signed note for this visit yet." } });
@@ -848,10 +849,25 @@ test("a doctor sees handed-off patients, signs a visit note and cannot change re
     const sign = note.getByRole("button", { name: "Sign note", exact: true });
     await sign.waitFor();
     assert.equal(await sign.isDisabled(), true, "an empty note cannot be signed");
-    await note.getByLabel("Note", { exact: true }).fill("Synthetic review: chest clear, follow-up in two weeks.");
+    for (const width of [375, 768, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      const complaint = note.getByLabel("Complaint", { exact: true });
+      await complaint.focus();
+      assert.equal(await complaint.evaluate((element) => element === document.activeElement), true);
+      const focusStyle = await complaint.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return style.outlineStyle !== "none" || style.boxShadow !== "none";
+      });
+      assert.equal(focusStyle, true, `visible focus at ${width}px`);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `no sideways scroll at ${width}px`);
+    }
+    await note.getByLabel("Complaint", { exact: true }).fill("Synthetic cough");
+    await note.getByLabel("Findings", { exact: true }).fill("Chest clear");
+    await note.getByLabel("Diagnosis", { exact: true }).fill("Synthetic diagnosis");
+    await note.getByLabel("Plan", { exact: true }).fill("Follow up in two weeks");
     await sign.click();
     await note.getByText("This note cannot be changed.").waitFor();
-    assert.equal(await note.getByLabel("Note", { exact: true }).count(), 0, "a signed note has no editor");
+    assert.equal(await note.getByLabel("Complaint", { exact: true }).count(), 0, "a signed note has no editor");
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     // The server, not the page, denies writes.
     const api = page.context().request;
