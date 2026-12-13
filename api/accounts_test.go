@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -56,6 +57,10 @@ func TestFirstRunSetupAndStaffManagement(t *testing.T) {
 		exec("DELETE FROM staff_reception_audit WHERE record_id IN (SELECT id FROM patients WHERE full_name = 'Meera Das')")
 		exec("DELETE FROM patients WHERE full_name = 'Meera Das'")
 		exec("DELETE FROM staff_admin_audit")
+		exec("DELETE FROM facility_audit")
+		exec("UPDATE staff_grants SET department_id=NULL")
+		exec("DELETE FROM facility_departments")
+		exec("UPDATE staff_facility SET facility_type=NULL, address=NULL, phone=NULL, email=NULL, registration_id=NULL")
 		exec("DELETE FROM staff_sessions WHERE staff_id IN (SELECT id FROM staff_accounts WHERE issuer='local')")
 		exec("DELETE FROM staff_grants WHERE staff_id IN (SELECT id FROM staff_accounts WHERE issuer='local')")
 		exec("DELETE FROM staff_accounts WHERE issuer='local'")
@@ -111,7 +116,18 @@ func TestFirstRunSetupAndStaffManagement(t *testing.T) {
 	expect(do("POST", "/api/staff/login", `{"username":"owner","password":"whatever-12345"}`, nil, ""), 401)
 	expect(do("GET", "/api/patients", "", nil, ""), 401)
 
-	good := `{"token":"setup-token-for-tests-1234","facilityName":"Lakeside Clinic","name":"Asha Rao","username":"Asha","password":"a long enough password"}`
+	good := `{"token":"setup-token-for-tests-1234","profile":{"name":"Lakeside Clinic","type":"clinic","address":"12 Lake Road","phone":"+91 33 5550 0100","email":"hello@lakeside.example","registrationId":"REG-0042"},"departments":[{"name":"Outpatient","kind":"outpatient"},{"name":"Laboratory","kind":"laboratory"}],"name":"Asha Rao","username":"Asha","password":"a long enough password"}`
+	expect(do("POST", "/api/setup/verify", `{"token":"wrong-token-wrong-token"}`, nil, ""), 403)
+	expect(do("POST", "/api/setup/verify", `{"token":"setup-token-for-tests-1234"}`, nil, ""), 204)
+	badProfile := strings.Replace(good, `"type":"clinic"`, `"type":"spaceship"`, 1)
+	expect(do("POST", "/api/setup", badProfile, nil, ""), 400)
+	expect(do("POST", "/api/setup", strings.Replace(good, `"email":"hello@lakeside.example"`, `"email":"not an email"`, 1), nil, ""), 400)
+	expect(do("POST", "/api/setup", strings.Replace(good, `"name":"Laboratory"`, `"name":"outpatient"`, 1), nil, ""), 400) // duplicate name, any case
+	var rejected int
+	_ = db.QueryRow(ctx, "SELECT (SELECT count(*) FROM facility_departments)+(SELECT count(*) FROM staff_accounts WHERE issuer='local')").Scan(&rejected)
+	if rejected != 0 {
+		t.Fatalf("a rejected setup left %d rows behind", rejected)
+	}
 	expect(do("POST", "/api/setup", strings.Replace(good, "setup-token-for-tests-1234", "wrong-token-wrong-token", 1), nil, ""), 403)
 	expect(do("POST", "/api/setup", strings.Replace(good, "a long enough password", "short", 1), nil, ""), 400)
 	setup := do("POST", "/api/setup", good, nil, "")
@@ -122,6 +138,7 @@ func TestFirstRunSetupAndStaffManagement(t *testing.T) {
 	}
 	// Setup closes for good, with or without the token.
 	expect(do("POST", "/api/setup", good, nil, ""), 409)
+	expect(do("POST", "/api/setup/verify", `{"token":"setup-token-for-tests-1234"}`, nil, ""), 409)
 	if !strings.Contains(do("GET", "/api/setup/status", "", nil, "").Body.String(), `"setupRequired":false`) {
 		t.Fatal("setup should be closed")
 	}
@@ -138,15 +155,48 @@ func TestFirstRunSetupAndStaffManagement(t *testing.T) {
 	}
 	csrf := csrfOf(admin)
 
+	// The profile and departments entered during setup were saved.
+	facility := do("GET", "/api/facility", "", admin, "")
+	expect(facility, 200)
+	var fac struct {
+		Profile     facilityProfile
+		Departments []departmentEntry
+	}
+	if err := json.Unmarshal(facility.Body.Bytes(), &fac); err != nil || fac.Profile.Address != "12 Lake Road" || fac.Profile.Type != "clinic" || fac.Profile.RegistrationID != "REG-0042" || len(fac.Departments) != 2 {
+		t.Fatalf("facility %s %v", facility.Body.String(), err)
+	}
+	opd := fac.Departments[1].ID // alphabetical: Laboratory, Outpatient
+	if fac.Departments[1].Name != "Outpatient" {
+		t.Fatalf("unexpected order %+v", fac.Departments)
+	}
+	expect(do("PUT", "/api/facility", `{"name":"Lakeside Hospital","type":"hospital"}`, admin, ""), 403) // CSRF
+	expect(do("PUT", "/api/facility", `{"name":"","type":"hospital"}`, admin, csrf), 400)
+	expect(do("PUT", "/api/facility", `{"name":"Lakeside Hospital","type":"hospital","phone":"call me"}`, admin, csrf), 400)
+	expect(do("PUT", "/api/facility", `{"name":"Lakeside Hospital","type":"hospital","phone":"+91 33 5550 0100"}`, admin, csrf), 204)
+	expect(do("POST", "/api/facility/departments", `{"name":" Pharmacy ","kind":"pharmacy"}`, admin, csrf), 201)
+	expect(do("POST", "/api/facility/departments", `{"name":"pharmacy","kind":"pharmacy"}`, admin, csrf), 409)
+	expect(do("POST", "/api/facility/departments", `{"name":"X","kind":"pharmacy"}`, admin, csrf), 400)
+	expect(do("POST", "/api/facility/departments", `{"name":"Ward","kind":"nonsense"}`, admin, csrf), 400)
+	expect(do("PATCH", "/api/facility/departments/99999999", `{"active":false}`, admin, csrf), 404)
+	expect(do("PATCH", "/api/facility/departments/oops", `{"active":false}`, admin, csrf), 404)
+	expect(do("PATCH", "/api/facility/departments/"+strconv.FormatInt(fac.Departments[0].ID, 10), `{"name":"Pathology Lab"}`, admin, csrf), 204)
+	expect(do("PATCH", "/api/facility/departments/"+strconv.FormatInt(fac.Departments[0].ID, 10), `{"name":"outpatient"}`, admin, csrf), 409)
+	expect(do("GET", "/api/setup/status", "", nil, ""), 200)
+
 	// The administrator adds a receptionist with a temporary password.
 	expect(do("POST", "/api/staff/accounts", `{"name":"Ravi","username":"ravi","role":"receptionist","password":"temporary pass 1"}`, admin, ""), 403)
 	expect(do("POST", "/api/staff/accounts", `{"name":"Ravi","username":"ravi","role":"nonsense","password":"temporary pass 1"}`, admin, csrf), 400)
-	created := do("POST", "/api/staff/accounts", `{"name":"Ravi Kumar","username":"Ravi","role":"receptionist","password":"temporary pass 1"}`, admin, csrf)
+	expect(do("POST", "/api/staff/accounts", `{"name":"Ravi","username":"ravi","role":"receptionist","password":"temporary pass 1","departmentId":424242}`, admin, csrf), 400)
+	created := do("POST", "/api/staff/accounts", `{"name":"Ravi Kumar","username":"Ravi","role":"receptionist","password":"temporary pass 1","departmentId":`+strconv.FormatInt(opd, 10)+`}`, admin, csrf)
 	expect(created, 201)
 	expect(do("POST", "/api/staff/accounts", `{"name":"Dup","username":"ravi","role":"doctor","password":"temporary pass 1"}`, admin, csrf), 409)
 	var made struct{ StaffID string }
 	_ = json.Unmarshal(created.Body.Bytes(), &made)
 
+	listed := do("GET", "/api/staff/accounts", "", admin, "")
+	if !strings.Contains(listed.Body.String(), `"department":"Outpatient"`) {
+		t.Fatalf("department missing from the team list: %s", listed.Body.String())
+	}
 	login := do("POST", "/api/staff/login", `{"username":"RAVI","password":"temporary pass 1"}`, nil, "")
 	expect(login, 204)
 	ravi := cookieOf(login)
@@ -180,6 +230,12 @@ func TestFirstRunSetupAndStaffManagement(t *testing.T) {
 	expect(do("PATCH", "/api/staff/accounts/"+adminID, `{"role":"receptionist"}`, admin, csrf), 409)
 	expect(do("PATCH", "/api/staff/accounts/not-a-uuid", `{"enabled":false}`, admin, csrf), 404)
 
+	// A switched-off department cannot receive staff; removing the assignment works.
+	expect(do("PATCH", "/api/facility/departments/"+strconv.FormatInt(opd, 10), `{"active":false}`, admin, csrf), 204)
+	expect(do("PATCH", "/api/staff/accounts/"+made.StaffID, `{"departmentId":`+strconv.FormatInt(opd, 10)+`}`, admin, csrf), 400)
+	expect(do("PATCH", "/api/staff/accounts/"+made.StaffID, `{"departmentId":0}`, admin, csrf), 204)
+	expect(do("GET", "/api/facility", "", ravi, ""), 403) // only administrators read the facility settings
+
 	// Reset, role change and disable end the person's sessions.
 	expect(do("PATCH", "/api/staff/accounts/"+made.StaffID, `{"password":"reset by admin 77"}`, admin, csrf), 204)
 	expect(do("GET", "/api/staff/session", "", ravi, ""), 401)
@@ -196,6 +252,11 @@ func TestFirstRunSetupAndStaffManagement(t *testing.T) {
 
 	var audits int
 	_ = db.QueryRow(ctx, "SELECT count(*) FROM staff_admin_audit").Scan(&audits)
+	var configAudits int
+	_ = db.QueryRow(ctx, "SELECT count(*) FROM facility_audit").Scan(&configAudits)
+	if configAudits != 6 { // setup, profile, department created, one rename, deactivate, assignment removed
+		t.Fatalf("expected 6 facility audit rows, got %d", configAudits)
+	}
 	if audits != 3 {
 		t.Fatalf("expected 3 audit rows (created, password_reset, disabled), got %d", audits)
 	}

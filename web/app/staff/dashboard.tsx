@@ -10,7 +10,7 @@ type Summary = {
   today: string; days: Day[]; services: { key: string; count: number }[];
   activity: { at: string; status: string; alias: string; fullName?: string; service: string }[];
   patients: number; upcoming: number; avgWaitMinutes: number | null; waitSamples: number; handedOff14d: number;
-  teamByRole?: { key: string; count: number }[];
+  teamByRole?: { key: string; count: number }[]; departments?: number;
 };
 
 const H = 150, PAD = 22;
@@ -53,6 +53,7 @@ function GettingStarted({ data, onOpen }: { data: Summary; onOpen: (tab: string)
   const team = (data.teamByRole ?? []).reduce((n, r) => n + r.count, 0) > 1;
   const steps = [
     { done: team, title: "Add your team", text: "Create an account for each colleague with the role that matches their job.", tab: "team", cta: "Open Team" },
+    { done: (data.departments ?? 1) > 0, title: "Set up your departments", text: "List the departments you run, then place each team member in one.", tab: "organization", cta: "Open Organization" },
     { done: policy, title: "Check opening hours and services", text: "Reception starts with 08:00–18:00 in 30-minute slots. Review it, change it if needed.", tab: "policy", cta: "Open Policy", mark: true },
     { done: data.patients > 0, title: "Register your first patient", text: "The system numbers charts for you. Add a name and optional birth date.", tab: "patients", cta: "Open Patients" },
     { done: data.services.length > 0 || data.days.some((d) => d.booked > 0), title: "Book the first appointment", text: "Use the front desk to pick a patient and an open time.", href: "/", cta: "Open front desk" },

@@ -5,7 +5,8 @@ import { useT } from "../i18n";
 import { roleSummary } from "./sign-in";
 import { ChangePassword } from "./auth";
 
-type Account = { staffId: string; displayName: string; username: string | null; role: string; enabled: boolean; mustChangePassword: boolean; lockedUntil: string | null };
+type Account = { staffId: string; displayName: string; username: string | null; role: string; enabled: boolean; mustChangePassword: boolean; lockedUntil: string | null; departmentId: number | null; department: string | null };
+type Dept = { id: number; name: string; active: boolean };
 
 export const roleNames: Record<string, string> = {
   facility_admin: "Administrator", receptionist: "Receptionist", reception_viewer: "Reception viewer", identity_steward: "Identity steward",
@@ -31,13 +32,16 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({ name: "", username: "", role: "receptionist", password: "" });
+  const [departments, setDepartments] = useState<Dept[]>([]);
+  const [form, setForm] = useState({ name: "", username: "", role: "receptionist", password: "", departmentId: "" });
   const [reset, setReset] = useState<{ id: string; password: string } | null>(null);
   async function load() {
     const response = await fetch("/api/staff/accounts", { cache: "no-store" });
     if (response.status === 401) { onExpired(); return; }
     if (!response.ok) { setError("The team list could not be loaded."); return; }
     setAccounts(await response.json());
+    const facility = await fetch("/api/facility", { cache: "no-store" });
+    if (facility.ok) setDepartments(((await facility.json()) as { departments: Dept[] }).departments);
   }
   useEffect(() => { void load(); }, []);
   async function act(work: () => Promise<void>, done: string) {
@@ -48,7 +52,7 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
   }
   function add(event: FormEvent) {
     event.preventDefault();
-    void act(async () => { await send("POST", "/api/staff/accounts", csrf, form); setForm({ name: "", username: "", role: "receptionist", password: "" }); },
+    void act(async () => { await send("POST", "/api/staff/accounts", csrf, { ...form, departmentId: form.departmentId ? Number(form.departmentId) : undefined }); setForm({ name: "", username: "", role: "receptionist", password: "", departmentId: "" }); },
       `${t("Account created. Give the person the username and temporary password; they choose their own at first sign-in.")}`);
   }
   return <section aria-labelledby="team-heading">
@@ -57,12 +61,15 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
     {error && <p role="alert" className="error">{error}</p>}
     {notice && <p role="status" className="success">{notice}</p>}
     <div className="table-wrap"><table>
-      <thead><tr><th>{t("Name")}</th><th>{t("Username")}</th><th>{t("Role")}</th><th>{t("Status")}</th><th><span className="sr-only">{t("Actions")}</span></th></tr></thead>
-      <tbody>{accounts === null ? <tr><td colSpan={5}>{t("Loading team…")}</td></tr> : accounts.map((account) => <tr key={account.staffId}>
+      <thead><tr><th>{t("Name")}</th><th>{t("Username")}</th><th>{t("Role")}</th><th>{t("Department")}</th><th>{t("Status")}</th><th><span className="sr-only">{t("Actions")}</span></th></tr></thead>
+      <tbody>{accounts === null ? <tr><td colSpan={6}>{t("Loading team…")}</td></tr> : accounts.map((account) => <tr key={account.staffId}>
         <td>{account.displayName || "—"}{account.staffId === me && <span className="cell-meta"> ({t("you")})</span>}</td>
         <td>{account.username}</td>
         <td><select aria-label={`${t("Role")}: ${account.displayName}`} value={account.role} disabled={busy} onChange={(event) => void act(() => send("PATCH", `/api/staff/accounts/${account.staffId}`, csrf, { role: event.target.value }), `${t("Role updated. They sign in again to use it.")}`)}>
           {Object.entries(roleNames).map(([id, name]) => <option key={id} value={id}>{t(name)}</option>)}</select></td>
+        <td><select aria-label={`${t("Department")}: ${account.displayName}`} value={account.departmentId ?? 0} disabled={busy} onChange={(event) => void act(() => send("PATCH", `/api/staff/accounts/${account.staffId}`, csrf, { departmentId: Number(event.target.value) }), t("Department updated."))}>
+          <option value={0}>{t("None")}</option>
+          {departments.filter((item) => item.active || item.id === account.departmentId).map((item) => <option key={item.id} value={item.id}>{item.name}{item.active ? "" : ` (${t("switched off")})`}</option>)}</select></td>
         <td>{account.enabled ? (account.lockedUntil && new Date(account.lockedUntil) > new Date() ? t("Locked") : account.mustChangePassword ? t("Temporary password") : t("Active")) : t("Disabled")}</td>
         <td><div className="row-actions">
           <button type="button" className="secondary" disabled={busy} onClick={() => setReset({ id: account.staffId, password: temporaryPassword() })}>{t("Reset password")}</button>
@@ -80,6 +87,7 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
       <label>{t("Name")}<input value={form.name} maxLength={80} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></label>
       <label>{t("Username")}<input value={form.username} maxLength={40} autoCapitalize="none" spellCheck={false} pattern="[A-Za-z0-9._\-]{3,40}" onChange={(event) => setForm({ ...form, username: event.target.value })} required /></label>
       <label>{t("Role")}<select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}>{Object.entries(roleNames).map(([id, name]) => <option key={id} value={id}>{t(name)}</option>)}</select></label>
+      <label>{t("Department")}<select value={form.departmentId} onChange={(event) => setForm({ ...form, departmentId: event.target.value })}><option value="">{t("None")}</option>{departments.filter((item) => item.active).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       <p className="help">{t(roleSummary[form.role] ?? "Runs the facility: staff, policy, reception and stores.")}</p>
       <label>{t("Temporary password")}<input value={form.password} minLength={10} maxLength={128} onChange={(event) => setForm({ ...form, password: event.target.value })} required /></label>
       <div className="row-actions"><button type="button" className="secondary" onClick={() => setForm({ ...form, password: temporaryPassword() })}>{t("Generate")}</button><button disabled={busy}>{t("Create account")}</button></div>

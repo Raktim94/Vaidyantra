@@ -42,6 +42,7 @@ func (a app) dashboard(w http.ResponseWriter, r *http.Request) {
 		Upcoming     int                 `json:"upcoming"`
 		AvgWaitMins  *float64            `json:"avgWaitMinutes"`
 		TeamByRole   []dashboardCount    `json:"teamByRole,omitempty"`
+		Departments  *int                `json:"departments,omitempty"` // active departments; administrators only, 0 means none set up
 		WaitSamples  int                 `json:"waitSamples"`
 		HandedOff14d int                 `json:"handedOff14d"`
 	}{Today: today.Format(time.DateOnly), Days: []dashboardDay{}, Services: []dashboardCount{}, Activity: []dashboardActivity{}}
@@ -150,6 +151,12 @@ func (a app) dashboard(w http.ResponseWriter, r *http.Request) {
 			out.TeamByRole = append(out.TeamByRole, c)
 		}
 		rows.Close()
+		var departments int
+		if err := a.db.QueryRow(ctx, `SELECT count(*)::int FROM facility_departments WHERE active AND facility_id=$1::text::uuid`, requestStaffPrincipal(r).FacilityID).Scan(&departments); err != nil {
+			databaseError(w, err)
+			return
+		}
+		out.Departments = &departments
 	}
 	respond(w, 200, out)
 }

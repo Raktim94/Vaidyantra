@@ -57,7 +57,10 @@ var contactSchema string
 //go:embed accounts_schema.sql
 var accountsSchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema
+//go:embed facility_schema.sql
+var facilitySchema string
+
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -240,11 +243,16 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("POST /api/appointments/{id}/reschedule", a.requireStaff(receptionWrite, a.reschedule))
 		if a.real {
 			mux.HandleFunc("POST /api/setup", a.completeSetup)
+			mux.HandleFunc("POST /api/setup/verify", a.verifySetupToken)
 			mux.HandleFunc("POST /api/staff/login", a.passwordLogin)
 			mux.HandleFunc("POST /api/staff/password", a.requireStaff(staffSelf, a.changeOwnPassword))
 			mux.HandleFunc("GET /api/staff/accounts", a.requireStaff(staffManage, a.listAccounts))
 			mux.HandleFunc("POST /api/staff/accounts", a.requireStaff(staffManage, a.createAccount))
 			mux.HandleFunc("PATCH /api/staff/accounts/{id}", a.requireStaff(staffManage, a.updateAccount))
+			mux.HandleFunc("GET /api/facility", a.requireStaff(staffManage, a.getFacility))
+			mux.HandleFunc("PUT /api/facility", a.requireStaff(staffManage, a.updateFacility))
+			mux.HandleFunc("POST /api/facility/departments", a.requireStaff(staffManage, a.createDepartment))
+			mux.HandleFunc("PATCH /api/facility/departments/{id}", a.requireStaff(staffManage, a.updateDepartment))
 		}
 		if a.demoSignIn {
 			mux.HandleFunc("GET /api/staff/demo-accounts", a.demoAccounts)

@@ -105,8 +105,10 @@ docker compose logs app | grep "FIRST-RUN SETUP"
 ```
 
 1. Open `http://127.0.0.1:18080` (set `VAIDYANTRA_BIND=0.0.0.0` in `.env` to reach it from other computers on your network).
-2. Paste the **setup token** from the log line above (it is also saved as `setup-token` in the data volume). Enter the facility name and create the **administrator**. The token stops working once setup is done.
-3. Open **Team** and add each colleague with a role and a temporary password. They choose their own password at first sign-in.
+2. The setup wizard has six steps: welcome, **setup token** (from the log line above; also saved as `setup-token` in the data volume; checked by the server before you continue), **hospital** details (name, type, optional address, phone, email, registration number), the **administrator** account, **departments** (pick common ones, add your own, or skip) and a review. Nothing is saved until you confirm the review, and then setup closes for good. A refresh keeps the hospital and department entries (never the token or password).
+3. Open **Organization** to edit the hospital details and add, rename or switch off departments. Open **Team** and add each colleague with a role, an optional department and a temporary password. They choose their own password at first sign-in. Profile, department and department-assignment changes are written to an audit table (`facility_audit`).
+
+The operating time zone is still fixed (Asia/Kolkata): appointments, queues and stock dates use it, and the Organization tab shows it read-only. One installation is one facility; there is no hospital switcher and no multi-hospital isolation. Departments organise staff only: laboratory, pharmacy and billing departments can be listed, but those departments have no work screens yet.
 
 Data persists in Docker volumes. Staff sign in with a username and password (PBKDF2-SHA-256, 600,000 iterations); ten wrong attempts lock an account for 15 minutes; an administrator can reset a password, change a role or disable an account, which ends that person's sessions, and the last administrator cannot be removed. Over plain HTTP on a trusted network the session cookie is not marked Secure; put HTTPS in front of the app (for example Caddy, see [AWS deployment](docs/AWS_DEPLOYMENT.md)) before using it more widely.
 

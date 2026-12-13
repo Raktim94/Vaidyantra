@@ -18,16 +18,71 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await page.getByRole("heading", { name: "Set up Vaidyantra" }).waitFor();
     assert.equal(await page.getByText(/demo|synthetic/i).count(), 0, "no demo wording on a real install");
 
+    // The wizard must fit a 375px phone at every step (nothing is saved until the last step).
+    const phone = await browser.newPage({ viewport: { width: 375, height: 800 } });
+    await phone.goto(`${baseURL}/staff/`);
+    const sideways = () => phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    await phone.getByRole("heading", { name: "Set up Vaidyantra" }).waitFor();
+    assert.ok((await sideways()) <= 0, "welcome step scrolls sideways at 375px");
+    await phone.getByRole("button", { name: "Start" }).click();
+    await phone.getByLabel("Setup token").fill(token);
+    await phone.getByRole("button", { name: "Check token" }).click();
+    await phone.getByLabel("Hospital or clinic name").waitFor();
+    assert.ok((await sideways()) <= 0, "hospital step scrolls sideways at 375px");
+    await phone.getByRole("button", { name: "Next" }).click();
+    await phone.getByLabel("Hospital or clinic name").waitFor(); // required field blocks Next
+    await phone.getByLabel("Hospital or clinic name").fill("x");
+    await phone.getByRole("button", { name: "Next" }).click();
+    await phone.getByLabel("Your name").waitFor();
+    await phone.getByLabel("Your name").fill("x"); await phone.getByLabel("Username").fill("xyz");
+    await phone.getByLabel("Password (at least 10 characters)").fill("1234567890a"); await phone.getByLabel("Repeat password").fill("1234567890a");
+    await phone.getByRole("button", { name: "Next" }).click();
+    await phone.getByRole("heading", { name: "Departments", exact: true }).waitFor();
+    assert.ok((await sideways()) <= 0, "departments step scrolls sideways at 375px");
+    await phone.close();
+
+    // Welcome, then a wrong token is rejected before anything else is asked.
+    await page.getByRole("button", { name: "Start" }).click();
+    await page.getByRole("heading", { name: "Setup token" }).waitFor();
     await page.getByLabel("Setup token").fill("not-the-token-at-all");
+    await page.getByRole("button", { name: "Check token" }).click();
+    await page.getByRole("alert").filter({ hasText: "setup token is not correct" }).waitFor();
+    await page.getByLabel("Setup token").fill(token);
+    await page.getByRole("button", { name: "Check token" }).click();
+
+    // Hospital profile.
+    await page.getByRole("heading", { name: "Hospital", exact: true }).waitFor();
     await page.getByLabel("Hospital or clinic name").fill("Lakeside Clinic");
+    await page.getByLabel("Type").selectOption("hospital");
+    await page.getByLabel("Address (optional)").fill("12 Lake Road");
+    await page.getByLabel("Phone (optional)").fill("+91 33 5550 0100");
+    await page.getByRole("button", { name: "Next" }).click();
+
+    // Administrator: mismatched passwords are caught on the spot.
+    await page.getByRole("heading", { name: "Administrator", exact: true }).waitFor();
     await page.getByLabel("Your name").fill("Asha Rao");
     await page.getByLabel("Username").fill("asha");
     await page.getByLabel("Password (at least 10 characters)").fill("a long enough password");
+    await page.getByLabel("Repeat password").fill("a different password");
+    await page.getByRole("button", { name: "Next" }).click();
+    await page.getByRole("alert").filter({ hasText: "do not match" }).waitFor();
     await page.getByLabel("Repeat password").fill("a long enough password");
-    await page.getByRole("button", { name: "Create administrator and continue" }).click();
-    await page.getByRole("alert").filter({ hasText: "setup token is not correct" }).waitFor();
+    await page.getByRole("button", { name: "Next" }).click();
 
-    await page.getByLabel("Setup token").fill(token);
+    // Departments: pick templates and add one of our own.
+    await page.getByRole("heading", { name: "Departments", exact: true }).waitFor();
+    await page.getByRole("checkbox", { name: "Laboratory" }).check();
+    await page.getByLabel("Another department").fill("Day Care");
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("button", { name: "Next" }).click();
+
+    // Review shows what will be created; going back keeps the entries.
+    await page.getByRole("heading", { name: "Review" }).waitFor();
+    await page.getByText("Reception, Outpatient, Laboratory, Day Care").waitFor();
+    await page.getByText("Lakeside Clinic · Hospital").waitFor();
+    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("checkbox", { name: "Laboratory" }).waitFor();
+    await page.getByRole("button", { name: "Next" }).click();
     await page.getByRole("button", { name: "Create administrator and continue" }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
     await page.getByText("Vaidyantra · Lakeside Clinic").waitFor();
@@ -38,6 +93,23 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await page.getByText("Patients on record").waitFor();
     await page.getByRole("heading", { name: "Appointments per day" }).waitFor();
 
+    // Departments from setup are listed; the administrator can add and switch them off.
+    await page.getByRole("tab", { name: "Organization", exact: true }).click();
+    const organization = page.getByRole("tabpanel", { name: "Organization", exact: true });
+    await organization.getByRole("cell", { name: "Day Care", exact: true }).waitFor();
+    assert.equal(await organization.getByLabel("Hospital or clinic name").inputValue(), "Lakeside Clinic");
+    await organization.getByLabel("Contact email (optional)").fill("hello@lakeside.example");
+    await organization.getByRole("button", { name: "Save hospital details" }).click();
+    await organization.getByRole("status").filter({ hasText: "Hospital details saved" }).waitFor();
+    await organization.getByRole("cell", { name: "Day Care", exact: true }).waitFor();
+    await organization.getByLabel("Name", { exact: true }).fill("Pharmacy");
+    await organization.locator("form").filter({ hasText: "Add department" }).locator("select").selectOption("pharmacy");
+    await organization.getByRole("button", { name: "Add department" }).click();
+    await organization.getByRole("cell", { name: "Pharmacy", exact: true }).first().waitFor();
+    await organization.getByLabel("Name", { exact: true }).fill("pharmacy");
+    await organization.getByRole("button", { name: "Add department" }).click();
+    await organization.getByRole("alert").filter({ hasText: "already exists" }).waitFor();
+
     // The administrator adds a receptionist.
     await page.getByRole("tab", { name: "Team", exact: true }).click();
     const team = page.getByRole("tabpanel", { name: "Team", exact: true });
@@ -46,10 +118,12 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await form.getByLabel("Name", { exact: true }).fill("Ravi Kumar");
     await form.getByLabel("Username", { exact: true }).fill("ravi");
     await form.getByLabel("Role").selectOption("receptionist");
+    await form.getByLabel("Department").selectOption({ label: "Reception" });
     await form.getByLabel("Temporary password").fill("temporary pass 1");
     await form.getByRole("button", { name: "Create account" }).click();
     await team.getByRole("status").filter({ hasText: "Account created" }).waitFor();
     await team.getByRole("cell", { name: "ravi", exact: true }).waitFor();
+    assert.equal(await team.getByLabel("Department: Ravi Kumar").locator("option:checked").textContent(), "Reception");
 
     // Setup is closed; the next visitor sees sign-in.
     await page.getByRole("button", { name: "Sign out" }).click();
@@ -100,3 +174,4 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await browser.close();
   }
 });
+

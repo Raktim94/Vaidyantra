@@ -179,10 +179,38 @@ func (a app) setupStatus(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"setupRequired": !done, "facilityName": name, "demo": !a.real})
 }
 
+// Lets the wizard reject a wrong token before the operator types everything else.
+// Wrong guesses count toward the same lockout as the final submission.
+func (a app) verifySetupToken(w http.ResponseWriter, r *http.Request) {
+	var input struct{ Token string }
+	if !decode(w, r, &input) {
+		return
+	}
+	if done, _, err := a.setupDone(r.Context()); err != nil {
+		databaseError(w, err)
+		return
+	} else if done {
+		problem(w, 409, "Setup is already complete. Sign in instead.")
+		return
+	}
+	if !a.setup.allow() {
+		problem(w, 429, "Too many incorrect setup tokens. Wait 15 minutes, then try again.")
+		return
+	}
+	if !a.setup.matches(strings.TrimSpace(input.Token)) {
+		a.setup.fail()
+		problem(w, 403, "That setup token is not correct. Copy it from the server log or the setup-token file.")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (a app) completeSetup(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Token        string
 		FacilityName string
+		Profile      facilityProfile
+		Departments  []departmentInput
 		Name         string
 		Username     string
 		Password     string
@@ -194,11 +222,21 @@ func (a app) completeSetup(w http.ResponseWriter, r *http.Request) {
 		problem(w, 429, "Too many incorrect setup tokens. Wait 15 minutes, then try again.")
 		return
 	}
-	facility, name, username := strings.TrimSpace(input.FacilityName), strings.TrimSpace(input.Name), strings.ToLower(strings.TrimSpace(input.Username))
-	switch {
-	case facility == "" || len([]rune(facility)) > 120:
-		problem(w, 400, "Enter the facility name (up to 120 characters).")
+	// The wizard sends the whole profile; a plain facilityName still works.
+	profile := input.Profile
+	if profile.Name == "" {
+		profile.Name = input.FacilityName
+	}
+	if msg := profile.clean(); msg != "" {
+		problem(w, 400, msg)
 		return
+	}
+	if len(input.Departments) > maxDepartments {
+		problem(w, 400, "Too many departments for one facility.")
+		return
+	}
+	facility, name, username := profile.Name, strings.TrimSpace(input.Name), strings.ToLower(strings.TrimSpace(input.Username))
+	switch {
 	case name == "" || len([]rune(name)) > 80:
 		problem(w, 400, "Enter your name (up to 80 characters).")
 		return
@@ -249,7 +287,21 @@ func (a app) completeSetup(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	if _, err = tx.Exec(r.Context(), `UPDATE staff_facility SET name=$1, setup_completed_at=clock_timestamp() WHERE singleton`, facility); err != nil {
+	var facilityID string
+	if err = tx.QueryRow(r.Context(), `UPDATE staff_facility SET name=$1, facility_type=$2, address=$3, phone=$4, email=$5, registration_id=$6, setup_completed_at=clock_timestamp() WHERE singleton RETURNING id::text`,
+		facility, nullable(profile.Type), nullable(profile.Address), nullable(profile.Phone), nullable(profile.Email), nullable(profile.RegistrationID)).Scan(&facilityID); err != nil {
+		databaseError(w, err)
+		return
+	}
+	if msg, derr := insertDepartments(r.Context(), tx, facilityID, input.Departments); derr != nil || msg != "" {
+		if derr != nil {
+			databaseError(w, derr)
+		} else {
+			problem(w, 400, msg)
+		}
+		return
+	}
+	if err = facilityAudit(r.Context(), tx, staffID, "facility.setup_completed", "departments: "+strconv.Itoa(len(input.Departments))); err != nil {
 		databaseError(w, err)
 		return
 	}
@@ -374,12 +426,14 @@ type accountEntry struct {
 	Enabled            bool       `json:"enabled"`
 	MustChangePassword bool       `json:"mustChangePassword"`
 	LockedUntil        *time.Time `json:"lockedUntil"`
+	DepartmentID       *int64     `json:"departmentId"`
+	Department         *string    `json:"department"`
 }
 
 func (a app) listAccounts(w http.ResponseWriter, r *http.Request) {
 	principal := requestStaffPrincipal(r)
-	rows, err := a.db.Query(r.Context(), `SELECT s.id::text, COALESCE(s.display_name,''), s.username, g.role, s.enabled, s.must_change_password, s.locked_until
- FROM staff_accounts s JOIN staff_grants g ON g.staff_id=s.id WHERE g.facility_id=$1::text::uuid AND s.issuer=$2 ORDER BY lower(COALESCE(s.display_name,'')), s.id`, principal.FacilityID, localIssuer)
+	rows, err := a.db.Query(r.Context(), `SELECT s.id::text, COALESCE(s.display_name,''), s.username, g.role, s.enabled, s.must_change_password, s.locked_until, g.department_id, d.name
+ FROM staff_accounts s JOIN staff_grants g ON g.staff_id=s.id LEFT JOIN facility_departments d ON d.id=g.department_id WHERE g.facility_id=$1::text::uuid AND s.issuer=$2 ORDER BY lower(COALESCE(s.display_name,'')), s.id`, principal.FacilityID, localIssuer)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -393,7 +447,10 @@ func (a app) listAccounts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a app) createAccount(w http.ResponseWriter, r *http.Request) {
-	var input struct{ Name, Username, Role, Password string }
+	var input struct {
+		Name, Username, Role, Password string
+		DepartmentID                   *int64
+	}
 	if !decode(w, r, &input) {
 		return
 	}
@@ -439,11 +496,14 @@ func (a app) createAccount(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	if _, err = tx.Exec(r.Context(), `INSERT INTO staff_grants(staff_id,facility_id,role) VALUES($1::text::uuid,$2::text::uuid,$3)`, id, principal.FacilityID, input.Role); err != nil {
+	if !a.departmentUsable(w, r, tx, principal.FacilityID, input.DepartmentID) {
+		return
+	}
+	if _, err = tx.Exec(r.Context(), `INSERT INTO staff_grants(staff_id,facility_id,role,department_id) VALUES($1::text::uuid,$2::text::uuid,$3,$4)`, id, principal.FacilityID, input.Role, input.DepartmentID); err != nil {
 		databaseError(w, err)
 		return
 	}
-	if err = auditAccount(r, tx, principal.StaffID, id, "account.created", input.Role); err != nil {
+	if err = auditAccount(r, tx, principal.StaffID, id, "account.created", input.Role+departmentNote(input.DepartmentID)); err != nil {
 		databaseError(w, err)
 		return
 	}
@@ -461,16 +521,17 @@ func auditAccount(r *http.Request, tx pgx.Tx, actor, target, action, detail stri
 
 func (a app) updateAccount(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Role     *string
-		Enabled  *bool
-		Password *string
+		Role         *string
+		Enabled      *bool
+		Password     *string
+		DepartmentID *int64 // 0 removes the department assignment
 	}
 	if !decode(w, r, &input) {
 		return
 	}
 	target := r.PathValue("id")
 	principal := requestStaffPrincipal(r)
-	if input.Role == nil && input.Enabled == nil && input.Password == nil {
+	if input.Role == nil && input.Enabled == nil && input.Password == nil && input.DepartmentID == nil {
 		problem(w, 400, "Nothing to change.")
 		return
 	}
@@ -544,6 +605,23 @@ func (a app) updateAccount(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if input.DepartmentID != nil {
+		department := input.DepartmentID
+		if *department == 0 {
+			department = nil
+		}
+		if !a.departmentUsable(w, r, tx, principal.FacilityID, department) {
+			return
+		}
+		if _, err = tx.Exec(r.Context(), `UPDATE staff_grants SET department_id=$3 WHERE staff_id=$1::text::uuid AND facility_id=$2::text::uuid`, target, principal.FacilityID, department); err != nil {
+			databaseError(w, err)
+			return
+		}
+		if err = facilityAudit(r.Context(), tx, principal.StaffID, "account.department_changed", target); err != nil {
+			databaseError(w, err)
+			return
+		}
+	}
 	if input.Enabled != nil && *input.Enabled != enabled {
 		if _, err = tx.Exec(r.Context(), `UPDATE staff_accounts SET enabled=$2, failed_logins=0, locked_until=NULL WHERE id=$1::text::uuid`, target, *input.Enabled); err != nil {
 			databaseError(w, err)
@@ -573,4 +651,33 @@ func (a app) updateAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// departmentUsable rejects a department that is missing, inactive or belongs to another facility.
+func (a app) departmentUsable(w http.ResponseWriter, r *http.Request, tx pgx.Tx, facilityID string, id *int64) bool {
+	if id == nil {
+		return true
+	}
+	var active bool
+	err := tx.QueryRow(r.Context(), `SELECT active FROM facility_departments WHERE id=$1 AND facility_id=$2::text::uuid`, *id, facilityID).Scan(&active)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 400, "Choose a department from this facility's list.")
+		return false
+	}
+	if err != nil {
+		databaseError(w, err)
+		return false
+	}
+	if !active {
+		problem(w, 400, "That department is switched off. Reactivate it first.")
+		return false
+	}
+	return true
+}
+
+func departmentNote(id *int64) string {
+	if id == nil {
+		return ""
+	}
+	return ", department " + strconv.FormatInt(*id, 10)
 }
