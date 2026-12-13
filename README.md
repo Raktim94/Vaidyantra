@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/overview.svg" alt="Vaidyantra: hospital operations, starting at reception. Find a patient, book a time, manage arrivals." width="100%">
+<img src="docs/assets/hero-animated.svg" alt="Vaidyantra: hospital operations, starting at reception. Find a patient, book a time, manage arrivals." width="100%">
 
 # Vaidyantra — Open-Source Hospital Management Software
 
@@ -89,6 +89,12 @@ Cancellation review creates an internal notification intent when escalation is c
 ### Who is this for?
 
 Developers and contributors can explore an outpatient reception and appointment management prototype, review the Go and PostgreSQL workflows, or help advance the [open roadmap](ROADMAP.md). It is not ready for real patient information or hospital deployment.
+
+## Docker and CasaOS packages
+
+A local [Docker Compose configuration](compose.yaml) built and passed basic service checks on an amd64 Docker host; the [CasaOS/ZimaOS manifest](casaos/README.md) is a draft awaiting an image release and device testing. No public package or app-store listing is claimed yet. Both use a separate PostgreSQL database and synthetic staff sign-in; they are not suitable for real patient data.
+
+For a local Docker trial, copy `.env.example` to `.env`, replace the password with a unique alphanumeric value, then run `docker compose up --build`. Open `http://127.0.0.1:18080` on the Docker host. Data persists in a Docker volume. This configuration binds to loopback and does not provide access from other machines.
 
 ## Run the hospital reception demo
 
