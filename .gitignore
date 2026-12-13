@@ -6,3 +6,4 @@ test-results/
 next-env.d.ts
 *.tsbuildinfo
 .env*
+backups/

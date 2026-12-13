@@ -132,15 +132,18 @@ Open <http://127.0.0.1:8080/staff/> and choose a demo account. The workspace sho
 
 Demo sign-in does not verify identity and is available only when its flag is enabled. Use the loopback setup above for local work. For staff API integration tests, `FRONT_DESK_ACCESS_MODE=staff` enables session and permission checks; see the [staff session decision](docs/decisions/STAFF_SESSION_FOUNDATION.md). OIDC sign-in is tracked in issue #3.
 
-### Guided walkthrough (about three minutes)
+### Guided walkthrough
 
-Use a fresh database and the staff-mode server above, with a future slot in mind. The intake examples work with the built-in safety rules and no AI provider.
+Use a fresh database and the staff-mode server above. All data is synthetic, and this is a demo, not clinical software. The intake examples work with the built-in safety rules and no AI provider.
 
 1. **Sign in and open Overview.** Choose the demo receptionist and review today's appointment, queue and task counts.
-2. **Try AI intake.** Run the routine example, then the emergency example, and note the advisory result and the provider badge. Use the built-in text so no patient details are entered.
-3. **Find or register, then book.** Open the front desk from **Search**, register an unused four-digit code, select the patient and book a slot. The confirmation also offers a reschedule action.
-4. **Check in and hand off.** In **Today**, check the patient in, note the waiting time, then hand off.
-5. **Switch to Bengali.** Choose **বাংলা** from the language menu and review the translated queue, history, Overview and intake.
+2. **AI intake.** Open **AI intake**. Run the routine example, then the emergency example, and note the advisory result, the urgency and the source badge. Use the built-in text so no patient details are entered.
+3. **Register and book.** Open **Search** on the front desk, register an unused four-digit code, find the patient and book a slot.
+4. **Queue check-in and handoff.** In **Queue**, check the patient in, then hand off the visit.
+5. **Doctor view.** Sign out and choose the demo doctor. **Doctor view** lists today's handed-off visits.
+6. **Signed visit note.** Open the visit note for a handed-off visit, write a short note and sign it. A signed note cannot be edited, and reception cannot read it.
+7. **Catalogue check, then import.** Choose the demo stores manager and open **Inventory**. Load the example, choose **Check file** (nothing is written), then **Import accepted rows**. Rejected rows stay out and show their reason.
+8. **Backup and restore check.** With PostgreSQL 18 client tools installed, run `scripts/backup.sh`, then `scripts/restore-check.sh`, both with `DATABASE_URL` set. The check restores the dump into a scratch database, compares row counts and links, and drops the scratch database. Attachments are not covered yet.
 
 ### Overview, AI intake, language menu and AWS
 
@@ -164,13 +167,15 @@ See the [architecture notes](docs/ARCHITECTURE.md) for the wider design, and the
 
 ## Project status
 
-Vaidyantra is an outpatient reception and appointment management system in active development, not yet a complete hospital management system. The latest source revision verified end to end is `b1b8f69` (13 December 2026): its isolated run passed the Go and PostgreSQL checks, the frontend checks and 41 browser scenarios, and [CI passed on main](https://github.com/Raktim94/Vaidyantra/actions/runs/49065130141). That records a tested source revision. It is not a running public service, and the history was later rewritten, so CI for the current `main` commit should be checked on its own SHA.
+Vaidyantra is an outpatient reception and appointment management system in active development, not yet a complete hospital management system. The latest source revision verified end to end is `b1b8f69` (13 December 2026): its isolated run passed the Go and PostgreSQL checks, the frontend checks and 41 browser scenarios, and [CI passed on main](https://github.com/Raktim94/Vaidyantra/actions/runs/49065130141). That records a tested source revision. The submission-pass batch is recorded in [docs/SUBMISSION_EVIDENCE.md](docs/SUBMISSION_EVIDENCE.md). It is not a running public service, and the history was later rewritten, so CI for the current `main` commit should be checked on its own SHA.
 
 | Area | Status | What remains |
 | --- | --- | --- |
 | Registration, booking, check-in and handoff | Working | Validation with a facility; real identity and production safeguards. |
 | Staff workspace, overview, follow-up, tasks and inventory | Implemented for demo roles and one facility | Broader workflows, real staff identity and complete inventory processes. |
-| Doctor visit note | One signed, immutable note per handed-off visit | No orders, diagnoses, prescriptions, doctor assignment or note search; not clinically validated. |
+| Doctor visit note | One signed, immutable note per handed-off visit; doctor role only, refused to reception (403) | No orders, diagnoses, prescriptions, doctor assignment or note search; not clinically validated. |
+| Catalogue import (`catalogue-csv-v1`) | Check first, row-level rejection, immutable batch history with the file's SHA-256 | Only one CSV profile; no HL7 or FHIR; synthetic catalogue only. |
+| Backup and restore check | `scripts/backup.sh` and `scripts/restore-check.sh`; measured on a scratch PostgreSQL 18 (see [submission evidence](docs/SUBMISSION_EVIDENCE.md)) | Database only: attachments are not covered (no attachment store). No scheduled backups, off-site copy or recovery-time target. |
 | Printable queue ticket | Chromium print layout verified | A physical printer has not been tested. |
 | AI intake | Rule-backed advice works without a model; provider integrations are implemented | Live Bedrock use is unverified; clinical and Bengali wording review is needed. It does not diagnose or change records. |
 | English and Bengali | Core reception, Overview and intake screens | Some staff screens and server messages remain English; native-speaker review is pending. |
@@ -190,6 +195,8 @@ bash scripts/check.sh
 ```
 
 The script runs Go vet, unit tests with the race detector, the frontend build and type check, and Chromium end-to-end checks against PostgreSQL. Coverage includes registration through handoff, persistence after reload, simultaneous bookings, cancellation, patient conflicts across services, concurrent retries, history integrity, recovery after a deliberately lost response, queue errors, and reflow at 375, 768 and 1440 pixels. [GitHub Actions](https://github.com/Raktim94/Vaidyantra/actions/workflows/check.yml) runs the same checks, and [VERIFICATION.md](VERIFICATION.md) records results and limits.
+
+Backup and restore are checked separately. `scripts/backup.sh` writes a custom-format dump with a SHA-256 file to `BACKUP_DIR` (default `backups/`, git-ignored). `scripts/restore-check.sh` restores the newest dump into a scratch database on the same server, compares row counts with the counts recorded at backup, checks links between appointments, visit notes, catalogue rows and staff audit rows, then drops the scratch database. It needs `pg_dump`, `pg_restore` and `psql` (set `PG_BIN` if they are not on `PATH`). Measured timings and limits are in [docs/RESTORE_EVIDENCE.md](docs/RESTORE_EVIDENCE.md).
 
 ## Documentation
 

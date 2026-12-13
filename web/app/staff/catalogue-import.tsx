@@ -50,8 +50,10 @@ export function CatalogueImport({ instance, csrf, onExpired, onImported }: { ins
     {error && <p role="alert" className="error">{error}</p>}
     {report && <div role="status">
       <p><strong>{report.dryRun ? t("Check only. Nothing was written.") : `${t("Imported batch")} ${report.batchId}`}</strong> · {t("Accepted")} {report.accepted} · {t("Rejected")} {report.rejected} · {report.rows} {t("rows")}</p>
-      <table className="data-table"><thead><tr><th>{t("Line")}</th><th>{t("Result")}</th><th>{t("Name")}</th><th>{t("Base unit")}</th><th>{t("Reason")}</th></tr></thead>
-        <tbody>{report.results.map((row) => <tr key={row.lineNo}><td>{row.lineNo}</td><td><span className={`status ${row.status === "accepted" ? "status-handed_off" : "status-late"}`}>{t(row.status === "accepted" ? "Accepted" : "Rejected")}</span></td><td>{row.name}</td><td>{row.baseUnit}</td><td>{row.reason}</td></tr>)}</tbody></table>
+      <div className="scroll catalogue-scroll" role="region" aria-label={t("Import results")} tabIndex={0}>
+      <table className="data-table catalogue-table"><thead><tr><th scope="col">{t("Line")}</th><th scope="col">{t("Result")}</th><th scope="col">{t("Name")}</th><th scope="col">{t("Base unit")}</th><th scope="col">{t("Reason")}</th></tr></thead>
+        <tbody>{report.results.map((row) => <tr key={row.lineNo}><td data-label={t("Line")}>{row.lineNo}</td><td data-label={t("Result")}><span className={`status ${row.status === "accepted" ? "status-handed_off" : "status-late"}`}>{t(row.status === "accepted" ? "Accepted" : "Rejected")}</span></td><td data-label={t("Name")}>{row.name}</td><td data-label={t("Base unit")}>{row.baseUnit}</td><td data-label={t("Reason")}>{row.reason}</td></tr>)}</tbody></table>
+      </div>
     </div>}
   </section>;
 }
