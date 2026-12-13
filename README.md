@@ -140,6 +140,16 @@ Use a fresh database and the staff-mode server above, with a future slot in mind
 4. **Check in and hand off.** In **Today**, check the patient in, note the waiting time, then hand off.
 5. **Switch to Bengali.** Choose **বাংলা** from the language menu and review the translated queue, history, Overview and intake.
 
+### Overview, AI intake, language menu and AWS
+
+**Overview.** The first tab for every role. Reception sees today's appointment count, who is waiting at the desk, the outpatient queue, open tasks and cancellation reviews, a status bar for today, an hourly chart, "Needs attention" (overdue tasks and reviews) and the next visits needing action. A figure that fails to load shows an en dash and a message, so the rest of the page stays usable. The **AI daily briefing** turns today's counts into a short "what needs attention" note. It sends counts only (never names, phone numbers or patient IDs), caches the answer for five minutes and falls back to rules without a provider.
+
+**AI intake.** Open the **AI intake** tab, type the reason for a visit and choose **Suggest**. The result shows a service, an urgency (routine, expedited or emergency), any warning signs, a handoff note and questions to ask, with a badge naming the source: `AI · <model>` or "Safety rules only". Deterministic red-flag rules always run, and a model can never lower their urgency. Only the typed reason leaves the server, and it is not logged. The result is advice: it never edits a record. While a suggestion is pending, the page shows a loading line.
+
+**Language menu.** The menu at the top switches between English and বাংলা. The default follows the browser language, and a choice from the menu overrides it and is remembered. Translations live in `web/app/i18n.tsx`; new strings go through `t()`, and a missing Bengali entry falls back to English. Bengali clinical wording still needs review by a native speaker.
+
+**AWS.** The demo is designed to run on one EC2 instance with Docker Compose and Caddy (`deploy/aws/`). The AI provider is chosen by environment: `FRONT_DESK_BEDROCK_MODEL` for Amazon Bedrock (model ID supplied by the owner), else `ANTHROPIC_API_KEY`, else rules only. `FRONT_DESK_AI_PER_MINUTE` sets the request budget. **Not yet verified on AWS:** a live `/healthz` and a Bedrock-backed suggestion have not been observed on a deployed host. Steps and open checks are in [docs/AWS_DEPLOYMENT.md](docs/AWS_DEPLOYMENT.md).
+
 ## Architecture
 
 - **Browser.** Next.js and TypeScript produce a static frontend with native form controls, visible labels and keyboard focus.
