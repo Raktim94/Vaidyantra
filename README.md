@@ -92,7 +92,7 @@ Developers and contributors can explore an outpatient reception and appointment 
 
 ## Docker and CasaOS packages
 
-A local [Docker Compose configuration](compose.yaml) built and passed basic service checks on an amd64 Docker host; the [CasaOS/ZimaOS manifest](casaos/README.md) is a draft awaiting an image release and device testing. No public package or app-store listing is claimed yet. Both use a separate PostgreSQL database and synthetic staff sign-in; they are not suitable for real patient data.
+A local [Docker Compose configuration](compose.yaml) built and passed basic service checks on an amd64 Docker host; the [CasaOS/ZimaOS manifest](casaos/README.md) is a draft awaiting CasaOS device testing. The published image is [`ghcr.io/raktim94/vaidyantra:0.1.0`](https://github.com/Raktim94/Vaidyantra/pkgs/container/vaidyantra); its amd64 image was pulled and health-checked on the test host, and its registry manifest includes arm64. No app-store listing is claimed. Both use a separate PostgreSQL database and synthetic staff sign-in; they are not suitable for real patient data.
 
 For a local Docker trial, copy `.env.example` to `.env`, replace the password with a unique alphanumeric value, then run `docker compose up --build`. Open `http://127.0.0.1:18080` on the Docker host. Data persists in a Docker volume. This configuration binds to loopback and does not provide access from other machines.
 
@@ -141,7 +141,7 @@ Use a fresh synthetic database and the staff-mode server above. Pick a future sl
 - **Browser:** Next.js and TypeScript build a static frontend. Forms use native controls, visible labels, and keyboard focus based on [web.dev guidance](https://web.dev/learn/html/forms).
 - **Application:** The Go service serves the frontend and handles registration, bookings, and status changes.
 - **Data:** PostgreSQL stores patients, appointments, and status events. State changes and their events are written atomically.
-- **Planned clients and deployment:** Docker Compose is the proposed first deployment target, followed by Windows and shared mobile clients. The architecture also describes managed hosting and narrowly scoped Rust workloads.
+- **Packaging and planned clients:** Docker Compose is available for a loopback-only synthetic demo; Windows and shared mobile clients remain planned. The architecture also describes managed hosting and narrowly scoped Rust workloads.
 
 ## Product design and research
 

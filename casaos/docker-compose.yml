@@ -1,4 +1,4 @@
-# Draft: publish and verify the pinned image before installing.
+# Draft: the pinned image is published; installation in CasaOS has not been tested.
 name: vaidyantra-demo
 services:
   db:
@@ -44,7 +44,7 @@ x-casaos:
     en_US: Synthetic, single-facility reception demo. Not clinical software. Do not use real patient data.
   tips:
     before_install:
-      en_US: This is an unverified draft. The image must be published first. Change the database password in both services. Demo staff sign-in does not verify identity. The port is bound to loopback only.
+      en_US: This CasaOS manifest has not been tested in the CasaOS interface. Change the database password in both services. Demo staff sign-in does not verify identity. The port is bound to loopback only.
   index: /
   scheme: http
   port_map: "18080"
