@@ -31,6 +31,9 @@ const (
 	inventoryWrite  permission = "inventory.write"
 	clinicalRead    permission = "clinical.read"
 	clinicalWrite   permission = "clinical.write"
+	labRead         permission = "lab.read"
+	labOrder        permission = "lab.order"
+	labResult       permission = "lab.result"
 	staffManage     permission = "staff.manage"
 	operationsRead  permission = "operations.read" // department figures for managers; held by facility_admin only
 )
@@ -56,7 +59,7 @@ func (p staffPrincipal) allows(required permission) bool {
 	switch p.Role {
 	case "facility_admin":
 		// Runs the facility: staff, policy, reception, stores. Clinical notes stay with doctors.
-		return required != clinicalRead && required != clinicalWrite
+		return required != clinicalRead && required != clinicalWrite && required != labRead && required != labOrder && required != labResult
 	case "receptionist":
 		return required == receptionRead || required == receptionWrite || required == scheduleRead || required == staffSelf
 	case "reception_viewer":
@@ -64,7 +67,9 @@ func (p staffPrincipal) allows(required permission) bool {
 	case "doctor":
 		// A clinician sees today's reception progress and signs visit notes for handed-off visits.
 		// Reception cannot read or write those notes.
-		return required == receptionRead || required == scheduleRead || required == staffSelf || required == clinicalRead || required == clinicalWrite
+		return required == receptionRead || required == scheduleRead || required == staffSelf || required == clinicalRead || required == clinicalWrite || required == labRead || required == labOrder
+	case "lab_technician":
+		return required == staffSelf || required == labRead || required == labResult
 	case "identity_steward":
 		// Everything a receptionist can do, plus identity decisions a receptionist cannot make.
 		return required == receptionRead || required == receptionWrite || required == scheduleRead || required == staffSelf || required == identityResolve

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useT } from "../i18n";
 import { facilityClock, patientLabel, services, statuses, type Appointment, type SchedulingPolicy } from "../front-desk/model";
+import { LabOrders } from "./lab-orders";
 import { VisitNote } from "./visit-note";
 
 // Today's visits for a doctor. A handoff records reception progress only. A doctor can sign
@@ -64,7 +65,7 @@ export function DoctorView({ csrf, onExpired }: { csrf: string; onExpired: () =>
           <div><strong>{patientLabel(visit)}</strong><span className="cell-meta">{clock?.time(new Date(visit.startsAt))} · {t(services[visit.service] ?? visit.service)}{visit.waitingSince && group.id === "desk" ? ` · ${t("Waiting {minutes} min", { minutes: Math.max(0, Math.floor((now - Date.parse(visit.waitingSince)) / 60_000)) })}` : ""}</span></div>
           <span className={`status status-${visit.status}`}>{t(statuses[visit.status])}</span>
           {group.id === "ready" && <button className="secondary" aria-expanded={openNote === visit.id} aria-controls={`visit-note-${visit.id}`} onClick={() => setOpenNote(openNote === visit.id ? null : visit.id)}>{openNote === visit.id ? t("Hide visit note") : t("Visit note")}</button>}
-          {group.id === "ready" && openNote === visit.id && <div id={`visit-note-${visit.id}`} className="visit-note-slot"><VisitNote appointmentId={visit.id} instance={visit.instance} csrf={csrf} onExpired={onExpired} /></div>}
+          {group.id === "ready" && openNote === visit.id && <div id={`visit-note-${visit.id}`} className="visit-note-slot"><VisitNote appointmentId={visit.id} instance={visit.instance} csrf={csrf} onExpired={onExpired} /><LabOrders appointmentId={visit.id} instance={visit.instance} csrf={csrf} onExpired={onExpired} /></div>}
           </li>)}</ul>}
       </div>)}
     </>}

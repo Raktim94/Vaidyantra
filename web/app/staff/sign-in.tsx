@@ -10,6 +10,7 @@ export const roleSummary: Record<string, string> = {
   receptionist: "Manage the queue, patient records, follow-up and shared work.",
   identity_steward: "Manage reception work and review patient identity decisions.",
   reception_viewer: "View reception work. Changes require an authorized staff member.",
+  lab_technician: "Collect samples and record results for ordered laboratory tests.",
   doctor: "See today's patients as reception hands them off. Sign one visit note for each handed-off visit.",
   scheduling_admin: "Publish reception policies and record clinician absences.",
   stores_manager: "Manage the item catalogue, receipts and transfers.",

@@ -901,3 +901,82 @@ test("stores manager checks a catalogue file, then imports only its accepted row
     await browser.close();
   }
 });
+
+test("laboratory staff collect and result an ordered test", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+    page.setDefaultTimeout(10_000);
+    let order = { id: 900, appointmentId: 1, patient: "Demo Patient 1001", testCode: "cbc", status: "ordered", result: null, orderedAt: new Date().toISOString(), collectedAt: null, resultedAt: null };
+    await page.route("**/api/lab/catalogue", (route) => route.fulfill({ json: [{ code: "cbc", name: "Complete blood count" }] }));
+    await page.route("**/api/lab/orders", (route) => route.fulfill({ json: [order] }));
+    await page.route("**/api/lab/orders/900/actions", (route) => {
+      const input = JSON.parse(route.request().postData());
+      order = input.action === "collect" ? { ...order, status: "collected", collectedAt: new Date().toISOString() } : { ...order, status: "resulted", result: input.result, resultedAt: new Date().toISOString() };
+      return route.fulfill({ json: { status: order.status } });
+    });
+    await signIn(page, "Demo laboratory technician");
+    const worklist = page.getByRole("region", { name: "Laboratory worklist" });
+    await worklist.getByText("Demo Patient 1001").waitFor();
+    assert.equal(await worklist.getByLabel("Result").count(), 0, "result entry is unavailable before collection");
+    for (const width of [375, 768, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      const button = worklist.getByRole("button", { name: "Mark collected" });
+      await button.focus();
+      assert.equal(await button.evaluate((element) => element === document.activeElement), true);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `worklist fits at ${width}px`);
+    }
+    await worklist.getByRole("button", { name: "Mark collected" }).click();
+    await worklist.getByLabel("Result").fill("Synthetic result");
+    await worklist.getByRole("button", { name: "Record result" }).click();
+    await worklist.getByLabel("Result").waitFor({ state: "detached" });
+    await worklist.locator(".lab-result").getByText("Synthetic result").waitFor();
+    assert.equal(await worklist.getByLabel("Result").count(), 0, "a recorded result has no editor");
+  } finally { await browser.close(); }
+});
+
+test("doctor orders a test and laboratory staff record a result", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+    page.setDefaultTimeout(10_000);
+    await signIn(page, "Demo receptionist");
+    const api = page.context().request;
+    const session = await (await api.get(`${baseURL}/api/staff/session`)).json();
+    const headers = { ...json, "X-CSRF-Token": session.csrfToken, "Demo-Instance": session.instance };
+    const patientResponse = await api.post(`${baseURL}/api/patients`, { headers: { ...headers, "Idempotency-Key": "lab-patient" }, data: { code: "9442" } });
+    assert.equal(patientResponse.status(), 201, await patientResponse.text());
+    const patient = await patientResponse.json();
+    const booking = await api.post(`${baseURL}/api/appointments`, { headers: { ...headers, "Idempotency-Key": "lab-visit" }, data: { patientId: patient.id, service: "general", localTime: "2037-03-03T10:00" } });
+    assert.equal(booking.status(), 201, await booking.text());
+    const visit = await booking.json();
+    for (const status of ["checked_in", "handed_off"]) {
+      const response = await api.patch(`${baseURL}/api/appointments/${visit.id}`, { headers, data: { status } });
+      assert.equal(response.status(), 200, await response.text());
+    }
+    await signOut(page);
+    await page.route(/\/api\/appointments\?date=/, (route) => route.fulfill({ json: [{ id: visit.id, instance: session.instance, alias: "Demo Patient 9442", service: "general", startsAt: new Date().toISOString(), status: "handed_off" }] }));
+    await page.getByRole("button", { name: "Demo doctor", exact: true }).click();
+    await openTab(page, "Doctor view");
+    await page.getByRole("button", { name: "Visit note", exact: true }).click();
+    const lab = page.getByRole("region", { name: "Visit lab orders" });
+    await lab.getByLabel("Test").selectOption("cbc");
+    await lab.getByRole("button", { name: "Order test" }).click();
+    await lab.getByText("Lab test ordered.").waitFor();
+    await lab.getByText("ordered", { exact: true }).waitFor();
+    await signOut(page);
+    await page.getByRole("button", { name: "Demo laboratory technician", exact: true }).click();
+    const worklist = page.getByRole("region", { name: "Laboratory worklist" });
+    const order = worklist.getByRole("listitem").filter({ hasText: "Demo Patient 9442" });
+    await order.getByRole("button", { name: "Mark collected" }).click();
+    await order.getByLabel("Result").fill("Synthetic result");
+    await order.getByRole("button", { name: "Record result" }).click();
+    await order.getByLabel("Result").waitFor({ state: "detached" });
+    await order.locator(".lab-result").getByText("Synthetic result").waitFor();
+    await signOut(page);
+    await page.getByRole("button", { name: "Demo doctor", exact: true }).click();
+    await openTab(page, "Doctor view");
+    await page.getByRole("button", { name: "Visit note", exact: true }).click();
+    await page.getByRole("region", { name: "Visit lab orders" }).locator(".lab-result").getByText("Synthetic result").waitFor();
+  } finally { await browser.close(); }
+});

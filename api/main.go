@@ -57,10 +57,13 @@ var contactSchema string
 //go:embed accounts_schema.sql
 var accountsSchema string
 
+//go:embed lab_schema.sql
+var labSchema string
+
 //go:embed facility_schema.sql
 var facilitySchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -174,6 +177,10 @@ func (a app) routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/holds/confirm", a.requireStaff(receptionWrite, a.confirmHold))
 	mux.HandleFunc("POST /api/appointments", a.requireStaff(receptionWrite, a.book))
 	mux.HandleFunc("PATCH /api/appointments/{id}", a.requireStaff(receptionWrite, a.transition))
+	mux.HandleFunc("GET /api/lab/catalogue", a.requireLabStaff(labRead, a.labCatalogue))
+	mux.HandleFunc("GET /api/lab/orders", a.requireLabStaff(labRead, a.listLabOrders))
+	mux.HandleFunc("POST /api/appointments/{id}/lab-orders", a.requireLabStaff(labOrder, a.createLabOrder))
+	mux.HandleFunc("POST /api/lab/orders/{id}/actions", a.requireLabStaff(labResult, a.updateLabOrder))
 	mux.HandleFunc("GET /api/appointments/{id}/visit-note", a.requireStaff(clinicalRead, a.getVisitNote))
 	mux.HandleFunc("POST /api/appointments/{id}/visit-note", a.requireStaff(clinicalWrite, a.signVisitNote))
 	mux.HandleFunc("POST /api/inventory/catalogue-imports", a.requireStaff(inventoryWrite, a.importCatalogue))
