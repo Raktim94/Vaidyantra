@@ -6,7 +6,7 @@ export type Status = keyof typeof statuses;
 export type Appointment = { id: number; instance: string; alias: string; fullName?: string; service: Service; startsAt: string; status: Status; waitingSince?: string };
 export type Slot = { durationMinutes: number; remaining: number; localTime: string; policyVersion: number; available: boolean; reason?: string };
 export type AppointmentEvent = { id: number; status: Status; recordedAt: string };
-export type Booking = { patientId: number; service: Service; localTime: string; policyVersion?: number };
+export type Booking = { patientId: number; service: Service; localTime: string; policyVersion?: number; departmentId?: number };
 export type SchedulingPolicy = { opensMinute: number; closesMinute: number; slotMinutes: number; timeZone: string; today: string };
 
 export function clockTime(minute: number) {

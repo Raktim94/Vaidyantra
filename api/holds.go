@@ -43,10 +43,10 @@ func createHold(w http.ResponseWriter, r *http.Request, tx pgx.Tx, key string, i
 	var receipt holdReceipt
 	var id int
 	err := tx.QueryRow(r.Context(), `
- INSERT INTO booking_holds(request_key,patient_id,service,starts_at,scheduling_policy_version,staff_id)
- VALUES ($1,$2,$3,$4,$5,NULLIF($6::text,'')::uuid)
+ INSERT INTO booking_holds(request_key,patient_id,service,starts_at,scheduling_policy_version,staff_id,department_id)
+ VALUES ($1,$2,$3,$4,$5,NULLIF($6::text,'')::uuid,$7)
  RETURNING id,token::text,expires_at,scheduling_policy_version`,
-		key, input.PatientID, input.Service, start, input.PolicyVersion, requestStaffPrincipal(r).StaffID).
+		key, input.PatientID, input.Service, start, input.PolicyVersion, requestStaffPrincipal(r).StaffID, input.DepartmentID).
 		Scan(&id, &receipt.Token, &receipt.ExpiresAt, &receipt.PolicyVersion)
 	if err != nil {
 		databaseError(w, err)
@@ -92,9 +92,9 @@ func (a app) confirmHold(w http.ResponseWriter, r *http.Request) {
 	var id int
 	var booked *int
 	err = tx.QueryRow(r.Context(), `
- SELECT id,patient_id,service,starts_at,scheduling_policy_version,appointment_id
+ SELECT id,patient_id,service,starts_at,scheduling_policy_version,appointment_id,department_id
  FROM booking_holds WHERE token=$1 AND coalesce(staff_id::text,'')=$2 FOR UPDATE`,
-		token, requestStaffPrincipal(r).StaffID).Scan(&id, &input.PatientID, &input.Service, &start, &input.PolicyVersion, &booked)
+		token, requestStaffPrincipal(r).StaffID).Scan(&id, &input.PatientID, &input.Service, &start, &input.PolicyVersion, &booked, &input.DepartmentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 404, "Hold not found.")
 		return

@@ -93,6 +93,11 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await page.getByText("Patients on record").waitFor();
     await page.getByRole("heading", { name: "Appointments per day" }).waitFor();
 
+    // Department figures: a new install has departments but no visits, and says so.
+    await page.getByRole("tab", { name: "Departments", exact: true }).click();
+    await page.getByRole("heading", { name: "Department figures" }).waitFor();
+    await page.getByText("No visits are booked for this day.").waitFor();
+
     // Departments from setup are listed; the administrator can add and switch them off.
     await page.getByRole("tab", { name: "Organization", exact: true }).click();
     const organization = page.getByRole("tabpanel", { name: "Organization", exact: true });

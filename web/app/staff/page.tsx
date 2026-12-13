@@ -10,6 +10,7 @@ import { roleSummary, SignOut } from "./sign-in";
 import { AuthGate, ChangePassword } from "./auth";
 import { Team, roleNames } from "./team";
 import { Organization } from "./organization";
+import { DepartmentDashboard } from "./department-dashboard";
 import { PatientRecords } from "./patient-records";
 import { Tasks } from "./tasks";
 import { useT } from "../i18n";
@@ -44,7 +45,7 @@ export default function StaffWorkspace() {
   const uiRole = session?.role === "facility_admin" ? "identity_steward" : session?.role ?? "";
   const { people, nameOf } = useDirectory(Boolean(session));
   const tabs: Tab[] = !session ? [] : session.mustChangePassword ? [] : session.role === "facility_admin" ? [
-    { id: "overview", label: "Overview" }, { id: "team", label: "Team" }, { id: "organization", label: "Organization" }, { id: "queue", label: "Queue" }, { id: "follow-up", label: "Follow-up" }, { id: "patients", label: "Patients" }, { id: "tasks", label: "Tasks" },
+    { id: "overview", label: "Overview" }, { id: "team", label: "Team" }, { id: "organization", label: "Organization" }, { id: "departments", label: "Departments" }, { id: "queue", label: "Queue" }, { id: "follow-up", label: "Follow-up" }, { id: "patients", label: "Patients" }, { id: "tasks", label: "Tasks" },
     { id: "policy", label: "Policy and absences" }, { id: "inventory", label: "Inventory" }, { id: "reviews", label: "Cancellation reviews" },
   ] : session.role === "doctor" ? [{ id: "overview", label: "Overview" }, { id: "doctor", label: "Doctor view" }] : session.role === "scheduling_admin" ? [{ id: "overview", label: "Overview" }, { id: "policy", label: "Policy and absences" }] : (session.role === "stores_manager" || session.role === "stores_viewer") ? [{ id: "overview", label: "Overview" }, { id: "inventory", label: "Inventory" }] : [
     { id: "overview", label: "Overview" }, ...(session.role !== "reception_viewer" ? [{ id: "intake", label: "AI intake" }] : []), { id: "queue", label: "Queue" }, { id: "follow-up", label: "Follow-up" }, { id: "patients", label: "Patients" },
@@ -132,6 +133,7 @@ export default function StaffWorkspace() {
     <TabList tabs={tabs} active={active} onSelect={select} />
     {session && <TabPanel id="overview" active={active}><Overview role={uiRole} csrf={session.csrfToken} reviews={reviews} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} onOpen={select} /></TabPanel>}
     {session && session.role !== "doctor" && session.role !== "scheduling_admin" && session.role !== "stores_manager" && session.role !== "stores_viewer" && session.role !== "reception_viewer" && <TabPanel id="intake" active={active}><IntakeAssistant csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} onOpen={select} /></TabPanel>}
+    {session?.role === "facility_admin" && !session.mustChangePassword && <TabPanel id="departments" active={active}><DepartmentDashboard onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session?.role === "facility_admin" && !session.mustChangePassword && <TabPanel id="organization" active={active}><Organization csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session?.role === "facility_admin" && !session.mustChangePassword && <TabPanel id="team" active={active}><Team csrf={session.csrfToken} me={session.staffId} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} onPasswordChanged={() => void refresh()} /></TabPanel>}
     {session?.role === "doctor" && <TabPanel id="doctor" active={active}><DoctorView csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}

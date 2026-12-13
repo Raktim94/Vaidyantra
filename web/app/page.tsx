@@ -18,6 +18,7 @@ export default function FrontDesk() {
   const [selected, setSelected] = useState<Patient | null>(null);
   const [service, setService] = useState<Service>("general");
   const [slot, setSlot] = useState("");
+  const [departmentId, setDepartmentId] = useState("");
   const slotPatient = useRef<Patient | null>(null);
   const [filter, setFilter] = useState<Status | "all">("all");
   const [busy, setBusy] = useState(false);
@@ -42,6 +43,7 @@ export default function FrontDesk() {
   useEffect(() => { if (!site.demo && demo.error?.includes("Sign in")) window.location.replace("/staff/"); }, [site.demo, demo.error]);
   const search = patientSearch(patientCode);
   const patients = useResource<Patient[]>(demo.data || !demo.error ? search.path : null, revision, search.query);
+  const departments = useResource<{ id: number; name: string }[]>(demo.data || !demo.error ? "departments" : null, revision);
   const queue = useResource<Appointment[]>(date ? "appointments?date=" + date : null, revision);
   const currentPatients = patients.data?.filter((p) => p.instance === demo.data?.id) ?? [];
   const soleMatch = patientCode && !/^\+?[\d ().-]{7,}$/.test(patientCode) && currentPatients.length === 1 ? currentPatients[0] : null;
@@ -111,7 +113,7 @@ export default function FrontDesk() {
   function book(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!patient || !selectedSlot || writesPaused) return;
-    const intent = { key: crypto.randomUUID(), instance: patient.instance, data: { patientId: patient.id, service, localTime: date + "T" + slot, policyVersion: selectedSlot.policyVersion } };
+    const intent = { key: crypto.randomUUID(), instance: patient.instance, data: { patientId: patient.id, service, localTime: date + "T" + slot, policyVersion: selectedSlot.policyVersion, ...(departmentId ? { departmentId: Number(departmentId) } : {}) } };
     void change(async () => { recovery.save(intent); await sendBooking(intent); }, t("Appointment booked for {patient} · {service} · {date} at {time}.", { patient: patientLabel(patient), service: t(services[service]), date, time: slot }));
   }
 
@@ -171,6 +173,7 @@ export default function FrontDesk() {
                 <option value="">{isDemo ? t("Select a demo patient") : t("Select a patient")}</option>{patientOptions.map((p) => <option key={p.id} value={p.id}>{patientLabel(p)}</option>)}
               </select></div>
               <div className="field"><label htmlFor="booking-service">Service</label><select id="booking-service" value={service} onChange={(event) => { setService(event.target.value as Service); setSlot(""); }} disabled={busy || paused}>{Object.entries(services).map(([id, label]) => <option key={id} value={id}>{t(label)}</option>)}</select></div>
+              {departments.data && departments.data.length > 0 && <div className="field"><label htmlFor="booking-department">{t("Department (optional)")}</label><select id="booking-department" value={departmentId} onChange={(event) => setDepartmentId(event.target.value)} disabled={busy || paused}><option value="">{t("No department")}</option>{departments.data.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></div>}
               <div className="field"><label htmlFor="booking-time">{t("Time")}</label><select id="booking-time" value={selectedSlot ? slot : ""} onChange={(event) => { slotPatient.current = patient; setSlot(event.target.value); }} required disabled={busy || paused || !availability.ready}>
                 <option value="">{availability.loading ? t("Checking availability…") : t("Select an available time")}</option>
                 {availability.data?.map((item) => <option key={item.localTime} value={item.localTime} disabled={!item.available}>{item.localTime}{item.reason ? " · " + t(item.reason) : ""}</option>)}

@@ -25,3 +25,8 @@ CREATE TABLE IF NOT EXISTS facility_audit (
     detail text,
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+
+-- Which department a visit belongs to. Optional: bookings made without one are reported as "No department".
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS department_id bigint REFERENCES facility_departments(id);
+ALTER TABLE booking_holds ADD COLUMN IF NOT EXISTS department_id bigint REFERENCES facility_departments(id);
+CREATE INDEX IF NOT EXISTS appointments_department_day ON appointments (department_id, starts_at);

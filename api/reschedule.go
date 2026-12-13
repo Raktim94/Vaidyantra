@@ -42,8 +42,8 @@ func (a app) reschedule(w http.ResponseWriter, r *http.Request) {
 	var input bookingInput
 	var status string
 	var previous time.Time
-	err = tx.QueryRow(ctx, `SELECT patient_id,service,starts_at,status FROM appointments WHERE id=$1 FOR UPDATE`, original).
-		Scan(&input.PatientID, &input.Service, &previous, &status)
+	err = tx.QueryRow(ctx, `SELECT patient_id,service,starts_at,status,department_id FROM appointments WHERE id=$1 FOR UPDATE`, original).
+		Scan(&input.PatientID, &input.Service, &previous, &status, &input.DepartmentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 404, "Appointment not found.")
 		return

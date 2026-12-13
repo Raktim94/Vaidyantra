@@ -32,6 +32,8 @@ type bookingInput struct {
 	Service       string
 	LocalTime     string
 	PolicyVersion int
+	// Optional. Checked against the facility's active departments inside the booking transaction.
+	DepartmentID *int64 `json:"departmentId,omitempty"`
 }
 
 func (a app) book(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +70,9 @@ func (a app) reserve(w http.ResponseWriter, r *http.Request, hold bool) {
 	}
 	defer tx.Rollback(r.Context())
 	if !a.lockBooking(w, r, tx) {
+		return
+	}
+	if !checkBookingDepartment(w, r, tx, input.DepartmentID) {
 		return
 	}
 	if key != "" {
@@ -160,11 +165,11 @@ func insertAppointment(r *http.Request, tx pgx.Tx, input bookingInput, start tim
 	var id int
 	err := tx.QueryRow(r.Context(), `
   WITH booking AS (
-   INSERT INTO appointments (patient_id, service, starts_at, scheduling_policy_version, hold_id) VALUES ($1, $2, $3, $4, $5)
+   INSERT INTO appointments (patient_id, service, starts_at, scheduling_policy_version, hold_id, department_id) VALUES ($1, $2, $3, $4, $5, $6)
    RETURNING id, status
   )
   INSERT INTO appointment_events (appointment_id, status)
-  SELECT id, status FROM booking RETURNING appointment_id`, input.PatientID, input.Service, start, input.PolicyVersion, holdID).Scan(&id)
+  SELECT id, status FROM booking RETURNING appointment_id`, input.PatientID, input.Service, start, input.PolicyVersion, holdID, input.DepartmentID).Scan(&id)
 	return id, err
 }
 

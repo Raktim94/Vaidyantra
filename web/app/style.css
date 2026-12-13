@@ -341,3 +341,24 @@ fieldset.plain legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
 dl.summary { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; }
 dl.summary dt { color: var(--secondary); }
 dl.summary dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Department figures (administrators) */
+.dept-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 20px; }
+.dept-controls label { flex: 0 1 220px; }
+.dept-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 16px; }
+.dept-card { display: grid; gap: 12px; align-content: start; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); }
+.dept-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.dept-title h3 { margin: 0; overflow-wrap: anywhere; }
+.dept-kind { font-size: 12px; color: var(--secondary); }
+.dept-bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--subtle); }
+.dept-bar .seg { min-width: 6px; }
+.dept-bar .seg-handed_off { background: var(--success); }
+.dept-bar .seg-checked_in { background: var(--warning); }
+.dept-bar .seg-scheduled { background: var(--info); }
+.dept-bar .seg-no_show { background: var(--danger); }
+.dept-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 8px; margin: 0; }
+.dept-figures dt { font-size: 12px; color: var(--secondary); }
+.dept-figures dd { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.empty-state { padding: 24px; border: 1px dashed var(--control-line); border-radius: var(--radius-control); color: var(--secondary); text-align: center; }
+@media (max-width: 540px) { .dept-controls label { flex-basis: 100%; } .dept-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 540px) { .dept-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dept-stats .stat-card strong { font-size: 26px; line-height: 32px; } }

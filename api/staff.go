@@ -32,6 +32,7 @@ const (
 	clinicalRead    permission = "clinical.read"
 	clinicalWrite   permission = "clinical.write"
 	staffManage     permission = "staff.manage"
+	operationsRead  permission = "operations.read" // department figures for managers; held by facility_admin only
 )
 
 type staffPrincipal struct {
