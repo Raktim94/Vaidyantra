@@ -40,10 +40,10 @@ x-casaos:
   tagline:
     en_US: Hospital reception, appointments and queue management
   description:
-    en_US: Reception and outpatient workflow for a single facility. Open it, finish first-run setup with the setup token, then add your staff. Pre-pilot software: not validated for clinical use.
+    en_US: "Reception and outpatient workflow for a single facility. Open it, finish first-run setup with the setup token, then add your staff. Pre-pilot software, not validated for clinical use."
   tips:
     before_install:
-      en_US: The database is reachable only by the app, but change its password (shown twice, same value in both services) before installing. After install, open the app container logs and copy the setup token printed after "FIRST-RUN SETUP", then open the app to create the administrator. Use HTTPS in front of it if it is reachable beyond your own network.
+      en_US: "The database is reachable only by the app, but change its password (shown twice, same value in both services) before installing. After install, open the app container logs and copy the setup token printed after \"FIRST-RUN SETUP\", then open the app to create the administrator. Use HTTPS in front of it if it is reachable beyond your own network."
   index: /
   scheme: http
   port_map: "18080"
