@@ -25,7 +25,7 @@ Agent tasks, in order:
 - [ ] Mobile layout check at 375 px for Overview, AI intake and the language menu.
 - [ ] Accessibility pass: focus order, contrast for the urgency colours in dark mode, `aria-live` on the AI result.
 - [ ] AI daily briefing on Overview (same safety rules, advisory only).
-- [ ] Printable visit slip with the queue ticket.
+- [x] Printable queue ticket with facility date and service; patient details are omitted.
 - [ ] Read-only doctor view of today's handed-off patients.
 
 ## C. Later (not for the MVP)

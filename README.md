@@ -23,6 +23,7 @@ Vaidyantra is an open-source hospital management software project focused first 
 ## MVP features (December 2026)
 
 - **Overview dashboard:** role-aware figures for today's appointments, waiting patients, queue, tasks and reviews.
+- **Printable queue ticket:** print the selected admitted visit’s ticket, service and facility date from the staff queue. The slip omits patient details.
 - **AI intake assistant:** suggests service, urgency, warning signs and a handoff note from a typed reason for visit. Uses Amazon Bedrock (`FRONT_DESK_BEDROCK_MODEL`) or the Anthropic API when configured; deterministic safety rules always run, can only raise urgency, and answer alone when no model is configured. Advisory only.
 - **English and Bengali:** Overview, intake, and front-desk booking, queue and history use the browser language or the saved sidebar choice. Some staff worklists still show English.
 - **AWS hosting:** see [AWS deployment](docs/AWS_DEPLOYMENT.md) (written, not yet deployed). Remaining work and the submission checklist are in [BACKLOG.md](BACKLOG.md).
