@@ -9,6 +9,7 @@ const storageKey = "vaidyantra.language.v1";
 // new string is never blank. Clinical wording should be reviewed by a native
 // speaker before any pilot.
 const bn: Record<string, string> = {
+  "Queue ticket": "সারির টিকিট", "Ticket number": "টিকিট নম্বর", "Print queue ticket": "সারির টিকিট প্রিন্ট করুন", "Synthetic demo only": "শুধু কৃত্রিম ডেমো",
   // Follow-up and rescheduling
   "Reception follow-up": "রিসেপশন ফলো-আপ",
   "Reschedule a recent booking": "সাম্প্রতিক বুকিংয়ের সময় পরিবর্তন",
