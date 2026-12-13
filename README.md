@@ -36,7 +36,7 @@ It is built on a Go API, PostgreSQL and a Next.js frontend, and is designed to g
 - **Safe retries.** Booking retries recover the same appointment after a lost response. Unresolved requests survive closing the page in the same browser and origin, with an explicit retry when reception returns.
 - **Staff workspace.** Role-aware Overview, queue admission with policy, delays, rescheduling, affected-visit follow-up, message drafts, shared tasks, cancellation reviews, patient identity corrections and inventory workflows. A read-only **doctor** account sees today's handed-off patients, who is waiting at the desk and who has not arrived. It shows reception progress only, no clinical information.
 - **Printable queue ticket.** Prints the service and facility date for an admitted visit, without patient details.
-- **AI intake assistant.** Suggests service, urgency, warning signs and a handoff note from a typed reason. Deterministic safety rules always run and a model can never lower their urgency. It is advisory and never changes a record. Without a configured provider, the rules answer on their own.
+- **AI intake assistant.** Suggests service, urgency, warning signs and a handoff note from a typed reason. The note can be copied or printed (no patient details). Deterministic safety rules always run and a model can never lower their urgency. It is advisory and never changes a record. Without a configured provider, the rules answer on their own.
 - **English and Bengali.** Core reception, Overview and intake screens follow the browser language or the saved language choice.
 - **Accessible, responsive interface.** Light and dark themes, visible recovery states and a layout checked at 375, 768 and 1440 pixels.
 

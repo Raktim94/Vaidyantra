@@ -27,6 +27,10 @@ export function IntakeAssistant({ csrf, onExpired, onOpen }: { csrf: string; onE
     } catch (failure) { setError(failure instanceof Error ? failure.message : "No suggestion could be made."); }
     finally { setBusy(false); }
   }
+  function print() {
+    document.body.classList.add("printing-handoff");
+    try { window.print(); } finally { document.body.classList.remove("printing-handoff"); }
+  }
   async function copy() {
     if (!result) return;
     try { await navigator.clipboard.writeText(`${result.urgency.toUpperCase()} · ${result.service} · ${result.summary}`); setCopied(true); } catch { setError("Could not copy. Select the summary text instead."); }
@@ -48,8 +52,9 @@ export function IntakeAssistant({ csrf, onExpired, onOpen }: { csrf: string; onE
       {result.redFlags.length > 0 && <><h3>{t("Warning signs found")}</h3><ul>{result.redFlags.map((flag) => <li key={flag}>{flag}</li>)}</ul></>}
       <h3>{t("Handoff note")}</h3><p>{result.summary}</p>
       {result.questions.length > 0 && <><h3>{t("Questions to ask")}</h3><ul>{result.questions.map((question) => <li key={question}>{question}</li>)}</ul></>}
-      <div className="quick-links"><button className="secondary" onClick={() => void copy()}>{copied ? t("Copied") : t("Copy handoff note")}</button><button className="secondary" onClick={() => onOpen("queue")}>{t("Open queue")}</button><button className="secondary" onClick={() => onOpen("patients")}>{t("Find a patient")}</button></div>
+      <div className="quick-links"><button className="secondary" onClick={() => void copy()}>{copied ? t("Copied") : t("Copy handoff note")}</button><button className="secondary" onClick={print}>{t("Print handoff note")}</button><button className="secondary" onClick={() => onOpen("queue")}>{t("Open queue")}</button><button className="secondary" onClick={() => onOpen("patients")}>{t("Find a patient")}</button></div>
       <p className="help">{result.disclaimer}</p>
     </div>}
+    {result && <div className="handoff-print"><h1>{t("Handoff note")}</h1><p><strong>{t(result.urgency)}</strong> · {t(result.service)}</p><p>{result.summary}</p><p>{t("Advisory only. Staff decide.")} {t("Synthetic demo only")}</p></div>}
   </section>;
 }

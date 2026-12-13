@@ -701,6 +701,26 @@ test("AI intake and the language menu fit a 375 px screen", { timeout: 60_000 },
   }
 });
 
+test("AI intake result can be printed as a handoff note without patient details", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10_000);
+    await page.addInitScript(() => { window.print = () => { window.__printed = { printing: document.body.classList.contains("printing-handoff"), text: document.querySelector(".handoff-print")?.textContent ?? "" }; }; });
+    await signIn(page, "Demo receptionist", "AI intake");
+    await page.getByLabel("Reason for visit").fill("Sudden chest pain and short of breath");
+    await page.getByRole("button", { name: "Suggest", exact: true }).click();
+    await page.locator(".ai-result").waitFor();
+    await page.getByRole("button", { name: "Print handoff note" }).click();
+    const printed = await page.evaluate(() => window.__printed);
+    assert.equal(printed.printing, true);
+    assert(/emergency/i.test(printed.text) && /Synthetic demo only/.test(printed.text), printed.text);
+    assert.equal(await page.evaluate(() => document.body.classList.contains("printing-handoff")), false);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("overview shows a partial failure and keeps the visit queue usable on mobile", { timeout: 60_000 }, async () => {
   const browser = await chromium.launch();
   try {

@@ -33,6 +33,7 @@ const bn: Record<string, string> = {
   "Could not load transfers and stock.": "স্থানান্তর ও মজুত লোড করা যায়নি।", "Could not load more stock.": "আরও মজুত লোড করা যায়নি।", "Saved transfer recovery information is unreadable; contact support.": "সংরক্ষিত স্থানান্তর পুনরুদ্ধারের তথ্য পড়া যাচ্ছে না; সহায়তার সঙ্গে যোগাযোগ করুন।",
   "Request rejected; review details.": "অনুরোধ প্রত্যাখ্যাত; বিবরণ দেখুন।", "Could not confirm the transfer. Retry the original request or contact support.": "স্থানান্তর নিশ্চিত করা যায়নি। মূল অনুরোধ আবার পাঠান বা সহায়তার সঙ্গে যোগাযোগ করুন।", "Could not confirm the transfer.": "স্থানান্তর নিশ্চিত করা যায়নি।",
   "Checking safety rules and reading the reason…": "নিরাপত্তা নিয়ম যাচাই করা হচ্ছে ও কারণ পড়া হচ্ছে…",
+  "Print handoff note": "হ্যান্ডঅফ নোট প্রিন্ট করুন", "Advisory only. Staff decide.": "শুধু পরামর্শ। সিদ্ধান্ত কর্মীদের।",
   // Inventory catalogue
   "Synthetic inventory catalogue": "কৃত্রিম ইনভেন্টরি ক্যাটালগ",
   "Catalogue entries identify items; approval and physical inspection are separate stores actions. This synthetic workflow is not clinical validation.": "ক্যাটালগের এন্ট্রি শুধু আইটেম শনাক্ত করে; অনুমোদন ও বাস্তব পরিদর্শন ভাণ্ডারের আলাদা কাজ। এই কৃত্রিম কার্যপ্রবাহ ক্লিনিক্যাল যাচাই নয়।",
