@@ -34,6 +34,7 @@ const (
 	labRead         permission = "lab.read"
 	labOrder        permission = "lab.order"
 	labResult       permission = "lab.result"
+	pharmacyRead    permission = "pharmacy.read"
 	staffManage     permission = "staff.manage"
 	operationsRead  permission = "operations.read" // department figures for managers; held by facility_admin only
 )
@@ -59,7 +60,7 @@ func (p staffPrincipal) allows(required permission) bool {
 	switch p.Role {
 	case "facility_admin":
 		// Runs the facility: staff, policy, reception, stores. Clinical notes stay with doctors.
-		return required != clinicalRead && required != clinicalWrite && required != labRead && required != labOrder && required != labResult
+		return required != clinicalRead && required != clinicalWrite && required != labRead && required != labOrder && required != labResult && required != pharmacyRead
 	case "receptionist":
 		return required == receptionRead || required == receptionWrite || required == scheduleRead || required == staffSelf
 	case "reception_viewer":
@@ -68,6 +69,8 @@ func (p staffPrincipal) allows(required permission) bool {
 		// A clinician sees today's reception progress and signs visit notes for handed-off visits.
 		// Reception cannot read or write those notes.
 		return required == receptionRead || required == scheduleRead || required == staffSelf || required == clinicalRead || required == clinicalWrite || required == labRead || required == labOrder
+	case "pharmacist":
+		return required == staffSelf || required == pharmacyRead
 	case "lab_technician":
 		return required == staffSelf || required == labRead || required == labResult
 	case "identity_steward":

@@ -138,7 +138,7 @@ export function SetupWizard({ onDone }: { onDone: () => void }) {
         <label>{t("Kind")}<select value={custom.kind} onChange={(event) => setCustom({ ...custom, kind: event.target.value })}>{Object.entries(departmentKindNames).map(([id, name]) => <option key={id} value={id}>{t(name)}</option>)}</select></label>
         <button type="button" className="secondary" onClick={addCustom}>{t("Add")}</button>
       </div>
-      <p className="help">{t("Today Vaidyantra has screens for reception, appointments, queues, doctor notes, laboratory orders and stores. Pharmacy and billing departments are listed here for your team, but their own work screens are not built yet.")}</p>
+      <p className="help">{t("Today Vaidyantra has screens for reception, appointments, queues, doctor notes, laboratory orders, a read-only pharmacy catalogue and stores. Billing does not have a work screen yet.")}</p>
       <div className="row-actions"><button type="button" className="secondary" onClick={() => go(3)}>{t("Back")}</button><button type="button" onClick={() => go(5)}>{draft.departments.length ? t("Next") : t("Skip for now")}</button></div>
     </div>}
     {step === 5 && <div className="wizard-body">
