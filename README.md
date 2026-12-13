@@ -167,7 +167,17 @@ See the [architecture notes](docs/ARCHITECTURE.md) for the wider design, and the
 
 ## Project status
 
-Vaidyantra is an outpatient reception and appointment management system in active development, not yet a complete hospital management system. The latest source revision verified end to end is `b1b8f69` (13 December 2026): its isolated run passed the Go and PostgreSQL checks, the frontend checks and 41 browser scenarios, and [CI passed on main](https://github.com/Raktim94/Vaidyantra/actions/runs/49065130141). That records a tested source revision. The submission-pass batch is recorded in [docs/SUBMISSION_EVIDENCE.md](docs/SUBMISSION_EVIDENCE.md). It is not a running public service, and the history was later rewritten, so CI for the current `main` commit should be checked on its own SHA.
+Vaidyantra is an outpatient reception and appointment management system in active development, not yet a complete hospital management system. The latest merged batch is PR #158 (merge `ff8f315`, 13 December 2026). Its code was verified with `scripts/check.sh` on a fresh PostgreSQL 18 database and hosted CI passed on the PR head `822d3a5`. Details and limits are in [docs/SUBMISSION_EVIDENCE.md](docs/SUBMISSION_EVIDENCE.md). It is not a running public service, and the history was later rewritten, so CI for the current `main` commit should be checked on its own SHA.
+
+### Built and complete (for the synthetic demo)
+
+- Patient registration with near-match review, booking with capacity and conflict checks, queue check-in and handoff, reschedule and cancellation. Browser-tested.
+- Staff workspace for demo roles: Overview, AI intake (rule-backed, with an optional model), queue, follow-up, tasks, cancellation reviews, provider absences, and inventory receipts and transfers.
+- Doctor view for handed-off visits, and one signed, immutable visit note per visit. The doctor role only; reception gets 403.
+- Catalogue import (`catalogue-csv-v1`): check first, reject bad rows with a reason, keep an immutable batch history.
+- Backup and restore check: `scripts/backup.sh` and `scripts/restore-check.sh`, run once against a scratch database with the timings in [docs/RESTORE_EVIDENCE.md](docs/RESTORE_EVIDENCE.md).
+
+Not complete: real staff sign-in, a live AWS deployment, a live Bedrock call, clinical validation, native Bengali review, attachment backup, and any recovery-time target.
 
 | Area | Status | What remains |
 | --- | --- | --- |

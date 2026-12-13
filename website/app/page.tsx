@@ -7,7 +7,7 @@ const features = [
   ['01', 'Patient records', 'Find or register a patient and keep the next step close at hand.'],
   ['02', 'Appointments', 'Choose a service and available time, with capacity and patient conflicts checked.'],
   ['03', 'Arrivals & queue', 'Check in, see the queue, and record an administrative handoff as the day moves along.'],
-  ['04', 'Staff workspace', 'Use role-aware views for follow-up, shared tasks, cancellation reviews and inventory.'],
+  ['04', 'Staff workspace', 'Role-aware views for follow-up, tasks, cancellation reviews, inventory and catalogue import, plus a doctor view with signed visit notes for handed-off visits.'],
   ['05', 'Advisory intake', 'Get rule-backed suggestions for service and urgency. They are advisory, not a diagnosis.'],
   ['06', 'Language & access', 'Use English and Bengali on core reception screens; additional coverage and review are in progress.'],
 ];
@@ -84,6 +84,8 @@ export default function Home() {
                 <div><dt>Reception journey</dt><dd>Working, sample data</dd></div>
                 <div><dt>Real-world validation</dt><dd>Still needed</dd></div>
                 <div><dt>Live deployment</dt><dd>Not verified</dd></div>
+                <div><dt>Doctor visit note</dt><dd>Demo, signed and immutable</dd></div>
+                <div><dt>Backup and restore</dt><dd>Checked on a scratch database</dd></div>
                 <div><dt>Real patient use</dt><dd>Not supported</dd></div>
               </dl>
               <small>Not clinical software.</small>
