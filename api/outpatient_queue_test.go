@@ -122,6 +122,41 @@ func checkOutpatientQueue(t *testing.T, ctx context.Context, db *pgxpool.Pool, s
 	if raw := call("GET", "/api/outpatient-queue", "", reception, "", 200); !strings.Contains(raw, `"entryKind":"walk_in"`) || !strings.Contains(raw, `"alias":"Demo Patient`) {
 		t.Fatalf("staff queue missing context: %s", raw)
 	}
+	// A department filter narrows both the private and public worklists.
+	var department int64
+	if err := db.QueryRow(ctx, `INSERT INTO facility_departments(facility_id,name,kind) SELECT id,'Queue Filter Fixture','outpatient' FROM staff_facility WHERE singleton RETURNING id`).Scan(&department); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE appointments SET department_id=$1 WHERE id=$2`, department, ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	var filtered []struct {
+		Appointment struct {
+			ID int `json:"id"`
+		} `json:"appointment"`
+	}
+	body := call("GET", fmt.Sprintf("/api/outpatient-queue?department=%d", department), "", reception, "", 200)
+	if err := json.Unmarshal([]byte(body), &filtered); err != nil || len(filtered) != 1 || filtered[0].Appointment.ID != ids[0] {
+		t.Fatalf("filtered queue: %s %v", body, err)
+	}
+	body = call("GET", "/api/outpatient-queue?department=none", "", reception, "", 200)
+	if err := json.Unmarshal([]byte(body), &filtered); err != nil || len(filtered) != 1 || filtered[0].Appointment.ID != ids[1] {
+		t.Fatalf("unassigned queue: %s %v", body, err)
+	}
+	public := call("GET", fmt.Sprintf("/api/public-queue?department=%d", department), "", "", "", 200)
+	var visible []map[string]any
+	if err := json.Unmarshal([]byte(public), &visible); err != nil || len(visible) != 1 || visible[0]["ticket"] != admitted.Ticket {
+		t.Fatalf("filtered public queue: %s %v", public, err)
+	}
+	call("GET", "/api/outpatient-queue?department=bad", "", reception, "", 400)
+	call("GET", "/api/outpatient-queue?department=1", "", "", "", 401)
+	if _, err := db.Exec(ctx, `UPDATE appointments SET department_id=NULL WHERE id=$1`, ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `DELETE FROM facility_departments WHERE id=$1`, department); err != nil {
+		t.Fatal(err)
+	}
+
 	// Handoff retires entries from the public queue and permits a new policy.
 	for _, id := range ids {
 		call("PATCH", fmt.Sprintf("/api/appointments/%d", id), `{"status":"handed_off"}`, reception, "", 200)

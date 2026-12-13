@@ -177,6 +177,19 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await page.getByRole("button", { name: "Check in" }).first().click();
     await page.getByRole("button", { name: "Hand off" }).first().click();
     await page.getByText("Reception complete").first().waitFor();
+    const filter = page.getByLabel("Show department", { exact: true });
+    await filter.selectOption("none");
+    await page.getByText("Reception complete").first().waitFor();
+    await filter.selectOption({ label: "Laboratory" });
+    await page.getByText("No appointments match this department. Choose another filter to see more.").waitFor();
+    await filter.selectOption("");
+    await page.getByText("Reception complete").first().waitFor();
+    for (const width of [375, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await filter.focus();
+      assert.equal(await filter.evaluate((element) => element === document.activeElement), true);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `department filter fits at ${width}px`);
+    }
 
     // A signed-out visitor to the front desk is sent to sign in, not shown a demo.
     assert.equal(await page.locator("aside, header, footer").getByText(/demo|synthetic/i).count(), 0, "no demo wording on the front desk");

@@ -16,6 +16,9 @@ export function QueueWorkspace({ actor, role, csrf, onExpired }: { actor: string
   const { t } = useT();
   const [slip, setSlip] = useState<{ ticket: string; service: string; date: string } | null>(null);
   const [facilityDate, setFacilityDate] = useState("");
+  const [department, setDepartment] = useState("");
+  const [departments, setDepartments] = useState<{ id: number; name: string }[]>([]);
+  useEffect(() => { void fetch("/api/departments", { cache: "no-store" }).then((response) => response.ok ? response.json() : []).then(setDepartments).catch(() => setDepartments([])); }, []);
   useEffect(() => {
     if (!slip) return;
     document.body.classList.add("printing-queue-ticket");
@@ -34,10 +37,10 @@ export function QueueWorkspace({ actor, role, csrf, onExpired }: { actor: string
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  async function refresh() {
+  async function refresh(selectedDepartment = department) {
     setBusy(true); setError(""); setItems([]); setVisits([]); setPolicy(null);
     try {
-      const responses = await Promise.all([fetch("/api/queue-policy", { cache: "no-store" }), fetch("/api/outpatient-queue", { cache: "no-store" })]);
+      const responses = await Promise.all([fetch("/api/queue-policy", { cache: "no-store" }), fetch(`/api/outpatient-queue${selectedDepartment ? `?department=${encodeURIComponent(selectedDepartment)}` : ""}`, { cache: "no-store" })]);
       if (responses.some((response) => response.status === 401)) { onExpired(); return; }
       if (responses.some((response) => !response.ok)) throw new Error("Queue information is unavailable for this session.");
       const [current, queue] = await Promise.all(responses.map((response) => response.json()));
@@ -45,7 +48,7 @@ export function QueueWorkspace({ actor, role, csrf, onExpired }: { actor: string
       if (schedule.status === 401) { onExpired(); return; }
       if (!schedule.ok) throw new Error("Facility date is unavailable.");
       const { today } = await schedule.json();
-      const list = await fetch(`/api/appointments?date=${encodeURIComponent(today)}`, { cache: "no-store" });
+      const list = await fetch(`/api/appointments?date=${encodeURIComponent(today)}${selectedDepartment ? `&department=${encodeURIComponent(selectedDepartment)}` : ""}`, { cache: "no-store" });
       if (list.status === 401) { onExpired(); return; }
       if (!list.ok) throw new Error("Today's appointments are unavailable.");
       setFacilityDate(today); setPolicy(current); if (!current.allowExpedited) setPriority("routine"); setItems(queue); setVisits(await list.json());
@@ -71,6 +74,7 @@ export function QueueWorkspace({ actor, role, csrf, onExpired }: { actor: string
   return <section aria-labelledby="outpatient-heading">
     {slip && <div className="queue-ticket-print"><h1>{t("Queue ticket")}</h1><p>{t("Ticket number")}</p><strong>{slip.ticket}</strong><p>{t("Facility date")}: {slip.date}</p><p>{t("Service")}: {t(services[slip.service as Service] ?? slip.service)}</p>{demo && <p>{t("Synthetic demo only")}</p>}</div>}
     <h2 id="outpatient-heading">{t("Outpatient queue")}</h2>
+    {departments.length > 0 && <label>{t("Show department")}<select value={department} disabled={busy} onChange={(event) => { const value = event.target.value; setDepartment(value); if (policy) void refresh(value); }}><option value="">{t("All departments")}</option><option value="none">{t("No department")}</option>{departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
     <button disabled={busy} onClick={() => void refresh()}>{t("Load outpatient queue")}</button>
     {error && <p role="alert">{error}</p>}
     {recoveryError && <p role="alert">{recoveryError}</p>}

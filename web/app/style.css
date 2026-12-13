@@ -66,6 +66,8 @@ form + .help { margin-top: 8px; }
 .booking-form button { grid-column: 1 / -1; justify-self: start; margin-top: 4px; }
 .queue-heading { display: flex; align-items: center; gap: 24px; justify-content: space-between; }
 .queue-heading .field { flex: 0 0 180px; }
+.queue-filters { display: flex; flex-wrap: wrap; gap: 12px; }
+.queue-filters .field { min-width: 160px; }
 .queue-heading p { font-size: 12px; margin-top: 4px; }
 .queue-summary { display: flex; flex-wrap: wrap; gap: 32px; padding: 24px 0; margin-top: 16px; border-top: 1px solid var(--line); }
 .queue-summary p { display: flex; align-items: baseline; gap: 8px; color: var(--secondary); }
@@ -133,6 +135,7 @@ footer { color: var(--muted); font-size: 12px; padding-top: 24px; }
  .booking-form button { justify-self: stretch; }
  .queue-heading { align-items: start; flex-direction: column; gap: 16px; }
  .queue-heading .field { flex: auto; width: 100%; }
+ .queue-filters { width: 100%; }
  .queue-summary { gap: 16px; }
  .queue-summary p { display: grid; gap: 0; font-size: 12px; }
  table, tbody, tr, td { display: block; }

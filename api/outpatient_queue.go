@@ -282,11 +282,16 @@ func (a app) renderOutpatientQueue(w http.ResponseWriter, r *http.Request, priva
 		databaseError(w, err)
 		return
 	}
+	department, ok := parseDepartmentFilter(w, r)
+	if !ok {
+		return
+	}
 	rows, err := a.db.Query(r.Context(), `SELECT q.ticket::text,a.service,a.status,a.id,d.id::text,p.alias,a.starts_at,CASE WHEN $3 THEN p.full_name END,last.id,last.policy_version,last.entry_kind,last.priority,last.reason,last.recorded_at FROM outpatient_queue_entries q
  JOIN appointments a ON a.id=q.appointment_id JOIN patients p ON p.id=a.patient_id CROSS JOIN demo_instance d
  JOIN LATERAL (SELECT id,policy_version,entry_kind,priority,reason,recorded_at FROM outpatient_queue_actions WHERE appointment_id=a.id ORDER BY id DESC LIMIT 1) last ON true
  WHERE a.status IN ('checked_in','late') AND a.starts_at >= $1 AND a.starts_at < $2
- ORDER BY CASE last.priority WHEN 'expedited' THEN 0 ELSE 1 END,q.entered_at,a.id`, day, day.AddDate(0, 0, 1), private)
+ AND ($4::bigint = -1 OR ($4 = 0 AND a.department_id IS NULL) OR a.department_id = $4)
+ ORDER BY CASE last.priority WHEN 'expedited' THEN 0 ELSE 1 END,q.entered_at,a.id`, day, day.AddDate(0, 0, 1), private, department)
 	if err != nil {
 		databaseError(w, err)
 		return
