@@ -1,0 +1,5 @@
+open-source hospital management software
+outpatient reception software
+appointment scheduling and patient check-in
+clinic front desk queue management
+Vaidyantra

@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/logo.png" alt="Vaidyantra logo" width="96">
+
 <img src="docs/assets/hero-animated.svg" alt="Vaidyantra: hospital operations, starting at reception. Find a patient, book a time, manage arrivals." width="100%">
 
 # Vaidyantra — Open-Source Hospital Management Software
@@ -14,7 +16,7 @@ Register patients, book appointments, manage arrivals and hand patients off, wit
 [![Go](https://img.shields.io/badge/API-Go-00add8)](api/go.mod)
 [![PostgreSQL](https://img.shields.io/badge/data-PostgreSQL-4169e1)](api/schema.sql)
 
-[Quick start](#quick-start) · [Screenshots](#screenshots) · [Features](#features) · [Architecture](#architecture) · [Tutorial](TUTORIAL.md) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[Quick start](#quick-start) · [Screenshots](#screenshots) · [Features](#features) · [Architecture](#architecture) · [Tutorial](TUTORIAL.md) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md) · [Website](https://vaidyantra.raktimranjit.in) ([source](website/)) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 </div>
 

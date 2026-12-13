@@ -1,0 +1,16 @@
+services:
+  web:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_SITE_URL: https://vaidyantra.raktimranjit.in
+    image: vaidyantra-raktimranjit-in:latest
+    container_name: vaidyantra-raktimranjit-in
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 9441
+      HOSTNAME: 0.0.0.0
+      NEXT_PUBLIC_SITE_URL: https://vaidyantra.raktimranjit.in
+    ports:
+      - "127.0.0.1:9441:9441"
