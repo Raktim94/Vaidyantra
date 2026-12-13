@@ -135,6 +135,9 @@ func (a app) history(w http.ResponseWriter, r *http.Request) {
 	if !checkDemoInstance(w, r, tx, r.URL.Query().Get("instance")) {
 		return
 	}
+	if !doctorVisitAccess(w, r, tx, int64(id)) {
+		return
+	}
 	var exists int
 	err = tx.QueryRow(r.Context(), "SELECT id FROM appointments WHERE id = $1", id).Scan(&exists)
 	if errors.Is(err, pgx.ErrNoRows) {
