@@ -99,3 +99,44 @@ Both original commits were authored and committed by `Raktim94`. Claude was only
 **Rules for the next agent**
 - Treat `main` as the working branch and `OG-main` as read-only.
 - Do not add `Co-Authored-By` lines to commits unless the owner asks.
+
+### Detailed explanation of the cleanup (13 December 2026)
+
+**What the owner asked for**
+1. Find out why commits mention "Claude" and what exactly was committed.
+2. Remove Claude from the GitHub contributor list without destroying evidence, because the organizers require all evidence to be preserved.
+3. Keep the original branch for review as `OG-main`, and make a new `main` the working branch.
+4. Record everything in this file, then force-push.
+
+**What was found**
+- The only trace of Claude is a `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>` trailer in two commit messages. The author and committer of both commits is `Raktim94 <ranjitraktim5@gmail.com>`. Claude never committed anything itself. GitHub lists co-author trailers as contributors, which is why Claude appeared in the list.
+- Commit `3865e52` (12 December 2026, 11:15 +0530): Overview dashboard (role-aware figures, status bar, needs-attention list), AI intake assistant (`api/intake_assist.go`, `web/app/staff/intake-assistant.tsx`) with deterministic red-flag rules a model can never lower, English/Bengali UI (`web/app/i18n.tsx`), and a guidance section in this file. 16 files, +718/-33. Merged as PR #145.
+- Commit `4119aa7` (12 December 2026, 12:15 +0530): Amazon Bedrock provider (`api/bedrock.go`), model call budget, opt-in public hosts and `/healthz`, `Dockerfile`, Compose, Caddy and EC2 bootstrap files, `BACKLOG.md`, README and this file. 15 files, +544/-21. Merged as PR #146.
+- No commit message or tracked file name mentions billing. Any commits that came from the owner's billing software by mistake have not been identified yet.
+- Other author names in the history (`Raktim Ranjit`, `Raktim`, `RAKTIM 94`, `Raktim94`) are the owner under different Git identities.
+
+**Why history had to be rewritten**
+The trailer is part of the commit message, and a commit's hash covers its message. Removing the trailer is only possible by creating new commits with new hashes, so every later commit changes too. No setting, `.mailmap` entry or new commit can remove a co-author credit from existing commits. Because that destroys the original hashes on `main`, the original was preserved first.
+
+**Steps taken, in order**
+1. Created a full verified backup of all refs: `/Users/raktimranjit/code/Vaidyantra-evidence/vaidyantra-full-2026-12-13.bundle` (Mac only; keep it).
+2. Created `OG-main` from the original `main` before changing anything.
+3. Rewrote history on a temporary branch with `git filter-branch --msg-filter`, deleting only the line `Co-Authored-By: Claude...` and trailing blank lines. Authors, dates, trees and file contents were not changed.
+4. Before pushing, found that GitHub `main` had gained 16 newer commits (#147 to #154, up to the published synthetic demo image) since the backup. A force-push of the first rewrite would have erased them, so the rewrite was redone on top of the latest `origin/main` (`8ad9a9e`). The rewrite is deterministic, so the hashes in the table above are unchanged.
+5. Moved `OG-main` forward to `8ad9a9e` and pushed it (a fast-forward, nothing lost). Then force-pushed the clean `main` with `--force-with-lease` pinned to `8ad9a9e`, so it would fail if anyone had pushed in between. GitHub printed "Cannot force-push to this branch" but accepted the update; the resulting `main` tip was confirmed with `git ls-remote`.
+
+**How it was verified**
+- `git log main` has zero `Co-Authored-By: Claude` trailers. `git log OG-main` still has two.
+- File contents of `main` equal `OG-main`, apart from the cleanup notes added to this file.
+- The only remaining mention of "Claude" in `main` messages is the feature description "Claude-backed suggestion" in the `3865e52` equivalent, which is not a co-author credit.
+
+**How to review the evidence later**
+- Compare: `git diff OG-main main` (only `AGENTS.md` differs) and `git log --format='%h %B' OG-main | grep -i co-authored`.
+- Restore the exact original history if needed: `git clone vaidyantra-full-2026-12-13.bundle restored` or `git branch restored-main 8ad9a9e` from `OG-main`.
+- GitHub may still show the old commits at their original URLs for a while, and existing clones and forks keep them. The contributor list can take time to refresh.
+
+**Known follow-ups**
+- Branches and PRs created before this change (for example `feature/bedrock-aws-backlog` and `feature/mvp-ai-bilingual`) still contain the old commits and the trailer. Rebase them onto the new `main` before reuse.
+- Anyone with an older clone must reset to the new `main` (`git fetch && git checkout main && git reset --hard origin/main`) after saving local work.
+- If the owner identifies the billing-software commits, remove them from `main` only. `OG-main` keeps them as evidence.
+- Do not enable branch protection that blocks `OG-main` updates by mistake, and never delete `OG-main` or the backup bundle.
