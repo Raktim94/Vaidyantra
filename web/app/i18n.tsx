@@ -164,6 +164,7 @@ const bn: Record<string, string> = {
   "Publish reception policies and record clinician absences.": "রিসেপশন নীতি প্রকাশ করুন ও চিকিৎসকের অনুপস্থিতি নথিভুক্ত করুন।",
   "Manage the item catalogue, receipts and transfers.": "পণ্য তালিকা, প্রাপ্তি ও স্থানান্তর পরিচালনা করুন।",
   "View the item catalogue, receipts, stock and transfers.": "পণ্য তালিকা, প্রাপ্তি, মজুত ও স্থানান্তর দেখুন।",
+  "Pick the next available time": "পরবর্তী ফাঁকা সময় বেছে নিন",
   // Doctor view
   "doctor": "চিকিৎসক", "Doctor view": "চিকিৎসকের তালিকা", "Open doctor view": "চিকিৎসকের তালিকা খুলুন",
   "See today's patients as reception hands them off. Read-only.": "রিসেপশন যাদের হস্তান্তর করছে, আজকের সেই রোগীদের দেখুন। শুধু দেখা যায়।",

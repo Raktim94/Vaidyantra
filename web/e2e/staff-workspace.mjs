@@ -108,7 +108,8 @@ test("a signed-in receptionist can use the front desk for the daily flow", { tim
     await page.getByRole("button", { name: "Find patients" }).click();
     await page.getByLabel("Patient", { exact: true }).selectOption({ label: "Demo Patient 5521" });
     await page.getByLabel("Booking and queue date").fill("2031-04-07");
-    await page.getByLabel("Time", { exact: true }).selectOption("08:00");
+    await page.getByRole("button", { name: "Pick the next available time" }).click();
+    assert.equal(await page.getByLabel("Time", { exact: true }).inputValue(), "08:00");
     await page.getByRole("button", { name: "Book appointment" }).click();
     await page.getByRole("link", { name: "Reschedule this appointment" }).click();
     await page.getByText("Find a replacement time for Demo Patient 5521").click();
