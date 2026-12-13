@@ -92,7 +92,7 @@ Developers and contributors can explore an outpatient reception and appointment 
 
 ## Docker and CasaOS packages
 
-A local [Docker Compose configuration](compose.yaml) is available for a synthetic demo; the [CasaOS/ZimaOS manifest](casaos/README.md) is a draft awaiting an image release and device testing. No public package or app-store listing is claimed yet. Both use a separate PostgreSQL database and synthetic staff sign-in; they are not suitable for real patient data.
+A local [Docker Compose configuration](compose.yaml) built and passed basic service checks on an amd64 Docker host; the [CasaOS/ZimaOS manifest](casaos/README.md) is a draft awaiting an image release and device testing. No public package or app-store listing is claimed yet. Both use a separate PostgreSQL database and synthetic staff sign-in; they are not suitable for real patient data.
 
 For a local Docker trial, copy `.env.example` to `.env`, replace the password with a unique alphanumeric value, then run `docker compose up --build`. Open `http://127.0.0.1:18080` on the Docker host. Data persists in a Docker volume. This configuration binds to loopback and does not provide access from other machines.
 
