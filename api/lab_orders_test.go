@@ -110,5 +110,18 @@ func TestLabOrderPermissionsAndTransitions(t *testing.T) {
 	if err := db.QueryRow(ctx, `SELECT ordered_by::text,collected_by::text,resulted_by::text,ordered_at,collected_at,resulted_at FROM lab_orders WHERE id=$1`, order.ID).Scan(&orderedBy, &collectedBy, &resultedBy, &orderedAt, &collectedAt, &resultedAt); err != nil || orderedBy == "" || collectedBy == "" || resultedBy == "" || orderedAt.IsZero() || collectedAt.IsZero() || resultedAt.IsZero() {
 		t.Fatalf("missing attribution: %v", err)
 	}
+	// More than one page with identical timestamps exercises the stable ID tie-breaker.
+	exec(`INSERT INTO lab_orders (appointment_id,test_code,ordered_by,ordered_at) SELECT $1,'cbc',id,timestamptz '2030-01-01 00:00:00+00' FROM staff_accounts CROSS JOIN generate_series(1,201) WHERE issuer=$2 AND subject='lab-doctor'`, visit, issuer)
+	var first, second []labOrderRecord
+	if err := json.Unmarshal([]byte(call("GET", "/api/lab/orders?offset=0", "", tech, http.StatusOK)), &first); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(call("GET", "/api/lab/orders?offset=200", "", tech, http.StatusOK)), &second); err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != 200 || len(second) != 2 || first[199].ID == second[0].ID {
+		t.Fatalf("unexpected pages: %d and %d", len(first), len(second))
+	}
+	call("GET", "/api/lab/orders?offset=-1", "", tech, http.StatusBadRequest)
 	exec(schema) // Existing roles and audit actions survive schema reapplication.
 }

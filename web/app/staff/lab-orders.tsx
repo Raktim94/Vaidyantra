@@ -17,25 +17,26 @@ export function LabOrders({ instance, csrf, onExpired, appointmentId }: Props) {
   const [choice, setChoice] = useState("");
   const [result, setResult] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
+  const [offset, setOffset] = useState(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const doctor = appointmentId !== undefined;
 
-  async function load() {
+  async function load(pageOffset = offset) {
     setError("");
     try {
       const [catalogueResponse, orderResponse, departmentResponse] = await Promise.all([
         fetch("/api/lab/catalogue", { cache: "no-store" }),
-        fetch(`/api/lab/orders${doctor ? `?appointmentId=${appointmentId}` : ""}`, { cache: "no-store" }),
+        fetch(`/api/lab/orders?${new URLSearchParams({ ...(doctor ? { appointmentId: String(appointmentId) } : {}), offset: String(pageOffset) })}`, { cache: "no-store" }),
         fetch("/api/lab/departments", { cache: "no-store" }),
       ]);
       if ([catalogueResponse, orderResponse, departmentResponse].some((response) => response.status === 401)) { onExpired(); return; }
       if (!catalogueResponse.ok || !orderResponse.ok || !departmentResponse.ok) throw new Error();
       const tests: Test[] = await catalogueResponse.json();
-      setCatalogue(tests); setDepartments(await departmentResponse.json()); setChoice((current) => current || tests[0]?.code || ""); setOrders(await orderResponse.json());
+      setCatalogue(tests); setDepartments(await departmentResponse.json()); setChoice((current) => current || tests[0]?.code || ""); setOrders(await orderResponse.json()); setOffset(pageOffset);
     } catch { setError(t("Lab orders could not be loaded. Try again.")); }
   }
-  useEffect(() => { void load(); }, [appointmentId]);
+  useEffect(() => { void load(0); }, [appointmentId]);
 
   async function send(path: string, body: unknown, success: string) {
     if (busy) return;
@@ -48,10 +49,15 @@ export function LabOrders({ instance, csrf, onExpired, appointmentId }: Props) {
     } catch (failure) { setError(failure instanceof Error ? failure.message : t("The lab action could not be completed.")); }
     finally { setBusy(false); }
   }
+  async function changePage(pageOffset: number) {
+    if (busy) return;
+    setBusy(true);
+    try { await load(pageOffset); } finally { setBusy(false); }
+  }
   const testName = (code: string) => catalogue.find((item) => item.code === code)?.name ?? code;
   return <section className="lab-orders" aria-label={t(doctor ? "Visit lab orders" : "Laboratory worklist")}>
     <div className="overview-head"><div><h3>{t(doctor ? "Lab orders" : "Laboratory worklist")}</h3><p className="help">{t(doctor ? "Order a test for this handed-off visit." : "Collect samples and record results in order.")}</p></div>
-      <button type="button" className="secondary" disabled={busy} onClick={() => void load()}>{t("Refresh")}</button></div>
+      <button type="button" className="secondary" disabled={busy} onClick={() => void changePage(0)}>{t("Refresh")}</button></div>
     {error && <p role="alert" className="error">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {doctor && <><div className="inline-fields"><label>{t("Test")}<select value={choice} onChange={(event) => setChoice(event.target.value)}>{catalogue.map((item) => <option key={item.code} value={item.code}>{t(item.name)}</option>)}</select></label><label>{t("Laboratory department")}<select value={department} onChange={(event) => setDepartment(event.target.value)}><option value="">{t("Unassigned laboratory")}</option>{departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><button type="button" disabled={busy || !choice || orders === null} onClick={() => void send(`/api/appointments/${appointmentId}/lab-orders`, { testCode: choice, ...(department ? { departmentId: Number(department) } : {}) }, "Lab test ordered.")}>{busy ? t("Saving…") : t("Order test")}</button></div><p className="help">{t("Unassigned orders are visible to laboratory staff without a department.")}</p></>}
@@ -62,6 +68,11 @@ export function LabOrders({ instance, csrf, onExpired, appointmentId }: Props) {
       {!doctor && order.status === "ordered" && <button type="button" disabled={busy} onClick={() => void send(`/api/lab/orders/${order.id}/actions`, { action: "collect" }, "Sample marked collected.")}>{t("Mark collected")}</button>}
       {!doctor && order.status === "collected" && <div className="lab-result-entry"><label>{t("Result")}<textarea maxLength={500} rows={3} value={result[order.id] ?? ""} onChange={(event) => setResult({ ...result, [order.id]: event.target.value })} /></label><button type="button" disabled={busy || !(result[order.id] ?? "").trim()} onClick={() => void send(`/api/lab/orders/${order.id}/actions`, { action: "result", result: result[order.id] }, "Result recorded.")}>{t("Record result")}</button></div>}
     </li>)}</ul>}
-    {!doctor && orders && orders.length === 200 && <p className="help">{t("Showing the 200 most recent orders.")}</p>}
+    {orders && <div>
+      <p className="help">{t("Orders can change between pages. Refresh to see the latest orders.")}</p>
+      <button type="button" className="secondary" disabled={busy || offset === 0} onClick={() => void changePage(Math.max(0, offset - 200))}>{t("Previous page")}</button>
+      <span> {t("Page")} {Math.floor(offset / 200) + 1} </span>
+      <button type="button" className="secondary" disabled={busy || orders.length < 200} onClick={() => void changePage(offset + 200)}>{t("Next page")}</button>
+    </div>}
   </section>;
 }
