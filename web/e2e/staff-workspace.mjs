@@ -159,7 +159,7 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByLabel("Corrected birth date").fill("1990-05-17");
     await page.getByLabel("Reason", { exact: true }).first().fill("Checked against the registration form");
     await page.getByRole("button", { name: "Record correction" }).click();
-    await page.getByText("Birth date recorded.").waitFor();
+    await page.getByText("Birth date recorded.", { exact: true }).waitFor();
     await page.getByText("Recorded: 1990-05-17").waitFor();
     await page.getByLabel("Phone number").fill("+919800000001");
     await page.getByRole("button", { name: "Add phone number" }).click();
@@ -1113,5 +1113,32 @@ test("pharmacist searches the approved catalogue", { timeout: 60_000 }, async ()
     await panel.getByRole("button", { name: "Search", exact: true }).click();
     await panel.getByText("No approved catalogue items match this search.").waitFor();
     assert.equal(await panel.getByText("Synthetic item").count(), 0);
+  } finally { await browser.close(); }
+});
+
+test("bed planning shows uncertainty without changing bed records", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+    await signIn(page, "Demo receptionist");
+    const writes = [];
+    page.on("request", request => { if (!["GET", "HEAD"].includes(request.method())) writes.push(request.url()); });
+    await page.getByText("Explore a bed capacity scenario").click();
+    await page.getByText(/not live bed status or a validated forecast/).waitFor();
+    const general = page.getByRole("group", { name: "General beds" });
+    const isolation = page.getByRole("group", { name: "Isolation beds" });
+    await isolation.getByText(/Enter every assumption/).waitFor();
+    for (const [label, value] of [["Physical beds", "10"], ["Staffed beds", "8"], ["Occupied beds", "7"], ["Minimum admissions", "0"], ["Maximum admissions", "3"], ["Minimum departures", "1"], ["Maximum departures", "2"], ["Minimum transfers in", "1"], ["Maximum transfers in", "1"], ["Minimum transfers out", "0"], ["Maximum transfers out", "0"], ["Vacated beds that can be cleaned", "1"]]) {
+      await general.getByLabel(label, { exact: true }).fill(value);
+    }
+    await general.getByText("0–2", { exact: true }).waitFor();
+    for (const [label, value] of [["Physical beds", "10"], ["Staffed beds", "8"], ["Occupied beds", "7"], ["Minimum admissions", "1"], ["Maximum admissions", "4"], ["Minimum departures", "1"], ["Maximum departures", "2"], ["Minimum transfers in", "0"], ["Maximum transfers in", "0"], ["Minimum transfers out", "0"], ["Maximum transfers out", "0"], ["Vacated beds that can be cleaned", "0"]]) {
+      await isolation.getByLabel(label, { exact: true }).fill(value);
+    }
+    await isolation.getByText("0–3", { exact: true }).waitFor();
+    await general.getByLabel("Staffed beds", { exact: true }).fill("11");
+    await general.getByRole("alert").waitFor();
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "scenario fits on a narrow screen");
+    assert.deepEqual(writes, [], "scenario changes do not send write requests");
   } finally { await browser.close(); }
 });
