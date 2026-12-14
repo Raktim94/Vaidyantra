@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useT } from "../i18n";
+import { BedScenario } from "./bed-scenario";
 import { TodayCharts } from "./overview-charts";
 import { DailyBriefing } from "./daily-briefing";
 import { AdminDashboard } from "./admin-dashboard";
@@ -110,6 +111,7 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen }: { role: str
       </div>
       <div className="quick-links">{canManageTasks && <button className="secondary" onClick={() => onOpen("intake")}>{t("AI intake")}</button>}<button className="secondary" onClick={() => onOpen("patients")}>{t("Find a patient")}</button><button className="secondary" onClick={() => onOpen("follow-up")}>{t("Follow-up")}</button></div>
     </>}
+    {reception && <BedScenario />}
     {doctor && <><div className="stat-grid"><Stat title="Handed off to you" value={data?.visits ? counts.get("handed_off") ?? 0 : null} /><Stat title="Checked in at the desk" value={data?.visits ? waiting : null} tone={waiting ? "warn" : ""} /></div><div className="quick-links"><button className="secondary" onClick={() => onOpen("doctor")}>{t("Open doctor view")}</button></div></>}
     {stores && <div className="stat-grid"><Stat title="Catalogue items" value={data?.items ?? null} /></div>}
     {role === "scheduling_admin" && <AdminDashboard date={data?.today ?? ""} onExpired={onExpired} onOpen={onOpen} />}
