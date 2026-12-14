@@ -77,6 +77,16 @@ func TestPharmacyCatalogueAccess(t *testing.T) {
 	if !strings.Contains(body, "Pharmacy Test Approved") || strings.Contains(body, "Pharmacy Test Pending") {
 		t.Fatalf("catalogue: %s", body)
 	}
+	for _, query := range []string{"TABLET", "10%20MG"} {
+		body = call("/api/pharmacy/catalogue?query="+query, pharmacist, http.StatusOK)
+		if !strings.Contains(body, "Pharmacy Test Approved") || strings.Contains(body, "Pharmacy Test Pending") {
+			t.Fatalf("catalogue query %q: %s", query, body)
+		}
+	}
+	body = call("/api/pharmacy/catalogue?query=%25", pharmacist, http.StatusOK)
+	if strings.Contains(body, "Pharmacy Test Approved") {
+		t.Fatalf("percent should be literal: %s", body)
+	}
 	call("/api/inventory/items", pharmacist, http.StatusForbidden)
 	anonymous := demoBoundary((app{db: db, zone: time.UTC}).routes())
 	request := httptest.NewRequest("GET", "http://localhost:8080/api/pharmacy/catalogue", nil)
