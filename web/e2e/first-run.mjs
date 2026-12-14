@@ -102,9 +102,11 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await page.getByRole("heading", { name: "Appointments per day" }).waitFor();
 
     // Department figures: a new install has departments but no visits, and says so.
+    await page.route("**/api/operations/recorded-arrivals", route => route.fulfill({ json: { start: "2031-03-24", endExclusive: "2031-04-07", timeZone: "Asia/Kolkata", days: [] } }));
     await page.getByRole("tab", { name: "Departments", exact: true }).click();
     await page.getByRole("heading", { name: "Department figures" }).waitFor();
     await page.getByText("No visits are booked for this day.").waitFor();
+    await page.getByText("No check-in events were recorded in this period. There is insufficient data for a forecast.").waitFor();
 
     // Departments from setup are listed; the administrator can add and switch them off.
     await page.getByRole("tab", { name: "Organization", exact: true }).click();
