@@ -28,6 +28,7 @@ export function Pharmacy({ onExpired }: { onExpired: () => void }) {
   return <section className="pharmacy" aria-labelledby="pharmacy-heading">
     <div className="overview-head"><div><h2 id="pharmacy-heading">{t("Pharmacy catalogue")}</h2><p>{t("Find items approved by stores.")}</p></div><button type="button" className="secondary" disabled={busy} onClick={() => void load(query)}>{t("Refresh")}</button></div>
     <p className="help">{t("Catalogue approval does not confirm stock availability, suitability, or clinical approval. Prescribing and dispensing are not available yet.")}</p>
+    <p className="help">{t("Search by item name, form, or strength.")}</p>
     <form className="pharmacy-search" onSubmit={search}><label>{t("Search catalogue")}<input value={query} maxLength={120} onChange={(event) => setQuery(event.target.value)} /></label><button disabled={busy}>{busy ? t("Searching…") : t("Search")}</button></form>
     {error && <p role="alert" className="error">{error}</p>}
     {busy && !items && <p role="status">{t("Loading catalogue…")}</p>}

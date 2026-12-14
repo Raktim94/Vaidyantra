@@ -1096,6 +1096,7 @@ test("pharmacist searches the approved catalogue", { timeout: 60_000 }, async ()
     const panel = page.getByRole("tabpanel", { name: "Pharmacy" });
     await panel.getByText("Synthetic item").waitFor();
     await panel.getByText(/does not confirm stock availability/).waitFor();
+    await panel.getByText("Search by item name, form, or strength.").waitFor();
     const search = panel.getByLabel("Search catalogue");
     for (const width of [375, 768, 1440]) {
       await page.setViewportSize({ width, height: 800 });
@@ -1103,6 +1104,11 @@ test("pharmacist searches the approved catalogue", { timeout: 60_000 }, async ()
       assert.equal(await search.evaluate((element) => element === document.activeElement), true);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `pharmacy fits at ${width}px`);
     }
+    await search.fill("10 mg");
+    const strengthRequest = page.waitForRequest(request => new URL(request.url()).pathname === "/api/pharmacy/catalogue" && new URL(request.url()).searchParams.get("query") === "10 mg");
+    await panel.getByRole("button", { name: "Search", exact: true }).click();
+    await strengthRequest;
+    await panel.getByText("Synthetic item").waitFor();
     await search.fill("missing");
     await panel.getByRole("button", { name: "Search", exact: true }).click();
     await panel.getByText("No approved catalogue items match this search.").waitFor();
