@@ -55,7 +55,7 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	exec(`INSERT INTO staff_accounts(issuer,subject) VALUES ($1,'one'),($1,'two'),($1,'unassigned')`, issuer)
 	exec(`INSERT INTO staff_grants(staff_id,facility_id,role,department_id) SELECT a.id,f.id,'doctor',CASE a.subject WHEN 'one' THEN $2::bigint WHEN 'two' THEN $3::bigint ELSE NULL END FROM staff_accounts a CROSS JOIN staff_facility f WHERE a.issuer=$1`, issuer, first, second)
 	exec(`INSERT INTO patients(alias) VALUES ('Demo Patient 9973')`)
-	var v1, v2, v3 int64
+	var v1, v2, v3, v4 int64
 	makeVisit := func(clock string, department any) int64 {
 		t.Helper()
 		var id int64
@@ -68,6 +68,7 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	v1 = makeVisit("10:00", first)
 	v2 = makeVisit("11:00", second)
 	v3 = makeVisit("12:00", nil)
+	v4 = makeVisit("13:00", first)
 	var instance string
 	if err := db.QueryRow(ctx, `SELECT id::text FROM demo_instance WHERE singleton`).Scan(&instance); err != nil {
 		t.Fatal(err)
@@ -103,6 +104,13 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	note := func(id int64) string { return "/api/appointments/" + strconv.FormatInt(id, 10) + "/visit-note" }
 	order := func(id int64) string { return "/api/appointments/" + strconv.FormatInt(id, 10) + "/lab-orders" }
 	call("POST", note(v1), `{"body":"Synthetic note"}`, one, "scope-note", http.StatusCreated)
+	history := func(id int64) string { return "/api/appointments/" + strconv.FormatInt(id, 10) + "/visit-history" }
+	call("POST", note(v2), `{"body":"Other department note"}`, two, "other-scope-note", http.StatusCreated)
+	call("GET", history(v4), "", two, "", http.StatusForbidden)
+	body := call("GET", history(v4), "", one, "", http.StatusOK)
+	if !strings.Contains(body, "Synthetic note") || strings.Contains(body, "Other department note") {
+		t.Fatalf("history department scope: %s", body)
+	}
 	call("GET", note(v1), "", two, "", http.StatusForbidden)
 	call("POST", note(v1), `{"body":"Synthetic note"}`, two, "scope-note-2", http.StatusForbidden)
 	call("POST", order(v1), `{"testCode":"cbc"}`, two, "", http.StatusForbidden)
