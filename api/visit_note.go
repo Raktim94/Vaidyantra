@@ -106,6 +106,63 @@ func (a app) getVisitHistory(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, notes)
 }
 
+// Prior completed results are restricted to the same patient and outpatient department.
+func (a app) getPriorLabResults(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseVisitID(r)
+	if !ok {
+		problem(w, 400, "Select a valid visit.")
+		return
+	}
+	if !doctorVisitAccess(w, r, a.db, id) {
+		return
+	}
+	principal := requestStaffPrincipal(r)
+	rows, err := a.db.Query(r.Context(), `SELECT o.id,prior.id,prior.starts_at,o.test_code,o.result,o.resulted_at
+ FROM appointments current_visit JOIN appointments prior ON prior.patient_id=current_visit.patient_id
+ JOIN lab_orders o ON o.appointment_id=prior.id
+ WHERE current_visit.id=$1 AND (prior.starts_at,prior.id)<(current_visit.starts_at,current_visit.id)
+ AND o.status='resulted'
+ AND EXISTS (SELECT 1 FROM staff_grants g WHERE g.staff_id=$2::text::uuid AND g.facility_id=$3::text::uuid
+   AND g.department_id IS NOT DISTINCT FROM current_visit.department_id
+   AND g.department_id IS NOT DISTINCT FROM prior.department_id)
+ ORDER BY prior.starts_at DESC,prior.id DESC,o.id DESC LIMIT 50`, id, principal.StaffID, principal.FacilityID)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	defer rows.Close()
+	type priorResult struct {
+		ID            int64     `json:"id"`
+		AppointmentID int64     `json:"appointmentId"`
+		StartsAt      time.Time `json:"startsAt"`
+		TestCode      string    `json:"testCode"`
+		TestName      string    `json:"testName"`
+		Result        string    `json:"result"`
+		ResultedAt    time.Time `json:"resultedAt"`
+	}
+	results := []priorResult{}
+	for rows.Next() {
+		var result priorResult
+		if err := rows.Scan(&result.ID, &result.AppointmentID, &result.StartsAt, &result.TestCode, &result.Result, &result.ResultedAt); err != nil {
+			databaseError(w, err)
+			return
+		}
+		result.TestName = result.TestCode
+		for _, test := range labTests {
+			if test.Code == result.TestCode {
+				result.TestName = test.Name
+				break
+			}
+		}
+		results = append(results, result)
+	}
+	if rows.Err() != nil {
+		databaseError(w, rows.Err())
+		return
+	}
+	respond(w, 200, results)
+}
+
 // POST signs the note. Only a visit reception has handed off can be signed, and
 // only once. A replay with the same key and text returns the saved note.
 func (a app) signVisitNote(w http.ResponseWriter, r *http.Request) {

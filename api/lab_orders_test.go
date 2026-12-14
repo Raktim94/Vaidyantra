@@ -91,6 +91,10 @@ func TestLabOrderPermissionsAndTransitions(t *testing.T) {
 	}
 	call("GET", "/api/lab/orders", "", reception, http.StatusForbidden)
 	call("GET", "/api/lab/orders", "", admin, http.StatusForbidden)
+	priorResults := "/api/appointments/" + strconv.Itoa(visit) + "/prior-lab-results"
+	call("GET", priorResults, "", reception, http.StatusForbidden)
+	call("GET", priorResults, "", admin, http.StatusForbidden)
+	call("GET", priorResults, "", tech, http.StatusForbidden)
 	call("POST", path, `{"testCode":"cbc"}`, tech, http.StatusForbidden)
 	var order struct {
 		ID     int64  `json:"id"`
