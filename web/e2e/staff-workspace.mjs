@@ -950,6 +950,10 @@ test("laboratory staff collect and result an ordered test", { timeout: 60_000 },
     assert.equal(await worklist.getByLabel("Result", { exact: true }).count(), 0, "result entry is unavailable before collection");
     for (const width of [375, 768, 1440]) {
       await page.setViewportSize({ width, height: 800 });
+      const search = worklist.getByLabel("Patient alias");
+      await search.focus();
+      assert.equal(await search.evaluate((element) => element === document.activeElement), true);
+      assert(await search.evaluate((element) => { const style = getComputedStyle(element); return style.outlineStyle !== "none" || style.boxShadow !== "none"; }), `search focus at ${width}px`);
       const button = worklist.getByRole("button", { name: "Mark collected" });
       await button.focus();
       assert.equal(await button.evaluate((element) => element === document.activeElement), true);
@@ -972,6 +976,7 @@ test("laboratory worklist opens older pages", { timeout: 60_000 }, async () => {
     await page.route(/\/api\/lab\/orders(?:\?.*)?$/, (route) => {
       const params = new URL(route.request().url()).searchParams;
       const offset = Number(params.get("offset") || 0);
+      if (params.get("patient") === "Older") return route.fulfill({ json: [{ id: 1, appointmentId: 1, patient: "Older patient", testCode: "cbc", status: "resulted", result: null, orderedAt: new Date().toISOString(), collectedAt: null, resultedAt: null }] });
       if (params.get("status") === "ordered") return route.fulfill({ json: [] });
       const makeOrder = (id) => ({ id, appointmentId: 1, patient: offset ? "Older patient" : "Recent patient", testCode: "cbc", status: "resulted", result: null, orderedAt: new Date().toISOString(), collectedAt: null, resultedAt: null });
       return route.fulfill({ json: offset ? [makeOrder(1)] : Array.from({ length: 200 }, (_, index) => makeOrder(index + 2)) });
@@ -980,10 +985,20 @@ test("laboratory worklist opens older pages", { timeout: 60_000 }, async () => {
     const worklist = page.getByRole("region", { name: "Laboratory worklist" });
     await worklist.getByRole("button", { name: "Next page" }).click();
     await worklist.getByText("Older patient").waitFor();
+    await worklist.getByLabel("Patient alias").fill("Older");
+    await worklist.getByRole("button", { name: "Search", exact: true }).click();
+    await worklist.getByText("Page 1", { exact: true }).waitFor();
+    await worklist.getByText("Older patient").waitFor();
+    assert.equal(await worklist.getByRole("button", { name: "Previous page" }).isDisabled(), true, "search resets pagination");
+    await worklist.getByLabel("Patient alias").fill("");
+    await worklist.getByRole("button", { name: "Search", exact: true }).click();
+    await worklist.getByText("Recent patient").first().waitFor();
+    await worklist.getByRole("button", { name: "Next page" }).click();
+    await worklist.getByText("Older patient").waitFor();
     await worklist.getByRole("button", { name: "Previous page" }).click();
     await worklist.getByText("Recent patient").first().waitFor();
     await worklist.getByLabel("Order status").selectOption("ordered");
-    await worklist.getByText("No lab orders match this status.").waitFor();
+    await worklist.getByText("No lab orders match these filters.").waitFor();
     assert.equal(await worklist.getByRole("button", { name: "Previous page" }).isDisabled(), true);
   } finally { await browser.close(); }
 });

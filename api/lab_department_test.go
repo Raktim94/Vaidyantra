@@ -109,6 +109,9 @@ func TestLabDepartmentRouting(t *testing.T) {
 	if !strings.Contains(list(lab1), marker) || strings.Contains(list(lab2), marker) || strings.Contains(list(unassigned), marker) {
 		t.Fatal("lab order visible outside destination department")
 	}
+	if body := call("GET", "/api/lab/orders?patient=9974", "", lab2, http.StatusOK); strings.Contains(body, marker) {
+		t.Fatalf("patient filter bypassed laboratory department scope: %s", body)
+	}
 	action := "/api/lab/orders/" + strconv.FormatInt(order.ID, 10) + "/actions"
 	call("POST", action, `{"action":"collect"}`, lab2, http.StatusForbidden)
 	call("POST", action, `{"action":"collect"}`, unassigned, http.StatusForbidden)
