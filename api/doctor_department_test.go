@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -115,6 +116,21 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	call("POST", note(v1), `{"body":"Synthetic note"}`, two, "scope-note-2", http.StatusForbidden)
 	call("POST", order(v1), `{"testCode":"cbc"}`, two, "", http.StatusForbidden)
 	call("POST", order(v1), `{"testCode":"cbc"}`, one, "", http.StatusCreated)
+	// Completed results from earlier visits stay within the patient's outpatient department.
+	exec(`INSERT INTO lab_orders(appointment_id,test_code,status,result,ordered_by,collected_by,collected_at,resulted_by,resulted_at)
+ SELECT $1,'cbc','resulted','Earlier synthetic result',id,id,now(),id,now() FROM staff_accounts WHERE issuer=$2 AND subject='one'`, v1, issuer)
+	exec(`INSERT INTO lab_orders(appointment_id,test_code,status,result,ordered_by,collected_by,collected_at,resulted_by,resulted_at)
+ SELECT $1,'cbc','resulted','Other department result',id,id,now(),id,now() FROM staff_accounts WHERE issuer=$2 AND subject='two'`, v2, issuer)
+	priorResults := "/api/appointments/" + strconv.FormatInt(v4, 10) + "/prior-lab-results"
+	call("GET", priorResults, "", "", "", http.StatusUnauthorized)
+	call("GET", priorResults, "", two, "", http.StatusForbidden)
+	results := call("GET", priorResults, "", one, "", http.StatusOK)
+	var resultRows []struct {
+		Result string `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(results), &resultRows); err != nil || len(resultRows) != 1 || resultRows[0].Result != "Earlier synthetic result" {
+		t.Fatalf("prior results scope: %s", results)
+	}
 	if body := call("GET", "/api/lab/orders", "", two, "", http.StatusOK); strings.Contains(body, `"appointmentId":`+strconv.FormatInt(v1, 10)) {
 		t.Fatalf("other department lab order exposed: %s", body)
 	}

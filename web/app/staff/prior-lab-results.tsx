@@ -1,0 +1,43 @@
+"use client";
+
+import { useState } from "react";
+import { useT } from "../i18n";
+import { facilityClock } from "../front-desk/model";
+
+type PriorResult = { id: number; appointmentId: number; startsAt: string; testCode: string; testName: string; result: string; resultedAt: string };
+
+export function PriorLabResults({ appointmentId, timeZone, onExpired }: { appointmentId: number; timeZone: string; onExpired: () => void }) {
+  const { t } = useT();
+  const clock = facilityClock(timeZone);
+  const [open, setOpen] = useState(false);
+  const [results, setResults] = useState<PriorResult[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function load() {
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`/api/appointments/${appointmentId}/prior-lab-results`, { cache: "no-store" });
+      if (response.status === 401) { onExpired(); return; }
+      if (!response.ok) throw new Error();
+      setResults(await response.json());
+    } catch { setError(t("Previous lab results could not be loaded. Try again.")); }
+    finally { setBusy(false); }
+  }
+  function toggle() {
+    if (!open) { setOpen(true); void load(); } else setOpen(false);
+  }
+  return <section aria-label={t("Previous lab results")}>
+    <button type="button" className="secondary" aria-expanded={open} onClick={toggle}>{t(open ? "Hide previous lab results" : "View previous lab results")}</button>
+    {open && <div>
+      <p className="help">{t("Only completed results from earlier visits in your department are shown.")}</p>
+      {busy && <p role="status">{t("Loading previous lab results…")}</p>}
+      {error && <p role="alert" className="error">{error} <button type="button" onClick={() => void load()}>{t("Try again")}</button></p>}
+      {!busy && !error && results && (results.length === 0 ? <p className="empty-state">{t("No earlier completed lab results in your department.")}</p> : <ul>{results.map((result) => <li key={result.id}>
+        <strong>{t("Visit")} {result.appointmentId}</strong> · {clock.event(new Date(result.startsAt))} · {t(result.testName)}
+        <p className="lab-result">{result.result}</p>
+        <p className="help">{t("Resulted")} {clock.event(new Date(result.resultedAt))}</p>
+      </li>)}</ul>)}
+      {results?.length === 50 && <p className="help">{t("Showing the 50 most recent earlier results.")}</p>}
+    </div>}
+  </section>;
+}
