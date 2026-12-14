@@ -106,7 +106,12 @@ func (a app) listLabOrders(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Select a valid lab order status.")
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT o.id,o.appointment_id,p.alias,o.test_code,o.lab_department_id,ld.name,o.status,o.result,o.ordered_by::text,o.ordered_at,o.collected_by::text,o.collected_at,o.resulted_by::text,o.resulted_at FROM lab_orders o JOIN appointments a ON a.id=o.appointment_id JOIN patients p ON p.id=a.patient_id LEFT JOIN facility_departments ld ON ld.id=o.lab_department_id WHERE ($1::bigint=0 OR o.appointment_id=$1) AND ($2::text = '' OR EXISTS (SELECT 1 FROM staff_grants g WHERE g.staff_id::text=$2 AND g.department_id IS NOT DISTINCT FROM a.department_id)) AND ($3::text = '' OR EXISTS (SELECT 1 FROM staff_grants g WHERE g.staff_id::text=$3 AND g.department_id IS NOT DISTINCT FROM o.lab_department_id)) AND ($5::text = '' OR o.status=$5) ORDER BY o.ordered_at DESC,o.id DESC LIMIT 200 OFFSET $4`, visitID, doctorScope(r), labTechnicianScope(r), offset, status)
+	patientQuery := strings.TrimSpace(r.URL.Query().Get("patient"))
+	if len(patientQuery) > 100 {
+		problem(w, 400, "Patient search must be at most 100 bytes.")
+		return
+	}
+	rows, err := a.db.Query(r.Context(), `SELECT o.id,o.appointment_id,p.alias,o.test_code,o.lab_department_id,ld.name,o.status,o.result,o.ordered_by::text,o.ordered_at,o.collected_by::text,o.collected_at,o.resulted_by::text,o.resulted_at FROM lab_orders o JOIN appointments a ON a.id=o.appointment_id JOIN patients p ON p.id=a.patient_id LEFT JOIN facility_departments ld ON ld.id=o.lab_department_id WHERE ($1::bigint=0 OR o.appointment_id=$1) AND ($2::text = '' OR EXISTS (SELECT 1 FROM staff_grants g WHERE g.staff_id::text=$2 AND g.department_id IS NOT DISTINCT FROM a.department_id)) AND ($3::text = '' OR EXISTS (SELECT 1 FROM staff_grants g WHERE g.staff_id::text=$3 AND g.department_id IS NOT DISTINCT FROM o.lab_department_id)) AND ($5::text = '' OR o.status=$5) AND ($6::text = '' OR strpos(lower(p.alias),lower($6)) > 0) ORDER BY o.ordered_at DESC,o.id DESC LIMIT 200 OFFSET $4`, visitID, doctorScope(r), labTechnicianScope(r), offset, status, patientQuery)
 	if err != nil {
 		databaseError(w, err)
 		return

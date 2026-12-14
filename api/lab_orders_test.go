@@ -134,6 +134,14 @@ func TestLabOrderPermissionsAndTransitions(t *testing.T) {
 	if len(resulted) != 1 || resulted[0].ID != order.ID {
 		t.Fatalf("resulted filter: %+v", resulted)
 	}
+	var matching, missing []labOrderRecord
+	if err := json.Unmarshal([]byte(call("GET", "/api/lab/orders?patient=9972&status=resulted", "", tech, http.StatusOK)), &matching); err != nil || len(matching) != 1 || matching[0].ID != order.ID {
+		t.Fatalf("patient filter: %+v %v", matching, err)
+	}
+	if err := json.Unmarshal([]byte(call("GET", "/api/lab/orders?patient=does-not-match", "", tech, http.StatusOK)), &missing); err != nil || len(missing) != 0 {
+		t.Fatalf("patient filter mismatch: %+v %v", missing, err)
+	}
+	call("GET", "/api/lab/orders?patient="+strings.Repeat("x", 101), "", tech, http.StatusBadRequest)
 	call("GET", "/api/lab/orders?status=invalid", "", tech, http.StatusBadRequest)
 	exec(schema) // Existing roles and audit actions survive schema reapplication.
 }
