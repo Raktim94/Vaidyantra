@@ -918,7 +918,7 @@ test("laboratory staff collect and result an ordered test", { timeout: 60_000 },
     await signIn(page, "Demo laboratory technician");
     const worklist = page.getByRole("region", { name: "Laboratory worklist" });
     await worklist.getByText("Demo Patient 1001").waitFor();
-    assert.equal(await worklist.getByLabel("Result").count(), 0, "result entry is unavailable before collection");
+    assert.equal(await worklist.getByLabel("Result", { exact: true }).count(), 0, "result entry is unavailable before collection");
     for (const width of [375, 768, 1440]) {
       await page.setViewportSize({ width, height: 800 });
       const button = worklist.getByRole("button", { name: "Mark collected" });
@@ -927,11 +927,11 @@ test("laboratory staff collect and result an ordered test", { timeout: 60_000 },
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `worklist fits at ${width}px`);
     }
     await worklist.getByRole("button", { name: "Mark collected" }).click();
-    await worklist.getByLabel("Result").fill("Synthetic result");
+    await worklist.getByLabel("Result", { exact: true }).fill("Synthetic result");
     await worklist.getByRole("button", { name: "Record result" }).click();
-    await worklist.getByLabel("Result").waitFor({ state: "detached" });
+    await worklist.getByLabel("Result", { exact: true }).waitFor({ state: "detached" });
     await worklist.locator(".lab-result").getByText("Synthetic result").waitFor();
-    assert.equal(await worklist.getByLabel("Result").count(), 0, "a recorded result has no editor");
+    assert.equal(await worklist.getByLabel("Result", { exact: true }).count(), 0, "a recorded result has no editor");
   } finally { await browser.close(); }
 });
 
@@ -941,7 +941,9 @@ test("laboratory worklist opens older pages", { timeout: 60_000 }, async () => {
     const page = await browser.newPage();
     page.setDefaultTimeout(10_000);
     await page.route(/\/api\/lab\/orders(?:\?.*)?$/, (route) => {
-      const offset = Number(new URL(route.request().url()).searchParams.get("offset") || 0);
+      const params = new URL(route.request().url()).searchParams;
+      const offset = Number(params.get("offset") || 0);
+      if (params.get("status") === "ordered") return route.fulfill({ json: [] });
       const makeOrder = (id) => ({ id, appointmentId: 1, patient: offset ? "Older patient" : "Recent patient", testCode: "cbc", status: "resulted", result: null, orderedAt: new Date().toISOString(), collectedAt: null, resultedAt: null });
       return route.fulfill({ json: offset ? [makeOrder(1)] : Array.from({ length: 200 }, (_, index) => makeOrder(index + 2)) });
     });
@@ -951,6 +953,9 @@ test("laboratory worklist opens older pages", { timeout: 60_000 }, async () => {
     await worklist.getByText("Older patient").waitFor();
     await worklist.getByRole("button", { name: "Previous page" }).click();
     await worklist.getByText("Recent patient").first().waitFor();
+    await worklist.getByLabel("Order status").selectOption("ordered");
+    await worklist.getByText("No lab orders match this status.").waitFor();
+    assert.equal(await worklist.getByRole("button", { name: "Previous page" }).isDisabled(), true);
   } finally { await browser.close(); }
 });
 
