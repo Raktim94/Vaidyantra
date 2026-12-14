@@ -844,7 +844,11 @@ test("a doctor sees handed-off patients, signs a visit note and cannot change re
       }
       return signedNote ? route.fulfill({ json: signedNote }) : route.fulfill({ status: 404, json: { error: "No signed note for this visit yet." } });
     });
+    await page.route("**/api/appointments/1/visit-history", route => route.fulfill({ json: [{ id: 10, appointmentId: 9, body: "Earlier synthetic note", startsAt: new Date().toISOString(), signedAt: new Date().toISOString() }] }));
     await ready.getByRole("button", { name: "Visit note", exact: true }).click();
+    const history = page.getByRole("region", { name: "Previous visit notes" });
+    await history.getByRole("button", { name: "View previous notes" }).click();
+    await history.getByText("Earlier synthetic note").waitFor();
     const note = page.locator(".visit-note");
     const sign = note.getByRole("button", { name: "Sign note", exact: true });
     await sign.waitFor();

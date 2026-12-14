@@ -99,6 +99,10 @@ func TestVisitNoteSigningRules(t *testing.T) {
 	call("GET", notePath(handedOff), "", "", "", http.StatusUnauthorized)
 	call("GET", notePath(handedOff), "", reception, "", http.StatusForbidden)
 	call("GET", notePath(handedOff), "", admin, "", http.StatusForbidden)
+	history := "/api/appointments/" + strconv.Itoa(scheduled) + "/visit-history"
+	call("GET", history, "", "", "", http.StatusUnauthorized)
+	call("GET", history, "", reception, "", http.StatusForbidden)
+	call("GET", history, "", admin, "", http.StatusForbidden)
 	call("POST", notePath(handedOff), sign, admin, "admin-note-1", http.StatusForbidden)
 	call("POST", notePath(handedOff), `{"complaint":"Cough"}`, doctor, "incomplete-note", http.StatusBadRequest)
 	call("POST", notePath(handedOff), sign, reception, "reception-note-1", http.StatusForbidden)
@@ -113,6 +117,9 @@ func TestVisitNoteSigningRules(t *testing.T) {
 	}
 	if signed.AppointmentID != int64(handedOff) || !strings.Contains(signed.Body, "Diagnosis: Synthetic diagnosis") || !strings.Contains(signed.Body, "Plan: Follow up") {
 		t.Fatalf("unexpected signed note: %+v", signed)
+	}
+	if body := call("GET", history, "", doctor, "", http.StatusOK); !strings.Contains(body, "Synthetic cough") {
+		t.Fatalf("missing prior note: %s", body)
 	}
 	// A retried identical request returns the same note and writes no second audit row.
 	call("POST", notePath(handedOff), sign, doctor, "doctor-note-1", http.StatusOK)

@@ -62,6 +62,50 @@ func (a app) getVisitNote(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, note)
 }
 
+// Prior notes are restricted to the same patient and the doctor's current department.
+func (a app) getVisitHistory(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseVisitID(r)
+	if !ok {
+		problem(w, 400, "Select a valid visit.")
+		return
+	}
+	if !doctorVisitAccess(w, r, a.db, id) {
+		return
+	}
+	principal := requestStaffPrincipal(r)
+	rows, err := a.db.Query(r.Context(), `SELECT n.id,n.appointment_id,n.body,n.signed_at,prior.starts_at
+ FROM appointments current_visit JOIN appointments prior ON prior.patient_id=current_visit.patient_id
+ JOIN visit_notes n ON n.appointment_id=prior.id
+ WHERE current_visit.id=$1 AND (prior.starts_at,prior.id)<(current_visit.starts_at,current_visit.id)
+ AND EXISTS (SELECT 1 FROM staff_grants g WHERE g.staff_id=$2::text::uuid AND g.facility_id=$3::text::uuid
+   AND g.department_id IS NOT DISTINCT FROM current_visit.department_id
+   AND g.department_id IS NOT DISTINCT FROM prior.department_id)
+ ORDER BY prior.starts_at DESC,prior.id DESC LIMIT 50`, id, principal.StaffID, principal.FacilityID)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	defer rows.Close()
+	type historyNote struct {
+		visitNote
+		StartsAt time.Time `json:"startsAt"`
+	}
+	notes := []historyNote{}
+	for rows.Next() {
+		var note historyNote
+		if err := rows.Scan(&note.ID, &note.AppointmentID, &note.Body, &note.SignedAt, &note.StartsAt); err != nil {
+			databaseError(w, err)
+			return
+		}
+		notes = append(notes, note)
+	}
+	if rows.Err() != nil {
+		databaseError(w, rows.Err())
+		return
+	}
+	respond(w, 200, notes)
+}
+
 // POST signs the note. Only a visit reception has handed off can be signed, and
 // only once. A replay with the same key and text returns the saved note.
 func (a app) signVisitNote(w http.ResponseWriter, r *http.Request) {
