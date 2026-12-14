@@ -203,6 +203,7 @@ Not complete: real staff sign-in, a live AWS deployment, a live Bedrock call, cl
 | --- | --- | --- |
 | Registration, booking, check-in and handoff | Working | Validation with a facility; real identity and production safeguards. |
 | Staff workspace, overview, follow-up, tasks and inventory | Implemented for demo roles and one facility | Broader workflows, real staff identity and complete inventory processes. |
+| Arrival history | Facility administrators can review recorded check-ins by event date and service for the last 14 completed facility days. | Missing dates are unknown; no forecast or data-coverage guarantee. |
 | Bed planning | Manual, non-persistent general and isolation scenarios show a range of possible unmet demand. | Hypothetical assumptions only; no live bed records, validated forecast, or allocation. |
 | Pharmacy | Pharmacists can search the stores-approved catalogue by name, form or strength. | Approval does not establish stock, clinical suitability or medication status; prescribing and dispensing are not implemented. |
 | Laboratory | Doctors order a test for a handed-off visit and can choose a laboratory department; technicians collect and record results for their own department or unassigned orders if they have no department. | Three predefined tests; the laboratory worklist can filter by status and patient alias. Orders are paged and may change between pages. No integrations or clinical validation. |

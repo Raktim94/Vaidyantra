@@ -74,12 +74,38 @@ func TestDepartmentDashboard(t *testing.T) {
 	}
 	// Opening hours are 08:00-18:00 in the policy's zone; the visits sit well inside the day.
 	a1 := visit(1, "05:00", "handed_off", opd)
-	visit(2, "05:30", "checked_in", opd)
+	a2 := visit(2, "05:30", "checked_in", opd)
 	visit(3, "06:00", "scheduled", opd)
 	visit(4, "06:30", "no_show", lab)
 	visit(5, "07:00", "scheduled", nil)
 	visit(6, "07:30", "cancelled", opd)
 	exec(`INSERT INTO appointment_events (appointment_id, status, recorded_at) VALUES ($1,'checked_in',$2::timestamptz),($1,'handed_off',$2::timestamptz + interval '12 minutes')`, a1, day+" 05:00:00+00")
+
+	// Repeated check-ins count once, by the first event date rather than the booking date.
+	exec(`INSERT INTO appointment_events (appointment_id, status, recorded_at) VALUES ($1, 'checked_in', $2::timestamptz + interval '1 hour')`, a1, day+" 05:00:00+00")
+	exec(`INSERT INTO appointment_events (appointment_id, status, recorded_at) VALUES ($1, 'checked_in', $2::timestamptz - interval '1 hour')`, a2, day+" 00:00:00+00")
+	start, _ := time.Parse(time.DateOnly, day)
+	history, err := arrivalHistory(ctx, db, start, start.AddDate(0, 0, 1), time.UTC)
+	if err != nil || len(history) != 1 || history[0].Date != day || history[0].Service != "general" || history[0].Count != 1 {
+		t.Fatalf("arrival events: %+v, %v", history, err)
+	}
+	priorHistory, err := arrivalHistory(ctx, db, start.AddDate(0, 0, -1), start, time.UTC)
+	if err != nil || len(priorHistory) != 1 || priorHistory[0].Count != 1 {
+		t.Fatalf("event date rather than booking date: %+v, %v", priorHistory, err)
+	}
+	zone, err := time.LoadLocation("Asia/Kolkata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	localStart := time.Date(2031, 4, 7, 0, 0, 0, 0, zone)
+	localHistory, err := arrivalHistory(ctx, db, localStart, localStart.AddDate(0, 0, 1), zone)
+	if err != nil || len(localHistory) != 1 || localHistory[0].Date != day || localHistory[0].Count != 2 {
+		t.Fatalf("facility-local event dates: %+v, %v", localHistory, err)
+	}
+	emptyHistory, err := arrivalHistory(ctx, db, start.AddDate(0, 0, 1), start.AddDate(0, 0, 2), time.UTC)
+	if err != nil || len(emptyHistory) != 0 {
+		t.Fatalf("empty event dates: %+v, %v", emptyHistory, err)
+	}
 
 	var instance string
 	if err = db.QueryRow(ctx, `SELECT id::text FROM demo_instance WHERE singleton`).Scan(&instance); err != nil {
@@ -138,6 +164,9 @@ func TestDepartmentDashboard(t *testing.T) {
 	}
 
 	// Only the facility administrator may read it.
+	call("GET", "/api/operations/recorded-arrivals", "", "", "", http.StatusUnauthorized)
+	call("GET", "/api/operations/recorded-arrivals", "", reception, "", http.StatusForbidden)
+	call("GET", "/api/operations/recorded-arrivals", "", admin, "", http.StatusOK)
 	fetch("", "", http.StatusUnauthorized)
 	fetch("", reception, http.StatusForbidden)
 	fetch("", doctor, http.StatusForbidden)

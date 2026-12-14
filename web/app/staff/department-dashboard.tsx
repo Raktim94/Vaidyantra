@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ArrivalHistory } from "./arrival-history";
 import { useT } from "../i18n";
 import { departmentKindNames } from "./setup-wizard";
 
@@ -81,6 +82,7 @@ export function DepartmentDashboard({ onExpired }: { onExpired: () => void }) {
         </li>)}
       </ul>}
     </div>}
+    <ArrivalHistory onExpired={onExpired} />
   </section>;
 }
 
