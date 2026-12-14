@@ -909,7 +909,7 @@ test("laboratory staff collect and result an ordered test", { timeout: 60_000 },
     page.setDefaultTimeout(10_000);
     let order = { id: 900, appointmentId: 1, patient: "Demo Patient 1001", testCode: "cbc", status: "ordered", result: null, orderedAt: new Date().toISOString(), collectedAt: null, resultedAt: null };
     await page.route("**/api/lab/catalogue", (route) => route.fulfill({ json: [{ code: "cbc", name: "Complete blood count" }] }));
-    await page.route("**/api/lab/orders", (route) => route.fulfill({ json: [order] }));
+    await page.route(/\/api\/lab\/orders(?:\?.*)?$/, (route) => route.fulfill({ json: [order] }));
     await page.route("**/api/lab/orders/900/actions", (route) => {
       const input = JSON.parse(route.request().postData());
       order = input.action === "collect" ? { ...order, status: "collected", collectedAt: new Date().toISOString() } : { ...order, status: "resulted", result: input.result, resultedAt: new Date().toISOString() };
@@ -932,6 +932,25 @@ test("laboratory staff collect and result an ordered test", { timeout: 60_000 },
     await worklist.getByLabel("Result").waitFor({ state: "detached" });
     await worklist.locator(".lab-result").getByText("Synthetic result").waitFor();
     assert.equal(await worklist.getByLabel("Result").count(), 0, "a recorded result has no editor");
+  } finally { await browser.close(); }
+});
+
+test("laboratory worklist opens older pages", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10_000);
+    await page.route(/\/api\/lab\/orders(?:\?.*)?$/, (route) => {
+      const offset = Number(new URL(route.request().url()).searchParams.get("offset") || 0);
+      const makeOrder = (id) => ({ id, appointmentId: 1, patient: offset ? "Older patient" : "Recent patient", testCode: "cbc", status: "resulted", result: null, orderedAt: new Date().toISOString(), collectedAt: null, resultedAt: null });
+      return route.fulfill({ json: offset ? [makeOrder(1)] : Array.from({ length: 200 }, (_, index) => makeOrder(index + 2)) });
+    });
+    await signIn(page, "Demo laboratory technician");
+    const worklist = page.getByRole("region", { name: "Laboratory worklist" });
+    await worklist.getByRole("button", { name: "Next page" }).click();
+    await worklist.getByText("Older patient").waitFor();
+    await worklist.getByRole("button", { name: "Previous page" }).click();
+    await worklist.getByText("Recent patient").first().waitFor();
   } finally { await browser.close(); }
 });
 
