@@ -818,12 +818,16 @@ test("a doctor sees handed-off patients, signs a visit note and cannot change re
     page.setDefaultTimeout(10_000);
     const at = (hour) => new Date(Date.now() + hour * 3_600_000).toISOString();
     const visit = (id, alias, fullName, status, hour, extra = {}) => ({ id, instance: "x", alias, fullName, service: "general", startsAt: at(hour), status, ...extra });
-    await page.route(/\/api\/appointments\?date=/, route => route.fulfill({ json: [
-      visit(1, "Demo Patient 1001", "Anita Sharma", "handed_off", -2),
-      visit(2, "Demo Patient 1002", "Ravi Das", "checked_in", -1, { waitingSince: at(-0.5) }),
-      visit(3, "Demo Patient 1003", undefined, "scheduled", 2),
-      visit(4, "Demo Patient 1004", undefined, "cancelled", 1),
-    ] }));
+    await page.route(/\/api\/appointments\?date=/, async route => {
+      const date = new URL(route.request().url()).searchParams.get("date");
+      if (date === "2031-03-03") await new Promise(resolve => setTimeout(resolve, 1000));
+      return route.fulfill({ json: date === "2031-03-04" ? [visit(5, "Demo Patient 1005", "Earlier Patient", "handed_off", -2)] : [
+        visit(1, "Demo Patient 1001", "Anita Sharma", "handed_off", -2),
+        visit(2, "Demo Patient 1002", "Ravi Das", "checked_in", -1, { waitingSince: at(-0.5) }),
+        visit(3, "Demo Patient 1003", undefined, "scheduled", 2),
+        visit(4, "Demo Patient 1004", undefined, "cancelled", 1),
+      ] });
+    });
     await signIn(page, "Demo doctor");
     assert.deepEqual(await page.getByRole("tab").allInnerTexts(), ["Overview", "Doctor view"]);
     await openTab(page, "Doctor view");
@@ -884,6 +888,23 @@ test("a doctor sees handed-off patients, signs a visit note and cannot change re
     assert.equal((await api.post(`${baseURL}/api/patients`, { headers, data: { code: "6601" } })).status(), 403);
     assert.equal((await api.get(`${baseURL}/api/outpatient-queue`)).status(), 200);
     assert.equal((await api.get(`${baseURL}/api/inventory/items`)).status(), 403);
+    const olderRequest = page.waitForRequest(request => request.url().includes("/api/appointments?date=2031-03-03"));
+    await page.getByLabel("Visit date").fill("2031-03-03");
+    await olderRequest;
+    await page.getByLabel("Visit date").fill("2031-03-04");
+    await ready.getByText("Earlier Patient · Demo Patient 1005").waitFor();
+    assert.equal(await ready.getByText("Anita Sharma · Demo Patient 1001").count(), 0, "visits from the previous date are hidden");
+    await page.waitForTimeout(1200);
+    await ready.getByText("Earlier Patient · Demo Patient 1005").waitFor();
+    for (const width of [375, 768, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      const date = page.getByLabel("Visit date");
+      await date.focus();
+      assert.equal(await date.evaluate(element => element === document.activeElement), true);
+      assert(await date.evaluate(element => { const style = getComputedStyle(element); return style.outlineStyle !== "none" || style.boxShadow !== "none"; }), `visible date focus at ${width}px`);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `no sideways scroll at ${width}px`);
+    }
+
   } finally {
     await browser.close();
   }

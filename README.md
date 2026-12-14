@@ -193,7 +193,7 @@ Vaidyantra is an outpatient reception and appointment management system in activ
 
 - Patient registration with near-match review, booking with capacity and conflict checks, queue check-in and handoff, reschedule and cancellation. Browser-tested.
 - Staff workspace for demo roles: Overview, AI intake (rule-backed, with an optional model), queue, follow-up, tasks, cancellation reviews, provider absences, and inventory receipts and transfers.
-- Doctor view for handed-off visits, and one signed, immutable visit note per visit. The doctor role only; reception gets 403.
+- Doctor view for a selected facility date, including handed-off visits and one signed, immutable visit note per visit. The doctor role only; reception gets 403.
 - Catalogue import (`catalogue-csv-v1`): check first, reject bad rows with a reason, keep an immutable batch history.
 - Backup and restore check: `scripts/backup.sh` and `scripts/restore-check.sh`, run once against a scratch database with the timings in [docs/RESTORE_EVIDENCE.md](docs/RESTORE_EVIDENCE.md).
 
