@@ -14,6 +14,7 @@ export function DoctorView({ csrf, onExpired }: { csrf: string; onExpired: () =>
   const { t } = useT();
   const [data, setData] = useState<{ policy: SchedulingPolicy; date: string; visits: Appointment[] } | null>(null);
   const [date, setDate] = useState("");
+  const [patient, setPatient] = useState("");
   const [refresh, setRefresh] = useState(0);
   const requestId = useRef(0);
   const [openNote, setOpenNote] = useState<number | null>(null);
@@ -60,11 +61,15 @@ export function DoctorView({ csrf, onExpired }: { csrf: string; onExpired: () =>
     { id: "desk", title: "Checked in at the desk", empty: "No one is waiting at the desk.", items: atDesk },
     { id: "later", title: "Scheduled, not yet arrived", empty: "No visits are waiting to arrive.", items: later },
   ];
+  const patientQuery = patient.trim().toLocaleLowerCase();
 
   return <section aria-labelledby="doctor-heading">
     <div className="overview-head"><div><h2 id="doctor-heading">{t("Doctor view")}</h2><p>{data ? `${t("Facility time zone")} ${clock?.name ?? data.policy.timeZone}` : t("Today's visits")}</p></div>
       <button className="secondary" disabled={busy} onClick={() => setRefresh((value) => value + 1)}>{busy ? t("Refreshing…") : t("Refresh figures")}</button></div>
     {data && <label>{t("Visit date")} <input type="date" value={date || data.policy.today} onChange={(event) => { setDate(event.target.value); setOpenNote(null); }} /></label>}
+    <label>{t("Filter visits by patient alias")} <input value={patient} maxLength={100} disabled={openNote !== null} onChange={(event) => setPatient(event.target.value)} /></label>
+    {openNote !== null && <p className="help">{t("Close the visit note to change the patient filter.")}</p>}
+    <p className="help">{t("Counts show all visits for the selected date, including those hidden by the filter.")}</p>
     <p className="help">{t("A handoff records reception progress, not a consultation. This view shows visits assigned to your department. If you have no department, it shows unassigned visits. Reception cannot read visit notes.")}</p>
     {error && <p role="alert" className="error">{error}</p>}
     {busy && !currentData && <p role="status">{t("Loading visits…")}</p>}
@@ -74,14 +79,16 @@ export function DoctorView({ csrf, onExpired }: { csrf: string; onExpired: () =>
         <div className={`stat-card ${atDesk.length ? "warn" : ""}`}><span className="stat-title">{t("Checked in at the desk")}</span><strong>{atDesk.length}</strong></div>
         <div className="stat-card"><span className="stat-title">{t("Scheduled, not yet arrived")}</span><strong>{later.length}</strong></div>
       </div>
-      {groups.map((group) => <div key={group.id} className="overview-panel overview-visits"><h3>{t(group.title)}</h3>
-        {group.items.length === 0 ? <p className="help">{t(group.empty)}</p> : <ul className="overview-visit-list">{group.items.map((visit) => <li key={visit.id}>
+      {groups.map((group) => {
+        const matches = group.items.filter((visit) => visit.alias.toLocaleLowerCase().includes(patientQuery));
+        return <div key={group.id} className="overview-panel overview-visits"><h3>{t(group.title)}</h3>
+        {matches.length === 0 ? <p className="help">{t(patientQuery && group.items.length ? "No visits match this patient alias." : group.empty)}</p> : <ul className="overview-visit-list">{matches.map((visit) => <li key={visit.id}>
           <div><strong>{patientLabel(visit)}</strong><span className="cell-meta">{clock?.time(new Date(visit.startsAt))} · {t(services[visit.service] ?? visit.service)}{visit.waitingSince && group.id === "desk" && currentData.date === currentData.policy.today ? ` · ${t("Waiting {minutes} min", { minutes: Math.max(0, Math.floor((now - Date.parse(visit.waitingSince)) / 60_000)) })}` : ""}</span></div>
           <span className={`status status-${visit.status}`}>{t(statuses[visit.status])}</span>
           {group.id === "ready" && <button className="secondary" aria-expanded={openNote === visit.id} aria-controls={`visit-note-${visit.id}`} onClick={() => setOpenNote(openNote === visit.id ? null : visit.id)}>{openNote === visit.id ? t("Hide visit note") : t("Visit note")}</button>}
           {group.id === "ready" && openNote === visit.id && <div id={`visit-note-${visit.id}`} className="visit-note-slot"><VisitNote appointmentId={visit.id} instance={visit.instance} csrf={csrf} onExpired={onExpired} /><VisitHistory appointmentId={visit.id} timeZone={currentData.policy.timeZone} onExpired={onExpired} /><PriorLabResults appointmentId={visit.id} timeZone={currentData.policy.timeZone} onExpired={onExpired} /><LabOrders appointmentId={visit.id} instance={visit.instance} csrf={csrf} onExpired={onExpired} /></div>}
           </li>)}</ul>}
-      </div>)}
+      </div>; })}
     </>}
   </section>;
 }

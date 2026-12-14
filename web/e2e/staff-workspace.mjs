@@ -838,6 +838,13 @@ test("a doctor sees handed-off patients, signs a visit note and cannot change re
     await page.locator(".overview-panel", { has: page.getByRole("heading", { name: "Scheduled, not yet arrived" }) }).getByText("Demo Patient 1003").waitFor();
     assert.equal(await page.getByText("Demo Patient 1004").count(), 0, "cancelled visits are not listed");
     assert.equal(await page.getByRole("button", { name: /Check in|Hand off|Cancel/ }).count(), 0);
+    const patientFilter = page.getByLabel("Filter visits by patient alias");
+    await patientFilter.fill("patient 1002");
+    assert.equal(await ready.getByText("Anita Sharma · Demo Patient 1001").count(), 0);
+    await page.locator(".overview-panel", { has: page.getByRole("heading", { name: "Checked in at the desk" }) }).getByText("Ravi Das").waitFor();
+    await ready.getByText("No visits match this patient alias.").waitFor();
+    await patientFilter.fill("");
+    await ready.getByText("Anita Sharma · Demo Patient 1001").waitFor();
     // A doctor signs one visit note for the handed-off visit. Once signed it is read-only.
     let signedNote = null;
     await page.route(/\/api\/appointments\/1\/visit-note$/, route => {
@@ -851,6 +858,7 @@ test("a doctor sees handed-off patients, signs a visit note and cannot change re
     await page.route("**/api/appointments/1/visit-history", route => route.fulfill({ json: [{ id: 10, appointmentId: 9, body: "Earlier synthetic note", startsAt: new Date().toISOString(), signedAt: new Date().toISOString() }] }));
     await page.route("**/api/appointments/1/prior-lab-results", route => route.fulfill({ json: [{ id: 11, appointmentId: 9, testCode: "cbc", testName: "Complete blood count", result: "Earlier synthetic lab result", startsAt: new Date().toISOString(), resultedAt: new Date().toISOString() }] }));
     await ready.getByRole("button", { name: "Visit note", exact: true }).click();
+    assert.equal(await patientFilter.isDisabled(), true, "filtering cannot discard an open note");
     const history = page.getByRole("region", { name: "Previous visit notes" });
     await history.getByRole("button", { name: "View previous notes" }).click();
     await history.getByText("Earlier synthetic note").waitFor();
