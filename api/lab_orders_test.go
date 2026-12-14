@@ -123,5 +123,13 @@ func TestLabOrderPermissionsAndTransitions(t *testing.T) {
 		t.Fatalf("unexpected pages: %d and %d", len(first), len(second))
 	}
 	call("GET", "/api/lab/orders?offset=-1", "", tech, http.StatusBadRequest)
+	var resulted []labOrderRecord
+	if err := json.Unmarshal([]byte(call("GET", "/api/lab/orders?status=resulted", "", tech, http.StatusOK)), &resulted); err != nil {
+		t.Fatal(err)
+	}
+	if len(resulted) != 1 || resulted[0].ID != order.ID {
+		t.Fatalf("resulted filter: %+v", resulted)
+	}
+	call("GET", "/api/lab/orders?status=invalid", "", tech, http.StatusBadRequest)
 	exec(schema) // Existing roles and audit actions survive schema reapplication.
 }
