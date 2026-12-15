@@ -137,7 +137,7 @@ func (a app) dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.staffAccess && requestStaffPrincipal(r).allows(staffManage) {
-		if rows, err = a.db.Query(ctx, `SELECT g.role, count(*)::int FROM staff_accounts s JOIN staff_grants g ON g.staff_id = s.id WHERE s.enabled AND s.issuer = $1 GROUP BY 1 ORDER BY 2 DESC, 1`, localIssuer); err != nil {
+		if rows, err = a.db.Query(ctx, `SELECT g.role, count(DISTINCT s.id)::int FROM staff_accounts s JOIN staff_grants g ON g.staff_id = s.id WHERE s.enabled AND g.active AND s.issuer = $1 GROUP BY 1 ORDER BY 2 DESC, 1`, localIssuer); err != nil {
 			databaseError(w, err)
 			return
 		}

@@ -46,7 +46,7 @@ func scanTask(row pgx.Row) (t workTask, err error) {
 func eligibleReceiver(ctx context.Context, tx pgx.Tx, staffID string) (bool, error) {
 	var ok bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM staff_accounts a JOIN staff_grants g ON g.staff_id=a.id JOIN staff_facility f ON f.id=g.facility_id
- WHERE a.id::text=$1 AND a.enabled AND g.role='receptionist' AND f.singleton)`, staffID).Scan(&ok)
+ WHERE a.id::text=$1 AND a.enabled AND g.active AND g.role='receptionist' AND f.singleton)`, staffID).Scan(&ok)
 	return ok, err
 }
 

@@ -234,7 +234,7 @@ func (a app) changeCancellationReview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var eligible bool
-		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM staff_accounts a JOIN staff_grants g ON g.staff_id=a.id JOIN staff_facility f ON f.id=g.facility_id WHERE a.id::text=$1 AND a.enabled AND g.role='receptionist' AND f.singleton)`, *input.ReceiverID).Scan(&eligible)
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM staff_accounts a JOIN staff_grants g ON g.staff_id=a.id JOIN staff_facility f ON f.id=g.facility_id WHERE a.id::text=$1 AND a.enabled AND g.active AND g.role='receptionist' AND f.singleton)`, *input.ReceiverID).Scan(&eligible)
 		if err != nil {
 			databaseError(w, err)
 			return
@@ -364,7 +364,7 @@ func (a app) cancellationWorklist(w http.ResponseWriter, r *http.Request) {
  (SELECT e.detail FROM cancellation_review_events e WHERE e.review_id=c.id AND e.action='escalation_noted' ORDER BY e.id DESC LIMIT 1),
  c.policy_version, c.created_at + pcy.due_minutes * interval '1 minute',
  CASE WHEN pcy.version IS NULL THEN NULL ELSE clock_timestamp() >= c.created_at + pcy.due_minutes * interval '1 minute' END,
- pcy.escalation_staff_id::text, CASE WHEN pcy.escalation_staff_id IS NULL THEN NULL ELSE EXISTS(SELECT FROM staff_accounts ea JOIN staff_grants eg ON eg.staff_id=ea.id JOIN staff_facility ef ON ef.id=eg.facility_id WHERE ea.id=pcy.escalation_staff_id AND ea.enabled AND eg.role='receptionist' AND ef.singleton) END,
+ pcy.escalation_staff_id::text, CASE WHEN pcy.escalation_staff_id IS NULL THEN NULL ELSE EXISTS(SELECT FROM staff_accounts ea JOIN staff_grants eg ON eg.staff_id=ea.id JOIN staff_facility ef ON ef.id=eg.facility_id WHERE ea.id=pcy.escalation_staff_id AND ea.enabled AND eg.active AND eg.role='receptionist' AND ef.singleton) END,
  ew.id, CASE WHEN ew.id IS NULL THEN NULL WHEN EXISTS(SELECT FROM cancellation_review_events ae WHERE ae.review_id=c.id AND ae.action='escalation_acknowledged') THEN 'acknowledged' WHEN clock_timestamp() >= ew.due_at THEN 'actionable' ELSE 'scheduled' END, ni.status
  FROM cancellation_reviews c LEFT JOIN cancellation_escalation_work ew ON ew.review_id=c.id LEFT JOIN notification_intents ni ON ni.escalation_work_id=ew.id LEFT JOIN cancellation_review_policies pcy ON pcy.version=c.policy_version JOIN appointments a ON a.id=c.appointment_id JOIN patients p ON p.id=a.patient_id
  JOIN demo_instance d ON d.id=c.instance_id WHERE c.status<>'resolved' ORDER BY c.created_at,c.id`)

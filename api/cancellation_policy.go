@@ -82,7 +82,7 @@ func (a app) publishCancellationPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.EscalationStaffID != nil {
 		var eligible bool
-		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM staff_accounts a JOIN staff_grants g ON g.staff_id=a.id JOIN staff_facility f ON f.id=g.facility_id WHERE a.id::text=$1 AND a.enabled AND g.role='receptionist' AND f.singleton)`, *input.EscalationStaffID).Scan(&eligible)
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM staff_accounts a JOIN staff_grants g ON g.staff_id=a.id JOIN staff_facility f ON f.id=g.facility_id WHERE a.id::text=$1 AND a.enabled AND g.active AND g.role='receptionist' AND f.singleton)`, *input.EscalationStaffID).Scan(&eligible)
 		if err != nil {
 			databaseError(w, err)
 			return

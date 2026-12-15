@@ -66,7 +66,10 @@ var pharmacySchema string
 //go:embed facility_schema.sql
 var facilitySchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + pharmacySchema
+//go:embed assignment_schema.sql
+var assignmentSchema string
+
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + pharmacySchema + "\n" + assignmentSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -266,6 +269,9 @@ func (a app) routes() *http.ServeMux {
 			mux.HandleFunc("GET /api/staff/accounts", a.requireStaff(staffManage, a.listAccounts))
 			mux.HandleFunc("POST /api/staff/accounts", a.requireStaff(staffManage, a.createAccount))
 			mux.HandleFunc("PATCH /api/staff/accounts/{id}", a.requireStaff(staffManage, a.updateAccount))
+			mux.HandleFunc("GET /api/staff/accounts/{id}/assignments", a.requireStaff(staffManage, a.accountAssignments))
+			mux.HandleFunc("POST /api/staff/accounts/{id}/assignments", a.requireStaff(staffManage, a.addAssignment))
+			mux.HandleFunc("DELETE /api/staff/accounts/{id}/assignments/{assignmentId}", a.requireStaff(staffManage, a.retireAssignment))
 			mux.HandleFunc("GET /api/facility", a.requireStaff(staffManage, a.getFacility))
 			mux.HandleFunc("PUT /api/facility", a.requireStaff(staffManage, a.updateFacility))
 			mux.HandleFunc("POST /api/facility/departments", a.requireStaff(staffManage, a.createDepartment))
@@ -276,6 +282,8 @@ func (a app) routes() *http.ServeMux {
 			mux.HandleFunc("POST /api/staff/demo-login", a.demoLogin)
 		}
 		mux.HandleFunc("GET /api/staff/directory", a.requireStaff(staffSelf, a.staffDirectory))
+		mux.HandleFunc("GET /api/staff/assignments", a.requireStaff(staffSelf, a.myAssignments))
+		mux.HandleFunc("POST /api/staff/assignments/select", a.requireStaff(staffSelf, a.selectAssignment))
 		mux.HandleFunc("DELETE /api/staff/session", a.requireStaff(staffSelf, a.logoutStaff))
 		mux.HandleFunc("GET /api/scheduling-policy/versions", a.requireStaff(schedulePublish, a.schedulingVersions))
 		mux.HandleFunc("POST /api/scheduling-policy/versions", a.requireStaff(schedulePublish, a.publishSchedulingPolicy))

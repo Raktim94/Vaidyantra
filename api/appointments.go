@@ -292,7 +292,7 @@ func (a app) queue(w http.ResponseWriter, r *http.Request) {
         FROM appointments a JOIN patients p ON p.id = a.patient_id CROSS JOIN demo_instance d
 		WHERE a.starts_at >= $1 AND a.starts_at < $2
           AND ($3::bigint = -1 OR ($3 = 0 AND a.department_id IS NULL) OR a.department_id = $3)
-          AND ($4::text = '' OR EXISTS (SELECT 1 FROM staff_grants g WHERE g.staff_id::text=$4 AND g.department_id IS NOT DISTINCT FROM a.department_id))
+          AND ($4::text = '' OR EXISTS (SELECT 1 FROM staff_grants g WHERE g.id::text=$4 AND g.active AND g.department_id IS NOT DISTINCT FROM a.department_id))
           ORDER BY a.starts_at, a.id`, day, day.AddDate(0, 0, 1), department, doctorScope(r))
 	if err != nil {
 		databaseError(w, err)

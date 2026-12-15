@@ -49,7 +49,7 @@ func (a app) getVisitNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var note visitNote
-	err := a.db.QueryRow(r.Context(), `SELECT n.id, n.appointment_id, n.body, n.signed_at FROM visit_notes n JOIN appointments a ON a.id=n.appointment_id JOIN staff_grants g ON g.staff_id=$2::text::uuid AND g.facility_id=$3::text::uuid WHERE n.appointment_id=$1 AND a.department_id IS NOT DISTINCT FROM g.department_id`, id, requestStaffPrincipal(r).StaffID, requestStaffPrincipal(r).FacilityID).
+	err := a.db.QueryRow(r.Context(), `SELECT n.id, n.appointment_id, n.body, n.signed_at FROM visit_notes n JOIN appointments a ON a.id=n.appointment_id JOIN staff_grants g ON g.id=$2::text::uuid AND g.active AND g.facility_id=$3::text::uuid WHERE n.appointment_id=$1 AND a.department_id IS NOT DISTINCT FROM g.department_id`, id, requestStaffPrincipal(r).AssignmentID, requestStaffPrincipal(r).FacilityID).
 		Scan(&note.ID, &note.AppointmentID, &note.Body, &note.SignedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 404, "No signed note for this visit yet.")
@@ -77,10 +77,10 @@ func (a app) getVisitHistory(w http.ResponseWriter, r *http.Request) {
  FROM appointments current_visit JOIN appointments prior ON prior.patient_id=current_visit.patient_id
  JOIN visit_notes n ON n.appointment_id=prior.id
  WHERE current_visit.id=$1 AND (prior.starts_at,prior.id)<(current_visit.starts_at,current_visit.id)
- AND EXISTS (SELECT 1 FROM staff_grants g WHERE g.staff_id=$2::text::uuid AND g.facility_id=$3::text::uuid
+ AND EXISTS (SELECT 1 FROM staff_grants g WHERE g.id=$2::text::uuid AND g.active AND g.facility_id=$3::text::uuid
    AND g.department_id IS NOT DISTINCT FROM current_visit.department_id
    AND g.department_id IS NOT DISTINCT FROM prior.department_id)
- ORDER BY prior.starts_at DESC,prior.id DESC LIMIT 50`, id, principal.StaffID, principal.FacilityID)
+ ORDER BY prior.starts_at DESC,prior.id DESC LIMIT 50`, id, principal.AssignmentID, principal.FacilityID)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -122,10 +122,10 @@ func (a app) getPriorLabResults(w http.ResponseWriter, r *http.Request) {
  JOIN lab_orders o ON o.appointment_id=prior.id
  WHERE current_visit.id=$1 AND (prior.starts_at,prior.id)<(current_visit.starts_at,current_visit.id)
  AND o.status='resulted'
- AND EXISTS (SELECT 1 FROM staff_grants g WHERE g.staff_id=$2::text::uuid AND g.facility_id=$3::text::uuid
+ AND EXISTS (SELECT 1 FROM staff_grants g WHERE g.id=$2::text::uuid AND g.active AND g.facility_id=$3::text::uuid
    AND g.department_id IS NOT DISTINCT FROM current_visit.department_id
    AND g.department_id IS NOT DISTINCT FROM prior.department_id)
- ORDER BY prior.starts_at DESC,prior.id DESC,o.id DESC LIMIT 50`, id, principal.StaffID, principal.FacilityID)
+ ORDER BY prior.starts_at DESC,prior.id DESC,o.id DESC LIMIT 50`, id, principal.AssignmentID, principal.FacilityID)
 	if err != nil {
 		databaseError(w, err)
 		return

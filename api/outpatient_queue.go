@@ -291,7 +291,7 @@ func (a app) renderOutpatientQueue(w http.ResponseWriter, r *http.Request, priva
  JOIN LATERAL (SELECT id,policy_version,entry_kind,priority,reason,recorded_at FROM outpatient_queue_actions WHERE appointment_id=a.id ORDER BY id DESC LIMIT 1) last ON true
  WHERE a.status IN ('checked_in','late') AND a.starts_at >= $1 AND a.starts_at < $2
  AND ($4::bigint = -1 OR ($4 = 0 AND a.department_id IS NULL) OR a.department_id = $4)
- AND ($5::text = '' OR EXISTS (SELECT 1 FROM staff_grants g WHERE g.staff_id::text=$5 AND g.department_id IS NOT DISTINCT FROM a.department_id))
+ AND ($5::text = '' OR EXISTS (SELECT 1 FROM staff_grants g WHERE g.id::text=$5 AND g.active AND g.department_id IS NOT DISTINCT FROM a.department_id))
  ORDER BY CASE last.priority WHEN 'expedited' THEN 0 ELSE 1 END,q.entered_at,a.id`, day, day.AddDate(0, 0, 1), private, department, doctorScope(r))
 	if err != nil {
 		databaseError(w, err)
