@@ -433,9 +433,23 @@ type accountEntry struct {
 }
 
 func (a app) listAccounts(w http.ResponseWriter, r *http.Request) {
+	var offset int64
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		value, err := strconv.ParseInt(raw, 10, 32)
+		if err != nil || value < 0 || value > 1000000 {
+			problem(w, 400, "Select a valid team page.")
+			return
+		}
+		offset = value
+	}
+	query := strings.TrimSpace(r.URL.Query().Get("search"))
+	if len(query) > 80 {
+		problem(w, 400, "Search text must be at most 80 bytes.")
+		return
+	}
 	principal := requestStaffPrincipal(r)
 	rows, err := a.db.Query(r.Context(), `SELECT s.id::text, COALESCE(s.display_name,''), s.username, g.role, s.enabled, s.must_change_password, s.locked_until, g.department_id, d.name
- FROM staff_accounts s JOIN staff_grants g ON g.staff_id=s.id LEFT JOIN facility_departments d ON d.id=g.department_id WHERE g.facility_id=$1::text::uuid AND s.issuer=$2 ORDER BY lower(COALESCE(s.display_name,'')), s.id`, principal.FacilityID, localIssuer)
+ FROM staff_accounts s JOIN staff_grants g ON g.staff_id=s.id LEFT JOIN facility_departments d ON d.id=g.department_id WHERE g.facility_id=$1::text::uuid AND s.issuer=$2 AND ($3='' OR strpos(lower(COALESCE(s.display_name,'')),lower($3))>0 OR strpos(lower(COALESCE(s.username,'')),lower($3))>0) ORDER BY lower(COALESCE(s.display_name,'')), s.id LIMIT 50 OFFSET $4`, principal.FacilityID, localIssuer, query, offset)
 	if err != nil {
 		databaseError(w, err)
 		return

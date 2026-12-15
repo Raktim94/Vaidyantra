@@ -31,19 +31,28 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
   const [departments, setDepartments] = useState<Dept[]>([]);
+  const [offset, setOffset] = useState(0);
+  const [search, setSearch] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
   const [form, setForm] = useState({ name: "", username: "", role: "receptionist", password: "", departmentId: "" });
   const [reset, setReset] = useState<{ id: string; password: string } | null>(null);
-  async function load() {
-    const response = await fetch("/api/staff/accounts", { cache: "no-store" });
+  async function load(pageOffset = offset, query = appliedSearch) {
+    const response = await fetch(`/api/staff/accounts?${new URLSearchParams({ offset: String(pageOffset), search: query })}`, { cache: "no-store" });
     if (response.status === 401) { onExpired(); return; }
     if (!response.ok) { setError("The team list could not be loaded."); return; }
-    setAccounts(await response.json());
+    setAccounts(await response.json()); setOffset(pageOffset); setAppliedSearch(query);
     const facility = await fetch("/api/facility", { cache: "no-store" });
     if (facility.ok) setDepartments(((await facility.json()) as { departments: Dept[] }).departments);
   }
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void changePage(0, ""); }, []);
+  async function changePage(pageOffset: number, query = appliedSearch) {
+    setBusy(true); setError("");
+    try { await load(pageOffset, query); }
+    catch { setError("The team list could not be loaded."); }
+    finally { setBusy(false); }
+  }
   async function act(work: () => Promise<void>, done: string) {
     setBusy(true); setError(""); setNotice("");
     try { await work(); setNotice(done); await load(); }
@@ -60,9 +69,18 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
     <p>{t("Everyone signs in with their own username and password. Pick the role that matches their job; each role sees only its own tools.")}</p>
     {error && <p role="alert" className="error">{error}</p>}
     {notice && <p role="status" className="success">{notice}</p>}
+    <form className="inline-fields" onSubmit={(event) => { event.preventDefault(); void changePage(0, search.trim()); }}>
+      <label>{t("Search team by name or username")}<input value={search} maxLength={80} onChange={(event) => setSearch(event.target.value)} /></label>
+      <button disabled={busy || accounts === null}>{t("Search")}</button>
+    </form>
+    <p className="help">{t("Team members can change between pages. Search or refresh to see the latest list.")}</p>
+    <button type="button" className="secondary" disabled={busy || accounts === null || offset === 0} onClick={() => void changePage(Math.max(0, offset - 50))}>{t("Previous page")}</button>
+    <span> {t("Page")} {Math.floor(offset / 50) + 1} </span>
+    <button type="button" className="secondary" disabled={busy || accounts === null || accounts.length < 50} onClick={() => void changePage(offset + 50)}>{t("Next page")}</button>
+    <button type="button" className="secondary" disabled={busy} onClick={() => void changePage(offset)}>{t("Refresh")}</button>
     <div className="table-wrap"><table>
       <thead><tr><th>{t("Name")}</th><th>{t("Username")}</th><th>{t("Role")}</th><th>{t("Department")}</th><th>{t("Status")}</th><th><span className="sr-only">{t("Actions")}</span></th></tr></thead>
-      <tbody>{accounts === null ? <tr><td colSpan={6}>{t("Loading team…")}</td></tr> : accounts.map((account) => <tr key={account.staffId}>
+      <tbody>{accounts === null ? <tr><td colSpan={6}>{t("Loading team…")}</td></tr> : accounts.length === 0 ? <tr><td colSpan={6}>{t("No team members found on this page.")}</td></tr> : accounts.map((account) => <tr key={account.staffId}>
         <td>{account.displayName || "—"}{account.staffId === me && <span className="cell-meta"> ({t("you")})</span>}</td>
         <td>{account.username}</td>
         <td><select aria-label={`${t("Role")}: ${account.displayName}`} value={account.role} disabled={busy} onChange={(event) => void act(() => send("PATCH", `/api/staff/accounts/${account.staffId}`, csrf, { role: event.target.value }), `${t("Role updated. They sign in again to use it.")}`)}>

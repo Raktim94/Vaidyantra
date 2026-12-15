@@ -197,6 +197,22 @@ func TestFirstRunSetupAndStaffManagement(t *testing.T) {
 	if !strings.Contains(listed.Body.String(), `"department":"Outpatient"`) {
 		t.Fatalf("department missing from the team list: %s", listed.Body.String())
 	}
+	// Search happens before pagination and remains restricted to team administrators.
+	exec(`WITH added AS (INSERT INTO staff_accounts(issuer,subject,display_name,username)
+		SELECT 'local', 'batch-' || n, 'Batch ' || lpad(n::text, 3, '0'), 'batch-' || n FROM generate_series(1,51) n RETURNING id)
+		INSERT INTO staff_grants(staff_id,facility_id,role) SELECT added.id, f.id, 'receptionist' FROM added CROSS JOIN staff_facility f WHERE f.singleton`)
+	var firstPage, secondPage []accountEntry
+	first := do("GET", "/api/staff/accounts?search=batch&offset=0", "", admin, "")
+	second := do("GET", "/api/staff/accounts?search=batch&offset=50", "", admin, "")
+	expect(first, 200)
+	expect(second, 200)
+	if json.Unmarshal(first.Body.Bytes(), &firstPage) != nil || json.Unmarshal(second.Body.Bytes(), &secondPage) != nil || len(firstPage) != 50 || len(secondPage) != 1 || firstPage[49].StaffID == secondPage[0].StaffID {
+		t.Fatal("team search pages must contain the 51 distinct matching accounts")
+	}
+	if !strings.Contains(do("GET", "/api/staff/accounts?search=RAVI", "", admin, "").Body.String(), `"username":"ravi"`) {
+		t.Fatal("team search should match username without case sensitivity")
+	}
+	expect(do("GET", "/api/staff/accounts?offset=-1", "", admin, ""), 400)
 	login := do("POST", "/api/staff/login", `{"username":"RAVI","password":"temporary pass 1"}`, nil, "")
 	expect(login, 204)
 	ravi := cookieOf(login)
