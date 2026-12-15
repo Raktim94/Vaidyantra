@@ -9,6 +9,7 @@ import { ReviewHistory } from "./review-history";
 import { roleSummary, SignOut } from "./sign-in";
 import { AuthGate, ChangePassword } from "./auth";
 import { Team, roleNames } from "./team";
+import { AssignmentPicker } from "./assignments";
 import { Organization } from "./organization";
 import { DepartmentDashboard } from "./department-dashboard";
 import { PatientRecords } from "./patient-records";
@@ -23,7 +24,7 @@ import { DoctorView } from "./doctor-view";
 import { PersonSelect, useDirectory } from "./directory";
 import { TabList, TabPanel, type Tab } from "./tabs";
 
-type Session = { staffId: string; role: string; csrfToken: string; instance: string; mustChangePassword?: boolean; facilityName?: string | null; displayName?: string | null };
+type Session = { staffId: string; role: string; assignmentId: string; csrfToken: string; instance: string; mustChangePassword?: boolean; facilityName?: string | null; displayName?: string | null };
 type Review = { id: number; instance: string; alias: string; reason: string; ownerId: string; receiverId: string | null; status: string; revision: number; lastEscalation: string | null; policyVersion?: number | null; dueAt?: string | null; overdue?: boolean | null; escalationStaffId?: string | null; escalationEligible?: boolean | null; escalationWorkId?: number | null; escalationWorkState?: string | null; notificationIntentStatus?: string | null };
 type Intent = { id: number; instance: string; actor: string; key: string; action: "accepted" | "declined" | "resolved" | "offered" | "unavailable" | "escalation_noted" | "escalation_acknowledged"; detail: string; receiverId?: string; expectedRevision?: number };
 const storageKey = "vaidyantra.staff.review.pending.v1";
@@ -124,6 +125,7 @@ export default function StaffWorkspace() {
       <div className="staff-session-actions"><button className="secondary" onClick={() => void refresh()} disabled={loading}>{t("Refresh workspace")}</button>
         {session && <SignOut csrf={session.csrfToken} onSignedOut={() => { setSession(null); setReviews([]); void refresh(); }} />}</div>
     </header>
+    {session && !session.mustChangePassword && <AssignmentPicker csrf={session.csrfToken} current={session.assignmentId} />}
     {session && <div className="staff-role-summary"><div><span className="eyebrow">{session.facilityName ? t("Your role") : t("Your role · single synthetic facility")}</span><p><strong>{session.displayName || nameOf(session.staffId)} · {t(roleNames[session.role] ?? session.role.replaceAll("_", " "))}</strong></p></div><p>{t(roleSummary[session.role] ?? "No workspace has been configured for this role.")}</p></div>}
     {!session && !loading && (demoMode ? <p>Open the front desk to use this demo. Staff workspaces require a staff-mode server.</p> : <AuthGate onSignedIn={() => void refresh()} />)}
     {session?.mustChangePassword && <ChangePassword csrf={session.csrfToken} forced onDone={() => void refresh()} />}

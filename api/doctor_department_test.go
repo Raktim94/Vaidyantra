@@ -105,6 +105,10 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	note := func(id int64) string { return "/api/appointments/" + strconv.FormatInt(id, 10) + "/visit-note" }
 	order := func(id int64) string { return "/api/appointments/" + strconv.FormatInt(id, 10) + "/lab-orders" }
 	call("POST", note(v1), `{"body":"Synthetic note"}`, one, "scope-note", http.StatusCreated)
+	var attributed bool
+	if err := db.QueryRow(ctx, `SELECT audit.grant_id=g.id FROM staff_reception_audit audit JOIN staff_grants g ON g.staff_id=audit.staff_id WHERE audit.action='visit_note.signed' AND audit.record_id=$1 AND g.is_primary`, v1).Scan(&attributed); err != nil || !attributed {
+		t.Fatalf("note audit did not capture the selected grant: %v", err)
+	}
 	history := func(id int64) string { return "/api/appointments/" + strconv.FormatInt(id, 10) + "/visit-history" }
 	call("POST", note(v2), `{"body":"Other department note"}`, two, "other-scope-note", http.StatusCreated)
 	call("GET", history(v4), "", two, "", http.StatusForbidden)
@@ -143,8 +147,91 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 			t.Fatalf("department appointment scope: %s", body)
 		}
 	}
+	// One person can hold different assignments without combining role and department.
+	var receptionistSecond, doctorSecond, otherGrant string
+	if err := db.QueryRow(ctx, `INSERT INTO staff_grants(staff_id,facility_id,role,department_id,is_primary) SELECT a.id,f.id,'receptionist',$2,false FROM staff_accounts a CROSS JOIN staff_facility f WHERE a.issuer=$1 AND a.subject='one' RETURNING id::text`, issuer, second).Scan(&receptionistSecond); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `INSERT INTO staff_grants(staff_id,facility_id,role,department_id,is_primary) SELECT a.id,f.id,'doctor',$2,false FROM staff_accounts a CROSS JOIN staff_facility f WHERE a.issuer=$1 AND a.subject='one' RETURNING id::text`, issuer, second).Scan(&doctorSecond); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `SELECT g.id::text FROM staff_grants g JOIN staff_accounts a ON a.id=g.staff_id WHERE a.issuer=$1 AND a.subject='two'`, issuer).Scan(&otherGrant); err != nil {
+		t.Fatal(err)
+	}
+	var people []staffEntry
+	if err := json.Unmarshal([]byte(call("GET", "/api/staff/directory", "", one, "", http.StatusOK)), &people); err != nil {
+		t.Fatal(err)
+	}
+	var personID string
+	if err := db.QueryRow(ctx, `SELECT id::text FROM staff_accounts WHERE issuer=$1 AND subject='one'`, issuer).Scan(&personID); err != nil {
+		t.Fatal(err)
+	}
+	eligibleCount := 0
+	for _, person := range people {
+		if person.StaffID == personID && person.CanReceiveTasks {
+			eligibleCount++
+		}
+	}
+	if eligibleCount != 1 {
+		t.Fatal("a secondary receptionist must appear once as eligible in the directory")
+	}
+	call("POST", "/api/staff/assignments/select", `{"id":"`+otherGrant+`"}`, one, "", http.StatusNotFound)
+	call("GET", note(v2), "", one, "", http.StatusForbidden) // receptionist's other department does not widen doctor access
+	call("POST", "/api/staff/assignments/select", `{"id":"`+receptionistSecond+`"}`, one, "", http.StatusNoContent)
+	call("GET", note(v2), "", one, "", http.StatusForbidden) // selected receptionist has no clinical permission
+	call("POST", "/api/staff/assignments/select", `{"id":"`+doctorSecond+`"}`, one, "", http.StatusNoContent)
+	call("GET", note(v2), "", one, "", http.StatusOK)
+	call("GET", note(v1), "", one, "", http.StatusForbidden)
+	staleRequest := httptest.NewRequest("POST", "http://localhost/", nil).WithContext(ctx)
+	staleRequest.AddCookie(staffSessionCookie(one))
+	oldPrincipal, _, err := a.staffSession(staleRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var primary string
+	if err = db.QueryRow(ctx, `SELECT g.id::text FROM staff_grants g JOIN staff_accounts a ON a.id=g.staff_id WHERE a.issuer=$1 AND a.subject='one' AND g.is_primary`, issuer).Scan(&primary); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", "/api/staff/assignments/select", `{"id":"`+primary+`"}`, one, "", http.StatusNoContent)
+	staleTx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleRequest = staleRequest.WithContext(context.WithValue(ctx, staffPrincipalKey{}, oldPrincipal))
+	if a.authorizeStaffWrite(httptest.NewRecorder(), staleRequest, staleTx, clinicalWrite) {
+		t.Fatal("a write started under the previous assignment was authorized")
+	}
+	_ = staleTx.Rollback(ctx)
+	call("POST", "/api/staff/assignments/select", `{"id":"`+doctorSecond+`"}`, one, "", http.StatusNoContent)
+	// A governed write holds its selected grant stable until it finishes.
+	writeTx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "http://localhost/", nil).WithContext(ctx)
+	r.AddCookie(staffSessionCookie(one))
+	if _, _, err = readStaffSession(r, writeTx, true); err != nil {
+		t.Fatal(err)
+	}
+	retireTx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = retireTx.Exec(ctx, `SET LOCAL lock_timeout='150ms'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = retireTx.Exec(ctx, `UPDATE staff_grants SET active=false WHERE id=$1::text::uuid`, doctorSecond); err == nil {
+		t.Fatal("retirement must wait for a governed write")
+	}
+	_ = retireTx.Rollback(ctx)
+	if err = writeTx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE staff_grants SET active=false WHERE id=$1::text::uuid`, doctorSecond)
+	call("GET", "/api/staff/session", "", one, "", http.StatusUnauthorized)
+	one = issue("one") // new session starts with the primary assignment
 	// A grant change takes effect for an already issued session.
-	exec(`UPDATE staff_grants SET department_id=$2 WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='one')`, issuer, second)
+	exec(`UPDATE staff_grants SET department_id=$2 WHERE is_primary AND staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='one')`, issuer, second)
 	call("GET", note(v1), "", one, "", http.StatusForbidden)
 	anonymous := demoBoundary((app{db: db, zone: time.UTC}).routes())
 	request := httptest.NewRequest("GET", "http://localhost:8080"+note(v1), nil)

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Real installations: the first person to open the app finishes setup with a
@@ -449,7 +450,7 @@ func (a app) listAccounts(w http.ResponseWriter, r *http.Request) {
 	}
 	principal := requestStaffPrincipal(r)
 	rows, err := a.db.Query(r.Context(), `SELECT s.id::text, COALESCE(s.display_name,''), s.username, g.role, s.enabled, s.must_change_password, s.locked_until, g.department_id, d.name
- FROM staff_accounts s JOIN staff_grants g ON g.staff_id=s.id LEFT JOIN facility_departments d ON d.id=g.department_id WHERE g.facility_id=$1::text::uuid AND s.issuer=$2 AND ($3='' OR strpos(lower(COALESCE(s.display_name,'')),lower($3))>0 OR strpos(lower(COALESCE(s.username,'')),lower($3))>0) ORDER BY lower(COALESCE(s.display_name,'')), s.id LIMIT 50 OFFSET $4`, principal.FacilityID, localIssuer, query, offset)
+ FROM staff_accounts s JOIN staff_grants g ON g.staff_id=s.id LEFT JOIN facility_departments d ON d.id=g.department_id WHERE g.facility_id=$1::text::uuid AND g.is_primary AND s.issuer=$2 AND ($3='' OR strpos(lower(COALESCE(s.display_name,'')),lower($3))>0 OR strpos(lower(COALESCE(s.username,'')),lower($3))>0) ORDER BY lower(COALESCE(s.display_name,'')), s.id LIMIT 50 OFFSET $4`, principal.FacilityID, localIssuer, query, offset)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -585,7 +586,7 @@ func (a app) updateAccount(w http.ResponseWriter, r *http.Request) {
 	var role string
 	var enabled bool
 	err = tx.QueryRow(r.Context(), `SELECT g.role, s.enabled FROM staff_accounts s JOIN staff_grants g ON g.staff_id=s.id
- WHERE s.id=$1::text::uuid AND g.facility_id=$2::text::uuid AND s.issuer=$3 FOR UPDATE OF s, g`, target, principal.FacilityID, localIssuer).Scan(&role, &enabled)
+ WHERE s.id=$1::text::uuid AND g.facility_id=$2::text::uuid AND s.issuer=$3 AND g.is_primary FOR UPDATE OF s, g`, target, principal.FacilityID, localIssuer).Scan(&role, &enabled)
 	if errors.Is(err, pgx.ErrNoRows) || (err != nil && strings.Contains(err.Error(), "invalid input syntax for type uuid")) {
 		problem(w, 404, "That account was not found.")
 		return
@@ -607,7 +608,12 @@ func (a app) updateAccount(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if input.Role != nil && *input.Role != role {
-		if _, err = tx.Exec(r.Context(), `UPDATE staff_grants SET role=$3 WHERE staff_id=$1::text::uuid AND facility_id=$2::text::uuid`, target, principal.FacilityID, *input.Role); err != nil {
+		if _, err = tx.Exec(r.Context(), `UPDATE staff_grants SET role=$3 WHERE staff_id=$1::text::uuid AND facility_id=$2::text::uuid AND is_primary`, target, principal.FacilityID, *input.Role); err != nil {
+			var conflict *pgconn.PgError
+			if errors.As(err, &conflict) && conflict.Code == "23505" {
+				problem(w, 409, "That active assignment already exists.")
+				return
+			}
 			databaseError(w, err)
 			return
 		}
@@ -629,7 +635,12 @@ func (a app) updateAccount(w http.ResponseWriter, r *http.Request) {
 		if !a.departmentUsable(w, r, tx, principal.FacilityID, department) {
 			return
 		}
-		if _, err = tx.Exec(r.Context(), `UPDATE staff_grants SET department_id=$3 WHERE staff_id=$1::text::uuid AND facility_id=$2::text::uuid`, target, principal.FacilityID, department); err != nil {
+		if _, err = tx.Exec(r.Context(), `UPDATE staff_grants SET department_id=$3 WHERE staff_id=$1::text::uuid AND facility_id=$2::text::uuid AND is_primary`, target, principal.FacilityID, department); err != nil {
+			var conflict *pgconn.PgError
+			if errors.As(err, &conflict) && conflict.Code == "23505" {
+				problem(w, 409, "That active assignment already exists.")
+				return
+			}
 			databaseError(w, err)
 			return
 		}

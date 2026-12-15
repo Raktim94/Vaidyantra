@@ -112,11 +112,25 @@ func TestLabDepartmentRouting(t *testing.T) {
 	if body := call("GET", "/api/lab/orders?patient=9974", "", lab2, http.StatusOK); strings.Contains(body, marker) {
 		t.Fatalf("patient filter bypassed laboratory department scope: %s", body)
 	}
+	var extra, primary string
+	if err := db.QueryRow(ctx, `SELECT g.id::text FROM staff_grants g JOIN staff_accounts a ON a.id=g.staff_id WHERE a.issuer=$1 AND a.subject='lab-one' AND g.is_primary`, issuer).Scan(&primary); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `INSERT INTO staff_grants(staff_id,facility_id,role,department_id,is_primary) SELECT a.id,f.id,'lab_technician',$2,false FROM staff_accounts a CROSS JOIN staff_facility f WHERE a.issuer=$1 AND a.subject='lab-one' RETURNING id::text`, issuer, two).Scan(&extra); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", "/api/staff/assignments/select", `{"id":"`+extra+`"}`, lab1, http.StatusNoContent)
+	if strings.Contains(list(lab1), marker) {
+		t.Fatal("laboratory worklist combined departments across assignments")
+	}
 	action := "/api/lab/orders/" + strconv.FormatInt(order.ID, 10) + "/actions"
+	call("POST", action, `{"action":"collect"}`, lab1, http.StatusForbidden)
+	call("POST", "/api/staff/assignments/select", `{"id":"`+primary+`"}`, lab1, http.StatusNoContent)
 	call("POST", action, `{"action":"collect"}`, lab2, http.StatusForbidden)
 	call("POST", action, `{"action":"collect"}`, unassigned, http.StatusForbidden)
 	call("POST", action, `{"action":"collect"}`, lab1, http.StatusOK)
-	exec(`UPDATE staff_grants SET department_id=$2 WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='lab-one')`, issuer, two)
+	exec(`UPDATE staff_grants SET active=false WHERE id=$1::text::uuid`, extra)
+	exec(`UPDATE staff_grants SET department_id=$2 WHERE is_primary AND staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='lab-one')`, issuer, two)
 	call("POST", action, `{"action":"result","result":"Synthetic result"}`, lab1, http.StatusForbidden)
 	exec(schema)
 }

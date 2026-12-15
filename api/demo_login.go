@@ -40,7 +40,7 @@ func seedDemoStaff(ctx context.Context, a app) error {
 		}
 		if _, err := a.db.Exec(ctx, `INSERT INTO staff_grants(staff_id,facility_id,role)
  SELECT s.id,f.id,$3 FROM staff_accounts s CROSS JOIN staff_facility f WHERE s.issuer=$1 AND s.subject=$2
- ON CONFLICT (staff_id,facility_id) DO UPDATE SET role=EXCLUDED.role`, demoStaffIssuer, account.Subject, account.Role); err != nil {
+ ON CONFLICT (staff_id,facility_id) WHERE is_primary DO UPDATE SET role=EXCLUDED.role`, demoStaffIssuer, account.Subject, account.Role); err != nil {
 			return err
 		}
 	}

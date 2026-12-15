@@ -15,9 +15,9 @@ func auditReceptionWrite(r *http.Request, tx pgx.Tx, action string, recordID int
 	}
 	var requestID string
 	err := tx.QueryRow(r.Context(), `
-		INSERT INTO staff_reception_audit (staff_id, facility_id, instance_id, action, record_id)
-		VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4, $5) RETURNING request_id::text`,
-		principal.StaffID, principal.FacilityID, principal.instanceID, action, recordID).Scan(&requestID)
+		INSERT INTO staff_reception_audit (staff_id, facility_id, instance_id, action, record_id, grant_id)
+		VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4, $5, NULLIF($6,'')::uuid) RETURNING request_id::text`,
+		principal.StaffID, principal.FacilityID, principal.instanceID, action, recordID, principal.AssignmentID).Scan(&requestID)
 	return requestID, err
 }
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-export type Person = { staffId: string; displayName: string; role: string };
+export type Person = { staffId: string; displayName: string; role: string; canReceiveTasks?: boolean };
 
 // Colleagues in this facility, so a person is picked by name instead of a pasted ID.
 // Being listed grants nothing: the server still decides who may receive work. A failed
@@ -26,7 +26,7 @@ export function useDirectory(enabled = true) {
 
 // Receptionists other than `exclude`: the people who can receive work.
 export function PersonSelect({ label, value, onChange, people, exclude, emptyLabel }: { label: string; value: string; onChange: (id: string) => void; people: Person[]; exclude?: string; emptyLabel: string }) {
-  const options = people.filter((person) => person.role === "receptionist" && person.staffId !== exclude);
+  const options = people.filter((person) => (person.canReceiveTasks ?? person.role === "receptionist") && person.staffId !== exclude);
   return <label>{label} <select value={value} onChange={(event) => onChange(event.target.value)}>
     <option value="">{emptyLabel}</option>
     {options.map((person) => <option key={person.staffId} value={person.staffId}>{person.displayName}</option>)}

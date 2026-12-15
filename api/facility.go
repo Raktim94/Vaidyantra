@@ -128,7 +128,7 @@ func (a app) getFacility(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a app) listDepartments(ctx context.Context, facilityID string) ([]departmentEntry, error) {
-	rows, err := a.db.Query(ctx, `SELECT d.id, d.name, d.kind, d.active, (SELECT count(*) FROM staff_grants g WHERE g.department_id=d.id)::int
+	rows, err := a.db.Query(ctx, `SELECT d.id, d.name, d.kind, d.active, (SELECT count(DISTINCT g.staff_id) FROM staff_grants g WHERE g.active AND g.department_id=d.id)::int
  FROM facility_departments d WHERE d.facility_id=$1::text::uuid ORDER BY d.active DESC, lower(d.name), d.id`, facilityID)
 	if err != nil {
 		return nil, err

@@ -176,6 +176,15 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await team.getByRole("status").filter({ hasText: "Password reset." }).waitFor();
     assert.equal(await resetForm.count(), 0);
 
+    await ravi.getByRole("button", { name: "Assignments", exact: true }).click();
+    const assignments = team.getByRole("region", { name: "Manage assignments" });
+    await assignments.getByText("Ravi Kumar", { exact: true }).waitFor();
+    await assignments.getByLabel("Additional role").selectOption("doctor");
+    await assignments.getByLabel("Assignment department").selectOption({ label: "Outpatient" });
+    await assignments.getByRole("button", { name: "Add assignment" }).click();
+    await assignments.getByText("Doctor · Outpatient").waitFor();
+    await assignments.getByRole("button", { name: "Close", exact: true }).click();
+
     // Setup is closed; the next visitor sees sign-in.
     await page.getByRole("button", { name: "Sign out" }).click();
     await page.getByRole("heading", { name: "Sign in to Lakeside Clinic" }).waitFor();
@@ -195,6 +204,10 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await page.getByRole("button", { name: "Save password" }).click();
     await page.getByRole("tab", { name: "Patients", exact: true }).waitFor();
     assert.equal(await page.getByRole("tab", { name: "Team", exact: true }).count(), 0, "a receptionist cannot manage staff");
+    await page.getByLabel("Switch assignment").selectOption({ label: "Doctor · Outpatient" });
+    await page.getByRole("tab", { name: "Doctor view", exact: true }).waitFor();
+    await page.getByLabel("Switch assignment").selectOption({ label: "Receptionist · Reception" });
+    await page.getByRole("tab", { name: "Patients", exact: true }).waitFor();
 
     // Register a patient: the server numbers the chart.
     await page.getByRole("tab", { name: "Patients", exact: true }).click();

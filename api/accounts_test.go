@@ -53,6 +53,7 @@ func TestFirstRunSetupAndStaffManagement(t *testing.T) {
 		}
 	}
 	reset := func() {
+		exec("DELETE FROM staff_assignment_audit")
 		exec("DELETE FROM patient_registration_requests WHERE patient_id IN (SELECT id FROM patients WHERE full_name = 'Meera Das')")
 		exec("DELETE FROM staff_reception_audit WHERE record_id IN (SELECT id FROM patients WHERE full_name = 'Meera Das')")
 		exec("DELETE FROM patients WHERE full_name = 'Meera Das'")
@@ -192,6 +193,14 @@ func TestFirstRunSetupAndStaffManagement(t *testing.T) {
 	expect(do("POST", "/api/staff/accounts", `{"name":"Dup","username":"ravi","role":"doctor","password":"temporary pass 1"}`, admin, csrf), 409)
 	var made struct{ StaffID string }
 	_ = json.Unmarshal(created.Body.Bytes(), &made)
+	additional := do("POST", "/api/staff/accounts/"+made.StaffID+"/assignments", `{"role":"doctor","departmentId":`+strconv.FormatInt(opd, 10)+`}`, admin, csrf)
+	expect(additional, 201)
+	var added struct{ ID string }
+	if err := json.Unmarshal(additional.Body.Bytes(), &added); err != nil || added.ID == "" {
+		t.Fatal("missing assignment id")
+	}
+	expect(do("POST", "/api/staff/accounts/"+made.StaffID+"/assignments", `{"role":"doctor","departmentId":`+strconv.FormatInt(opd, 10)+`}`, admin, csrf), 409)
+	expect(do("POST", "/api/staff/accounts/"+made.StaffID+"/assignments", `{"role":"facility_admin"}`, admin, csrf), 400)
 
 	listed := do("GET", "/api/staff/accounts", "", admin, "")
 	if !strings.Contains(listed.Body.String(), `"department":"Outpatient"`) {
@@ -227,6 +236,17 @@ func TestFirstRunSetupAndStaffManagement(t *testing.T) {
 	ravi = cookieOf(changed)
 	expect(do("GET", "/api/patients", "", ravi, ""), 200)       // reachable now
 	expect(do("GET", "/api/staff/accounts", "", ravi, ""), 403) // a receptionist cannot manage staff
+	expect(do("POST", "/api/staff/assignments/select", `{"id":"`+added.ID+`"}`, ravi, csrfOf(ravi)), 204)
+	expect(do("POST", "/api/patients", `{"code":"9985"}`, ravi, csrfOf(ravi)), 403) // doctor cannot write as receptionist
+	expect(do("GET", "/api/staff/accounts", "", ravi, ""), 403)
+	expect(do("DELETE", "/api/staff/accounts/"+made.StaffID+"/assignments/"+added.ID, "", admin, csrf), 204)
+	expect(do("GET", "/api/staff/session", "", ravi, ""), 401) // retired assignment cannot keep its session
+	var auditCount int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM staff_assignment_audit WHERE target_staff_id=$1::text::uuid`, made.StaffID).Scan(&auditCount); err != nil || auditCount != 2 {
+		t.Fatal("assignment history must preserve add and retire")
+	}
+	// Sign in again with the primary receptionist assignment.
+	ravi = cookieOf(do("POST", "/api/staff/login", `{"username":"ravi","password":"my own new password"}`, nil, ""))
 
 	// A real installation numbers charts itself.
 	reg := do("POST", "/api/patients", `{"fullName":"Meera Das"}`, ravi, csrfOf(ravi))

@@ -119,6 +119,31 @@ func TestReceptionStaffSessions(t *testing.T) {
 	}
 	viewer := issue("demo-viewer")
 	receptionist := issue("demo-receptionist")
+	// Simulate a pre-migration session in a rolled-back transaction and verify backfill is repeatable.
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, `ALTER TABLE staff_sessions ALTER COLUMN grant_id DROP NOT NULL`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE staff_sessions SET grant_id=NULL WHERE staff_id IN (SELECT id FROM staff_accounts WHERE issuer=$1)`, issuer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, assignmentSchema); err != nil {
+		t.Fatalf("assignment migration: %v", err)
+	}
+	if _, err = tx.Exec(ctx, assignmentSchema); err != nil {
+		t.Fatalf("assignment migration repeat: %v", err)
+	}
+	var missing int
+	if err = tx.QueryRow(ctx, `SELECT count(*) FROM staff_sessions s JOIN staff_accounts a ON a.id=s.staff_id JOIN staff_grants g ON g.staff_id=s.staff_id AND g.facility_id=s.facility_id WHERE a.issuer=$1 AND s.grant_id IS DISTINCT FROM g.id`, issuer).Scan(&missing); err != nil || missing != 0 {
+		t.Fatalf("pre-existing sessions were not bound to their grants: %d %v", missing, err)
+	}
+	if err = tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
 	viewerCSRF := session(viewer, "reception_viewer")
 	receptionistCSRF := session(receptionist, "receptionist")
 	call("GET", "/api/patients", viewer, "", 200)
@@ -297,7 +322,10 @@ func TestDemoStaffSignIn(t *testing.T) {
 	}
 	zone, _ := time.LoadLocation("Asia/Kolkata")
 	off := app{db: db, zone: zone, staffAccess: true}
-	if r := httptest.NewRecorder(); func() bool { off.routes().ServeHTTP(r, httptest.NewRequest("POST", "/api/staff/demo-login", strings.NewReader(`{"subject":"demo-admin"}`))); return r.Code != 404 && r.Code != 405 }() {
+	if r := httptest.NewRecorder(); func() bool {
+		off.routes().ServeHTTP(r, httptest.NewRequest("POST", "/api/staff/demo-login", strings.NewReader(`{"subject":"demo-admin"}`)))
+		return r.Code != 404 && r.Code != 405
+	}() {
 		t.Fatalf("sign-in route exists without the flag: %d", r.Code)
 	}
 	on := app{db: db, zone: zone, staffAccess: true, demoSignIn: true}
@@ -383,5 +411,92 @@ func TestDoctorCanOnlyReadProgressAndSignVisitNotes(t *testing.T) {
 		if doctor.allows(p) {
 			t.Fatalf("doctor must not be allowed %s", p)
 		}
+	}
+}
+
+// Upgrade an actual legacy-shaped schema and roll it back as an interrupted migration.
+func TestAssignmentUpgradeFromLegacySchema(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("requires disposable PostgreSQL")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	db, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	_, err = tx.Exec(ctx, `CREATE SCHEMA assignment_upgrade_fixture;
+ SET LOCAL search_path TO assignment_upgrade_fixture,public;
+ CREATE TABLE staff_accounts(id uuid PRIMARY KEY);
+ CREATE TABLE staff_facility(id uuid PRIMARY KEY);
+ CREATE TABLE staff_reception_audit(id bigint);
+ CREATE TABLE staff_grants(staff_id uuid NOT NULL REFERENCES staff_accounts(id), facility_id uuid NOT NULL REFERENCES staff_facility(id), role text NOT NULL, department_id bigint, PRIMARY KEY(staff_id,facility_id));
+ CREATE TABLE staff_sessions(staff_id uuid NOT NULL,facility_id uuid NOT NULL, FOREIGN KEY(staff_id,facility_id) REFERENCES staff_grants(staff_id,facility_id) ON DELETE CASCADE);
+ INSERT INTO staff_accounts VALUES ('00000000-0000-0000-0000-000000000001'),('00000000-0000-0000-0000-000000000002');
+ INSERT INTO staff_facility VALUES ('00000000-0000-0000-0000-000000000003');
+ INSERT INTO staff_grants VALUES ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000003','doctor',1);
+ INSERT INTO staff_sessions VALUES ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000003');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, assignmentSchema); err != nil {
+		t.Fatalf("legacy upgrade: %v", err)
+	}
+	if _, err = tx.Exec(ctx, assignmentSchema); err != nil {
+		t.Fatalf("repeat upgrade: %v", err)
+	}
+	var matches bool
+	if err = tx.QueryRow(ctx, `SELECT s.grant_id=g.id FROM staff_sessions s JOIN staff_grants g USING(staff_id,facility_id)`).Scan(&matches); err != nil || !matches {
+		t.Fatalf("legacy session not preserved: %v", err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO staff_grants(staff_id,facility_id,role,department_id,is_primary) VALUES ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000003','doctor',2,false)`); err != nil {
+		t.Fatalf("second assignment: %v", err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO staff_grants(staff_id,facility_id,role,department_id) VALUES ('00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000003','doctor',1); SAVEPOINT foreign_assignment`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE staff_sessions SET grant_id=(SELECT id FROM staff_grants WHERE staff_id='00000000-0000-0000-0000-000000000002')`); err == nil {
+		t.Fatal("session accepted another staff member's assignment")
+	}
+	if _, err = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT foreign_assignment`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO staff_facility VALUES ('00000000-0000-0000-0000-000000000004'); INSERT INTO staff_grants(staff_id,facility_id,role,department_id) VALUES ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000004','doctor',1); SAVEPOINT foreign_facility`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE staff_sessions SET grant_id=(SELECT id FROM staff_grants WHERE facility_id='00000000-0000-0000-0000-000000000004')`); err == nil {
+		t.Fatal("session accepted an assignment from another facility")
+	}
+	if _, err = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT foreign_facility`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `SAVEPOINT assignment_policy`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE staff_grants SET active=false WHERE is_primary`); err == nil {
+		t.Fatal("database allowed a primary assignment to be retired")
+	}
+	if _, err = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT assignment_policy`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO staff_grants(staff_id,facility_id,role,is_primary) VALUES ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000003','facility_admin',false)`); err == nil {
+		t.Fatal("database allowed an additional administrator assignment")
+	}
+	if _, err = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT assignment_policy`); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var exists bool
+	if err = db.QueryRow(ctx, `SELECT to_regnamespace('assignment_upgrade_fixture') IS NOT NULL`).Scan(&exists); err != nil || exists {
+		t.Fatalf("interrupted migration did not roll back: %v", err)
 	}
 }

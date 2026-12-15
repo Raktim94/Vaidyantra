@@ -47,6 +47,7 @@ type staffPrincipal struct {
 	// An administrator-issued password must be replaced before anything else.
 	MustChangePassword bool `json:"mustChangePassword"`
 	instanceID         string
+	AssignmentID       string `json:"assignmentId"`
 }
 
 type staffPrincipalKey struct{}
@@ -103,11 +104,11 @@ func (a app) createStaffSession(ctx context.Context, issuer, subject string) (st
 	}
 	token := base64.RawURLEncoding.EncodeToString(random[:])
 	digest := sessionDigest(token)
-	command, err := a.db.Exec(ctx, `INSERT INTO staff_sessions (token_hash, staff_id, facility_id, instance_id, account_generation, expires_at)
- SELECT $1, s.id, g.facility_id, i.id, s.session_generation, clock_timestamp() + $4::bigint * interval '1 second'
+	command, err := a.db.Exec(ctx, `INSERT INTO staff_sessions (token_hash, staff_id, facility_id, grant_id, instance_id, account_generation, expires_at)
+ SELECT $1, s.id, g.facility_id, g.id, i.id, s.session_generation, clock_timestamp() + $4::bigint * interval '1 second'
  FROM staff_accounts s JOIN staff_grants g ON g.staff_id = s.id
  JOIN staff_facility f ON f.id = g.facility_id CROSS JOIN demo_instance i
- WHERE s.issuer = $2 AND s.subject = $3 AND s.enabled AND i.singleton AND f.singleton`, digest[:], issuer, subject, int64(sessionLifetime.Seconds()))
+ WHERE s.issuer = $2 AND s.subject = $3 AND s.enabled AND g.is_primary AND g.active AND i.singleton AND f.singleton`, digest[:], issuer, subject, int64(sessionLifetime.Seconds()))
 	if err != nil {
 		return "", err
 	}
@@ -169,17 +170,17 @@ func readStaffSession(r *http.Request, db rowQuerier, lock bool) (staffPrincipal
 		return principal, "", pgx.ErrNoRows
 	}
 	digest := sessionDigest(token)
-	query := `SELECT s.staff_id::text, s.facility_id::text, g.role, s.expires_at, a.must_change_password, s.instance_id::text
+	query := `SELECT s.staff_id::text, s.facility_id::text, g.role, s.expires_at, a.must_change_password, s.instance_id::text, g.id::text
  FROM staff_sessions s JOIN staff_accounts a ON a.id = s.staff_id
- JOIN staff_grants g ON g.staff_id = s.staff_id AND g.facility_id = s.facility_id
+ JOIN staff_grants g ON g.id = s.grant_id AND g.staff_id = s.staff_id AND g.facility_id = s.facility_id
  JOIN staff_facility f ON f.id = s.facility_id CROSS JOIN demo_instance i
  WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
- AND a.enabled AND s.account_generation = a.session_generation AND f.singleton AND i.singleton AND s.instance_id = i.id`
+ AND a.enabled AND g.active AND s.account_generation = a.session_generation AND f.singleton AND i.singleton AND s.instance_id = i.id`
 	if lock {
 		query += " FOR SHARE OF a, g, s"
 	}
 	err := db.QueryRow(r.Context(), query, digest[:]).Scan(
-		&principal.StaffID, &principal.FacilityID, &principal.Role, &principal.ExpiresAt, &principal.MustChangePassword, &principal.instanceID)
+		&principal.StaffID, &principal.FacilityID, &principal.Role, &principal.ExpiresAt, &principal.MustChangePassword, &principal.instanceID, &principal.AssignmentID)
 	return principal, token, err
 }
 
@@ -199,7 +200,7 @@ func (a app) authorizeStaffWrite(w http.ResponseWriter, r *http.Request, tx pgx.
 		return false
 	}
 	if current.StaffID != expected.StaffID || current.FacilityID != expected.FacilityID ||
-		current.instanceID != expected.instanceID || !current.allows(required) {
+		current.instanceID != expected.instanceID || current.AssignmentID != expected.AssignmentID || !current.allows(required) {
 		problem(w, 403, "This staff role cannot perform this action.")
 		return false
 	}
