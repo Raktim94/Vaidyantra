@@ -149,6 +149,12 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await team.getByRole("status").filter({ hasText: "Account created" }).waitFor();
     await team.getByRole("cell", { name: "ravi", exact: true }).waitFor();
     assert.equal(await team.getByLabel("Department: Ravi Kumar").locator("option:checked").textContent(), "Reception");
+    await team.getByLabel("Search team by name or username").fill("not-a-person");
+    await team.getByRole("button", { name: "Search", exact: true }).click();
+    await team.getByText("No team members found on this page.").waitFor();
+    await team.getByLabel("Search team by name or username").fill("RAVI");
+    await team.getByRole("button", { name: "Search", exact: true }).click();
+    await team.getByRole("cell", { name: "ravi", exact: true }).waitFor();
 
     // A failed password reset keeps the form and its value available for retry.
     const ravi = team.getByRole("cell", { name: "ravi", exact: true }).locator("..");
