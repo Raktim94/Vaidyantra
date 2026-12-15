@@ -14,6 +14,11 @@ DO $$ BEGIN
 END $$;
 -- One primary grant remains the sign-in default; additional assignments are explicit.
 ALTER TABLE staff_grants ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true;
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='staff_grants'::regclass AND conname='staff_grants_assignment_policy') THEN
+  ALTER TABLE staff_grants ADD CONSTRAINT staff_grants_assignment_policy CHECK ((NOT is_primary OR active) AND (is_primary OR role <> 'facility_admin'));
+ END IF;
+END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS staff_grants_primary_key ON staff_grants (staff_id, facility_id) WHERE is_primary;
 CREATE UNIQUE INDEX IF NOT EXISTS staff_grants_id_key ON staff_grants (id);
 ALTER TABLE staff_sessions DROP CONSTRAINT IF EXISTS staff_sessions_staff_id_facility_id_fkey;

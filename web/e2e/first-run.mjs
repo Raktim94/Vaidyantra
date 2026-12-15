@@ -178,6 +178,7 @@ test("a new install: set up, add staff, staff sign in with their own password", 
 
     await ravi.getByRole("button", { name: "Assignments", exact: true }).click();
     const assignments = team.getByRole("region", { name: "Manage assignments" });
+    await assignments.getByText("Ravi Kumar", { exact: true }).waitFor();
     await assignments.getByLabel("Additional role").selectOption("doctor");
     await assignments.getByLabel("Assignment department").selectOption({ label: "Outpatient" });
     await assignments.getByRole("button", { name: "Add assignment" }).click();

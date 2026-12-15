@@ -477,6 +477,21 @@ func TestAssignmentUpgradeFromLegacySchema(t *testing.T) {
 	if _, err = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT foreign_facility`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = tx.Exec(ctx, `SAVEPOINT assignment_policy`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE staff_grants SET active=false WHERE is_primary`); err == nil {
+		t.Fatal("database allowed a primary assignment to be retired")
+	}
+	if _, err = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT assignment_policy`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO staff_grants(staff_id,facility_id,role,is_primary) VALUES ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000003','facility_admin',false)`); err == nil {
+		t.Fatal("database allowed an additional administrator assignment")
+	}
+	if _, err = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT assignment_policy`); err != nil {
+		t.Fatal(err)
+	}
 	if err = tx.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}

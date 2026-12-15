@@ -26,7 +26,7 @@ export function AssignmentPicker({ csrf, current }: { csrf: string; current: str
   </select></label>}{error && <p role="alert" className="error">{t(error)}</p>}</div>;
 }
 
-export function ManageAssignments({ csrf, staffId, departments, onClose }: { csrf: string; staffId: string; departments: Department[]; onClose: () => void }) {
+export function ManageAssignments({ csrf, staffId, name, departments, onClose }: { csrf: string; staffId: string; name: string; departments: Department[]; onClose: () => void }) {
   const { t } = useT();
   const [items, setItems] = useState<Assignment[] | null>(null);
   const [role, setRole] = useState("receptionist");
@@ -48,6 +48,7 @@ export function ManageAssignments({ csrf, staffId, departments, onClose }: { csr
   function add(event: FormEvent) { event.preventDefault(); void mutate("POST", path, { role, departmentId: department ? Number(department) : null }); }
   return <section className="auth-card" aria-label={t("Manage assignments")}>
     <h3>{t("Manage assignments")}</h3>
+    <p>{t("Team member")}: <strong>{name}</strong></p>
     <p>{t("Each session uses one assignment at a time. Removing an assignment ends access through it.")}</p>
     {error && <p role="alert" className="error">{t(error)}</p>}
     {items === null ? <p>{t("Loading assignments…")}</p> : <ul>{items.map(item => <li key={item.id}>{t(roleNames[item.role] ?? item.role)} · {item.department ?? t("No department")} {item.primary ? `(${t("Primary")})` : <button type="button" disabled={busy} onClick={() => void mutate("DELETE", `${path}/${item.id}`)}>{t("Remove assignment")}</button>}</li>)}</ul>}
