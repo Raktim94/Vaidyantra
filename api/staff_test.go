@@ -358,6 +358,20 @@ func TestDemoStaffSignIn(t *testing.T) {
 	}
 }
 
+func TestFacilityAdminPermissionsAreExplicit(t *testing.T) {
+	admin := staffPrincipal{Role: "facility_admin"}
+	for _, p := range []permission{receptionRead, receptionWrite, scheduleRead, schedulePublish, staffSelf, identityResolve, inventoryRead, inventoryWrite, staffManage, operationsRead} {
+		if !admin.allows(p) {
+			t.Fatalf("facility admin must be allowed %s", p)
+		}
+	}
+	for _, p := range []permission{clinicalRead, clinicalWrite, labRead, labOrder, labResult, pharmacyRead, permission("future.permission")} {
+		if admin.allows(p) {
+			t.Fatalf("facility admin must not be allowed %s", p)
+		}
+	}
+}
+
 func TestDoctorCanOnlyReadProgressAndSignVisitNotes(t *testing.T) {
 	doctor := staffPrincipal{Role: "doctor"}
 	for _, p := range []permission{receptionRead, scheduleRead, staffSelf, clinicalRead, clinicalWrite} {
