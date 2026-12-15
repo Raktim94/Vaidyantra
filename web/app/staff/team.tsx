@@ -77,7 +77,7 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
         </div></td>
       </tr>)}</tbody>
     </table></div>
-    {reset && <form className="auth-card" onSubmit={(event) => { event.preventDefault(); void act(async () => { await send("PATCH", `/api/staff/accounts/${reset.id}`, csrf, { password: reset.password }); }, `${t("Password reset. Give the person this temporary password:")} ${reset.password}`).then(() => setReset(null)); }}>
+    {reset && <form className="auth-card" onSubmit={(event) => { event.preventDefault(); void act(async () => { await send("PATCH", `/api/staff/accounts/${reset.id}`, csrf, { password: reset.password }); setReset(null); }, `${t("Password reset. Give the person this temporary password:")} ${reset.password}`); }}>
       <h3>{t("Reset password")}</h3>
       <label>{t("Temporary password")}<input value={reset.password} minLength={10} maxLength={128} onChange={(event) => setReset({ ...reset, password: event.target.value })} required /></label>
       <div className="row-actions"><button disabled={busy}>{t("Reset and sign them out")}</button><button type="button" className="secondary" onClick={() => setReset(null)}>{t("Cancel")}</button></div>
