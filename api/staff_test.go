@@ -402,12 +402,12 @@ func TestFacilityAdminPermissionsAreExplicit(t *testing.T) {
 
 func TestDoctorCanOnlyReadProgressAndSignVisitNotes(t *testing.T) {
 	doctor := staffPrincipal{Role: "doctor"}
-	for _, p := range []permission{receptionRead, scheduleRead, staffSelf, clinicalRead, clinicalWrite} {
+	for _, p := range []permission{visitProgress, scheduleRead, staffSelf, clinicalRead, clinicalWrite} {
 		if !doctor.allows(p) {
 			t.Fatalf("doctor must be allowed %s", p)
 		}
 	}
-	for _, p := range []permission{receptionWrite, schedulePublish, identityResolve, inventoryRead, inventoryWrite} {
+	for _, p := range []permission{receptionRead, receptionWrite, schedulePublish, identityResolve, inventoryRead, inventoryWrite} {
 		if doctor.allows(p) {
 			t.Fatalf("doctor must not be allowed %s", p)
 		}
