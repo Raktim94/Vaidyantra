@@ -150,6 +150,26 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await team.getByRole("cell", { name: "ravi", exact: true }).waitFor();
     assert.equal(await team.getByLabel("Department: Ravi Kumar").locator("option:checked").textContent(), "Reception");
 
+    // A failed password reset keeps the form and its value available for retry.
+    const ravi = team.getByRole("cell", { name: "ravi", exact: true }).locator("..");
+    await ravi.getByRole("button", { name: "Reset password" }).click();
+    const resetForm = team.locator("form").filter({ hasText: "Reset and sign them out" });
+    await resetForm.getByLabel("Temporary password").fill("temporary pass 1");
+    let rejectReset = true;
+    await page.route("**/api/staff/accounts/*", route => {
+      if (route.request().method() === "PATCH" && rejectReset) {
+        rejectReset = false;
+        return route.fulfill({ status: 503, json: { error: "Reset temporarily unavailable." } });
+      }
+      return route.continue();
+    });
+    await resetForm.getByRole("button", { name: "Reset and sign them out" }).click();
+    await team.getByRole("alert").filter({ hasText: "Reset temporarily unavailable." }).waitFor();
+    assert.equal(await resetForm.getByLabel("Temporary password").inputValue(), "temporary pass 1");
+    await resetForm.getByRole("button", { name: "Reset and sign them out" }).click();
+    await team.getByRole("status").filter({ hasText: "Password reset." }).waitFor();
+    assert.equal(await resetForm.count(), 0);
+
     // Setup is closed; the next visitor sees sign-in.
     await page.getByRole("button", { name: "Sign out" }).click();
     await page.getByRole("heading", { name: "Sign in to Lakeside Clinic" }).waitFor();
