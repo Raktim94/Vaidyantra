@@ -60,7 +60,7 @@ func (p staffPrincipal) allows(required permission) bool {
 	switch p.Role {
 	case "facility_admin":
 		// Runs the facility: staff, policy, reception, stores. Clinical notes stay with doctors.
-		return required != clinicalRead && required != clinicalWrite && required != labRead && required != labOrder && required != labResult && required != pharmacyRead
+		return required == receptionRead || required == receptionWrite || required == scheduleRead || required == schedulePublish || required == staffSelf || required == identityResolve || required == inventoryRead || required == inventoryWrite || required == staffManage || required == operationsRead
 	case "receptionist":
 		return required == receptionRead || required == receptionWrite || required == scheduleRead || required == staffSelf
 	case "reception_viewer":
