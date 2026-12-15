@@ -91,6 +91,12 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await page.getByRole("button", { name: "Edit departments" }).click();
     await page.getByRole("checkbox", { name: "Laboratory" }).waitFor();
     await page.getByRole("button", { name: "Next" }).click();
+    let arrivalRequests = 0;
+    let arrivalsAvailable = false;
+    await page.route("**/api/operations/recorded-arrivals", route => {
+      arrivalRequests++;
+      return !arrivalsAvailable ? route.fulfill({ status: 503 }) : route.fulfill({ json: { start: "2031-03-24", endExclusive: "2031-04-07", timeZone: "Asia/Kolkata", days: [] } });
+    });
     await page.getByRole("button", { name: "Create administrator and continue" }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
     await page.getByText("Vaidyantra · Lakeside Clinic").waitFor();
@@ -102,11 +108,15 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await page.getByRole("heading", { name: "Appointments per day" }).waitFor();
 
     // Department figures: a new install has departments but no visits, and says so.
-    await page.route("**/api/operations/recorded-arrivals", route => route.fulfill({ json: { start: "2031-03-24", endExclusive: "2031-04-07", timeZone: "Asia/Kolkata", days: [] } }));
     await page.getByRole("tab", { name: "Departments", exact: true }).click();
     await page.getByRole("heading", { name: "Department figures" }).waitFor();
     await page.getByText("No visits are booked for this day.").waitFor();
+    await page.getByRole("alert").filter({ hasText: "Arrival history is unavailable." }).waitFor();
+    const requestsBeforeRetry = arrivalRequests;
+    arrivalsAvailable = true;
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
     await page.getByText("No check-in events were recorded in this period. There is insufficient data for a forecast.").waitFor();
+    assert(arrivalRequests > requestsBeforeRetry);
 
     // Departments from setup are listed; the administrator can add and switch them off.
     await page.getByRole("tab", { name: "Organization", exact: true }).click();
