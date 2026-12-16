@@ -53,8 +53,8 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	if err := db.QueryRow(ctx, `INSERT INTO facility_departments(facility_id,name,kind) SELECT id,'Doctor Scope Fixture Two','outpatient' FROM staff_facility WHERE singleton RETURNING id`).Scan(&second); err != nil {
 		t.Fatal(err)
 	}
-	exec(`INSERT INTO staff_accounts(issuer,subject) VALUES ($1,'one'),($1,'two'),($1,'unassigned')`, issuer)
-	exec(`INSERT INTO staff_grants(staff_id,facility_id,role,department_id) SELECT a.id,f.id,'doctor',CASE a.subject WHEN 'one' THEN $2::bigint WHEN 'two' THEN $3::bigint ELSE NULL END FROM staff_accounts a CROSS JOIN staff_facility f WHERE a.issuer=$1`, issuer, first, second)
+	exec(`INSERT INTO staff_accounts(issuer,subject) VALUES ($1,'one'),($1,'two'),($1,'unassigned'),($1,'nurse')`, issuer)
+	exec(`INSERT INTO staff_grants(staff_id,facility_id,role,department_id) SELECT a.id,f.id,CASE WHEN a.subject='nurse' THEN 'nurse' ELSE 'doctor' END,CASE a.subject WHEN 'one' THEN $2::bigint WHEN 'nurse' THEN $2::bigint WHEN 'two' THEN $3::bigint ELSE NULL END FROM staff_accounts a CROSS JOIN staff_facility f WHERE a.issuer=$1`, issuer, first, second)
 	exec(`INSERT INTO patients(alias) VALUES ('Demo Patient 9973')`)
 	var v1, v2, v3, v4 int64
 	makeVisit := func(clock string, department any) int64 {
@@ -70,6 +70,17 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	v2 = makeVisit("11:00", second)
 	v3 = makeVisit("12:00", nil)
 	v4 = makeVisit("13:00", first)
+	var nurseToday, nurseOther, nurseScheduled int64
+	today := time.Now().UTC().Format(time.DateOnly)
+	for _, item := range []struct {
+		department   int64
+		status, hour string
+		dest         *int64
+	}{{first, "handed_off", "10:00", &nurseToday}, {second, "handed_off", "11:00", &nurseOther}, {first, "scheduled", "12:00", &nurseScheduled}} {
+		if err := db.QueryRow(ctx, `INSERT INTO appointments(patient_id,service,starts_at,status,scheduling_policy_version,department_id) SELECT id,'general',$1::timestamptz,$2,1,$3 FROM patients WHERE alias='Demo Patient 9973' RETURNING id`, today+" "+item.hour+":00+00", item.status, item.department).Scan(item.dest); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var instance string
 	if err := db.QueryRow(ctx, `SELECT id::text FROM demo_instance WHERE singleton`).Scan(&instance); err != nil {
 		t.Fatal(err)
@@ -84,7 +95,7 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 		}
 		return token
 	}
-	one, two, unassigned := issue("one"), issue("two"), issue("unassigned")
+	one, two, unassigned, nurse := issue("one"), issue("two"), issue("unassigned"), issue("nurse")
 	call := func(method, path, body, token, key string, want int) string {
 		t.Helper()
 		r := httptest.NewRequest(method, "http://localhost:8080"+path, strings.NewReader(body)).WithContext(ctx)
@@ -107,6 +118,14 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	call("POST", "/api/patients/search", `{"query":"Demo"}`, one, "", http.StatusForbidden)
 	call("GET", "/api/dashboard", "", one, "", http.StatusForbidden)
 	call("GET", "/api/tasks", "", one, "", http.StatusForbidden)
+	call("GET", "/api/patients", "", nurse, "", http.StatusForbidden)
+	call("GET", "/api/dashboard", "", nurse, "", http.StatusForbidden)
+	call("GET", "/api/scheduling-policy", "", nurse, "", http.StatusOK)
+	call("GET", "/api/queue-policy", "", nurse, "", http.StatusForbidden)
+	call("GET", "/api/outpatient-queue", "", nurse, "", http.StatusForbidden)
+	call("GET", note(v1), "", nurse, "", http.StatusForbidden)
+	call("POST", note(v1), `{"body":"Not allowed"}`, nurse, "", http.StatusForbidden)
+	call("POST", "/api/appointments/"+strconv.FormatInt(v1, 10)+"/lab-orders", `{"testCode":"cbc"}`, nurse, "", http.StatusForbidden)
 	order := func(id int64) string { return "/api/appointments/" + strconv.FormatInt(id, 10) + "/lab-orders" }
 	call("POST", note(v1), `{"body":"Synthetic note"}`, one, "scope-note", http.StatusCreated)
 	var attributed bool
@@ -151,6 +170,12 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 			t.Fatalf("department appointment scope: %s", body)
 		}
 	}
+	call("GET", "/api/appointments?date=2031-03-04", "", nurse, "", http.StatusForbidden)
+	if body := call("GET", "/api/appointments?date="+today, "", nurse, "", http.StatusOK); !strings.Contains(body, `"id":`+strconv.FormatInt(nurseToday, 10)+",") || strings.Contains(body, `"id":`+strconv.FormatInt(nurseOther, 10)+",") || strings.Contains(body, `"id":`+strconv.FormatInt(nurseScheduled, 10)+",") {
+		t.Fatalf("nurse handoff scope: %s", body)
+	}
+	call("GET", "/api/appointments/"+strconv.FormatInt(v1, 10)+"/events?instance="+instance, "", nurse, "", http.StatusForbidden)
+	call("GET", "/api/appointments/"+strconv.FormatInt(v2, 10)+"/events?instance="+instance, "", nurse, "", http.StatusForbidden)
 	// One person can hold different assignments without combining role and department.
 	var receptionistSecond, doctorSecond, otherGrant string
 	if err := db.QueryRow(ctx, `INSERT INTO staff_grants(staff_id,facility_id,role,department_id,is_primary) SELECT a.id,f.id,'receptionist',$2,false FROM staff_accounts a CROSS JOIN staff_facility f WHERE a.issuer=$1 AND a.subject='one' RETURNING id::text`, issuer, second).Scan(&receptionistSecond); err != nil {

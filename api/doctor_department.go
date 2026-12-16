@@ -7,11 +7,11 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Doctors may access visits in their assigned department. An unassigned doctor
-// may access unassigned visits, but not visits assigned to another department.
+// Doctors and nurses may access visits in their selected department. An unassigned
+// staff member may access unassigned visits, but not another department's visits.
 func doctorVisitAccess(w http.ResponseWriter, r *http.Request, db rowQuerier, id int64) bool {
 	principal := requestStaffPrincipal(r)
-	if principal.Role != "doctor" {
+	if principal.Role != "doctor" && principal.Role != "nurse" {
 		return true
 	}
 	var allowed bool
@@ -31,10 +31,10 @@ func doctorVisitAccess(w http.ResponseWriter, r *http.Request, db rowQuerier, id
 	return true
 }
 
-// Doctors' worklists are filtered by their live department grant in SQL.
+// Clinical progress worklists are filtered by the selected live department grant.
 func doctorScope(r *http.Request) string {
 	principal := requestStaffPrincipal(r)
-	if principal.Role == "doctor" {
+	if principal.Role == "doctor" || principal.Role == "nurse" {
 		return principal.AssignmentID
 	}
 	return ""

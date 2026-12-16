@@ -21,23 +21,25 @@ const sessionLifetime = 8 * time.Hour
 type permission string
 
 const (
-	receptionRead   permission = "reception.read"
-	visitProgress   permission = "visit.progress"
-	receptionWrite  permission = "reception.write"
-	scheduleRead    permission = "schedule.read"
-	schedulePublish permission = "schedule.publish"
-	staffSelf       permission = "staff.self"
-	identityResolve permission = "identity.resolve"
-	inventoryRead   permission = "inventory.read"
-	inventoryWrite  permission = "inventory.write"
-	clinicalRead    permission = "clinical.read"
-	clinicalWrite   permission = "clinical.write"
-	labRead         permission = "lab.read"
-	labOrder        permission = "lab.order"
-	labResult       permission = "lab.result"
-	pharmacyRead    permission = "pharmacy.read"
-	staffManage     permission = "staff.manage"
-	operationsRead  permission = "operations.read" // department figures for managers; held by facility_admin only
+	receptionRead     permission = "reception.read"
+	visitProgress     permission = "visit.progress"
+	nursingHandoffs   permission = "nursing.handoffs"
+	facilityClockRead permission = "facility.clock.read"
+	receptionWrite    permission = "reception.write"
+	scheduleRead      permission = "schedule.read"
+	schedulePublish   permission = "schedule.publish"
+	staffSelf         permission = "staff.self"
+	identityResolve   permission = "identity.resolve"
+	inventoryRead     permission = "inventory.read"
+	inventoryWrite    permission = "inventory.write"
+	clinicalRead      permission = "clinical.read"
+	clinicalWrite     permission = "clinical.write"
+	labRead           permission = "lab.read"
+	labOrder          permission = "lab.order"
+	labResult         permission = "lab.result"
+	pharmacyRead      permission = "pharmacy.read"
+	staffManage       permission = "staff.manage"
+	operationsRead    permission = "operations.read" // department figures for managers; held by facility_admin only
 )
 
 type staffPrincipal struct {
@@ -71,6 +73,8 @@ func (p staffPrincipal) allows(required permission) bool {
 		// A clinician sees today's reception progress and signs visit notes for handed-off visits.
 		// Reception cannot read or write those notes.
 		return required == visitProgress || required == scheduleRead || required == staffSelf || required == clinicalRead || required == clinicalWrite || required == labRead || required == labOrder
+	case "nurse":
+		return required == nursingHandoffs || required == facilityClockRead || required == staffSelf
 	case "pharmacist":
 		return required == staffSelf || required == pharmacyRead
 	case "lab_technician":
@@ -223,7 +227,7 @@ func (a app) requireStaff(required permission, next http.HandlerFunc) http.Handl
 			databaseError(w, err)
 			return
 		}
-		if !principal.allows(required) && !(required == visitProgress && principal.allows(receptionRead)) {
+		if !principal.allows(required) && !(required == visitProgress && principal.allows(receptionRead)) && !(required == nursingHandoffs && (principal.allows(visitProgress) || principal.allows(receptionRead))) && !(required == facilityClockRead && principal.allows(scheduleRead)) {
 			problem(w, 403, "This staff role cannot perform this action.")
 			return
 		}
