@@ -103,6 +103,10 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 		return w.Body.String()
 	}
 	note := func(id int64) string { return "/api/appointments/" + strconv.FormatInt(id, 10) + "/visit-note" }
+	call("GET", "/api/patients", "", one, "", http.StatusForbidden)
+	call("POST", "/api/patients/search", `{"query":"Demo"}`, one, "", http.StatusForbidden)
+	call("GET", "/api/dashboard", "", one, "", http.StatusForbidden)
+	call("GET", "/api/tasks", "", one, "", http.StatusForbidden)
 	order := func(id int64) string { return "/api/appointments/" + strconv.FormatInt(id, 10) + "/lab-orders" }
 	call("POST", note(v1), `{"body":"Synthetic note"}`, one, "scope-note", http.StatusCreated)
 	var attributed bool

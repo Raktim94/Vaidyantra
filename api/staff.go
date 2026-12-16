@@ -22,6 +22,7 @@ type permission string
 
 const (
 	receptionRead   permission = "reception.read"
+	visitProgress   permission = "visit.progress"
 	receptionWrite  permission = "reception.write"
 	scheduleRead    permission = "schedule.read"
 	schedulePublish permission = "schedule.publish"
@@ -69,7 +70,7 @@ func (p staffPrincipal) allows(required permission) bool {
 	case "doctor":
 		// A clinician sees today's reception progress and signs visit notes for handed-off visits.
 		// Reception cannot read or write those notes.
-		return required == receptionRead || required == scheduleRead || required == staffSelf || required == clinicalRead || required == clinicalWrite || required == labRead || required == labOrder
+		return required == visitProgress || required == scheduleRead || required == staffSelf || required == clinicalRead || required == clinicalWrite || required == labRead || required == labOrder
 	case "pharmacist":
 		return required == staffSelf || required == pharmacyRead
 	case "lab_technician":
@@ -222,7 +223,7 @@ func (a app) requireStaff(required permission, next http.HandlerFunc) http.Handl
 			databaseError(w, err)
 			return
 		}
-		if !principal.allows(required) {
+		if !principal.allows(required) && !(required == visitProgress && principal.allows(receptionRead)) {
 			problem(w, 403, "This staff role cannot perform this action.")
 			return
 		}
