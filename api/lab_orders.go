@@ -210,15 +210,17 @@ func (a app) updateLabOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Action string `json:"action"`
-		Result string `json:"result"`
+		Action       string `json:"action"`
+		Result       string `json:"result"`
+		PatientAlias string `json:"patientAlias"`
 	}
 	if !decode(w, r, &input) {
 		return
 	}
 	result := strings.TrimSpace(input.Result)
-	if (input.Action != "collect" && input.Action != "result") || (input.Action == "collect" && result != "") || (input.Action == "result" && (result == "" || len(result) > 2000)) {
-		problem(w, 400, "Choose a valid action and enter a result of up to 2000 bytes.")
+	alias := strings.TrimSpace(input.PatientAlias)
+	if (input.Action != "collect" && input.Action != "result") || (input.Action == "collect" && (result != "" || alias == "" || len(alias) > 100)) || (input.Action == "result" && (result == "" || len(result) > 2000 || alias != "")) {
+		problem(w, 400, "For collection enter the sample patient alias; for a result enter up to 2000 bytes.")
 		return
 	}
 	tx, ok := a.beginWorkflow(w, r, r.Header.Get("Demo-Instance"), labResult)
@@ -226,9 +228,9 @@ func (a app) updateLabOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
-	var status string
+	var status, patientAlias string
 	var allowed bool
-	err := tx.QueryRow(r.Context(), `SELECT o.status,o.lab_department_id IS NOT DISTINCT FROM g.department_id FROM lab_orders o JOIN staff_grants g ON g.id=$2::text::uuid AND g.active AND g.facility_id=$3::text::uuid WHERE o.id=$1 FOR UPDATE OF o`, id, requestStaffPrincipal(r).AssignmentID, requestStaffPrincipal(r).FacilityID).Scan(&status, &allowed)
+	err := tx.QueryRow(r.Context(), `SELECT o.status,o.lab_department_id IS NOT DISTINCT FROM g.department_id,p.alias FROM lab_orders o JOIN appointments a ON a.id=o.appointment_id JOIN patients p ON p.id=a.patient_id JOIN staff_grants g ON g.id=$2::text::uuid AND g.active AND g.facility_id=$3::text::uuid WHERE o.id=$1 FOR UPDATE OF o FOR SHARE OF p`, id, requestStaffPrincipal(r).AssignmentID, requestStaffPrincipal(r).FacilityID).Scan(&status, &allowed, &patientAlias)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 404, "Lab order not found.")
 		return
@@ -239,6 +241,10 @@ func (a app) updateLabOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	if !allowed {
 		problem(w, http.StatusForbidden, "This order belongs to another laboratory department.")
+		return
+	}
+	if input.Action == "collect" && alias != patientAlias {
+		problem(w, 409, "The sample alias does not match this order. Collection was not recorded.")
 		return
 	}
 	actor := requestStaffPrincipal(r).StaffID

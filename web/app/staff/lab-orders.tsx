@@ -16,6 +16,7 @@ export function LabOrders({ instance, csrf, onExpired, appointmentId }: Props) {
   const [department, setDepartment] = useState("");
   const [choice, setChoice] = useState("");
   const [result, setResult] = useState<Record<number, string>>({});
+  const [sampleAliases, setSampleAliases] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
   const [offset, setOffset] = useState(0);
   const [status, setStatus] = useState("");
@@ -76,7 +77,7 @@ export function LabOrders({ instance, csrf, onExpired, appointmentId }: Props) {
       <div className="lab-order-header"><div><strong>{t(testName(order.testCode))}</strong><span className="cell-meta">{order.department ?? t("Unassigned laboratory")}</span>{!doctor && <span className="cell-meta">{order.patient} · {t("Visit")} {order.appointmentId}</span>}</div><span className="lab-status">{t(order.status)}</span></div>
       <p className="help">{t("Ordered")} {new Date(order.orderedAt).toLocaleString()}{order.collectedAt ? ` · ${t("Collected")} ${new Date(order.collectedAt).toLocaleString()}` : ""}{order.resultedAt ? ` · ${t("Resulted")} ${new Date(order.resultedAt).toLocaleString()}` : ""}</p>
       {order.result && <p className="lab-result"><strong>{t("Result")}</strong><br />{order.result}</p>}
-      {!doctor && order.status === "ordered" && <button type="button" disabled={busy} onClick={() => void send(`/api/lab/orders/${order.id}/actions`, { action: "collect" }, "Sample marked collected.")}>{t("Mark collected")}</button>}
+      {!doctor && order.status === "ordered" && <div><p className="help">{t("Compare the patient alias on the sample label with this order. This synthetic check does not verify specimen identity.")}</p><label>{t("Patient alias on sample")}<input maxLength={100} value={sampleAliases[order.id] ?? ""} onChange={(event) => setSampleAliases({ ...sampleAliases, [order.id]: event.target.value })} /></label><button type="button" disabled={busy || !(sampleAliases[order.id] ?? "").trim()} onClick={() => void send(`/api/lab/orders/${order.id}/actions`, { action: "collect", patientAlias: sampleAliases[order.id] }, "Sample marked collected.")}>{t("Mark collected")}</button></div>}
       {!doctor && order.status === "collected" && <div className="lab-result-entry"><label>{t("Result")}<textarea maxLength={500} rows={3} value={result[order.id] ?? ""} onChange={(event) => setResult({ ...result, [order.id]: event.target.value })} /></label><button type="button" disabled={busy || !(result[order.id] ?? "").trim()} onClick={() => void send(`/api/lab/orders/${order.id}/actions`, { action: "result", result: result[order.id] }, "Result recorded.")}>{t("Record result")}</button></div>}
     </li>)}</ul>}
     {orders && <div>

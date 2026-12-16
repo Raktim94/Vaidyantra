@@ -105,8 +105,27 @@ func TestLabOrderPermissionsAndTransitions(t *testing.T) {
 	}
 	action := "/api/lab/orders/" + strconv.FormatInt(order.ID, 10) + "/actions"
 	call("POST", action, `{"action":"result","result":"normal"}`, tech, http.StatusConflict)
-	call("POST", action, `{"action":"collect"}`, doctor, http.StatusForbidden)
-	call("POST", action, `{"action":"collect"}`, tech, http.StatusOK)
+	call("POST", action, `{"action":"collect","patientAlias":"Demo Patient 9972"}`, doctor, http.StatusForbidden)
+	call("POST", action, `{"action":"collect"}`, tech, http.StatusBadRequest)
+	call("POST", action, `{"action":"collect","patientAlias":"Demo Patient 9999"}`, tech, http.StatusConflict)
+	var afterMismatch []labOrderRecord
+	if err := json.Unmarshal([]byte(call("GET", "/api/lab/orders", "", tech, http.StatusOK)), &afterMismatch); err != nil {
+		t.Fatal(err)
+	}
+	foundUnchanged := false
+	for _, row := range afterMismatch {
+		if row.ID == order.ID && row.Status == "ordered" && row.CollectedAt == nil {
+			foundUnchanged = true
+		}
+	}
+	if !foundUnchanged {
+		t.Fatal("mismatch changed or hid the target order")
+	}
+	var mismatchAudits int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM staff_reception_audit WHERE action='lab.collect' AND record_id=$1`, order.ID).Scan(&mismatchAudits); err != nil || mismatchAudits != 0 {
+		t.Fatalf("mismatched collection recorded an event: %d %v", mismatchAudits, err)
+	}
+	call("POST", action, `{"action":"collect","patientAlias":"Demo Patient 9972"}`, tech, http.StatusOK)
 	call("POST", action, `{"action":"result","result":"Synthetic result"}`, tech, http.StatusOK)
 	call("POST", action, `{"action":"result","result":"changed"}`, tech, http.StatusConflict)
 	var orderedBy, collectedBy, resultedBy string
