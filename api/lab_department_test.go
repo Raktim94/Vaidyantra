@@ -200,6 +200,7 @@ func TestLabDepartmentRouting(t *testing.T) {
 	call("POST", follow+"?key=resolve-collected", `{"action":"resolve","rejectionId":`+strconv.FormatInt(secondReceipt.RejectionID, 10)+`,"note":"Reviewed container"}`, peer, http.StatusCreated)
 	call("POST", action, `{"action":"collect","patientAlias":"Demo Patient 9974"}`, peer, http.StatusOK)
 	exec(`UPDATE staff_accounts SET enabled=true WHERE issuer=$1 AND subject='lab-one'`, issuer)
+	lab1 = issue("lab-one")
 	exec(`UPDATE staff_grants SET active=false WHERE id=$1::text::uuid`, extra)
 	exec(`UPDATE staff_grants SET department_id=$2 WHERE is_primary AND staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='lab-one')`, issuer, two)
 	call("POST", action, `{"action":"result","result":"Synthetic result"}`, lab1, http.StatusForbidden)
