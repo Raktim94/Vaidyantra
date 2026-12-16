@@ -70,8 +70,17 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	v2 = makeVisit("11:00", second)
 	v3 = makeVisit("12:00", nil)
 	v4 = makeVisit("13:00", first)
-	scheduled := makeVisit("14:00", first)
-	exec(`UPDATE appointments SET status='scheduled' WHERE id=$1`, scheduled)
+	var nurseToday, nurseOther, nurseScheduled int64
+	today := time.Now().UTC().Format(time.DateOnly)
+	for _, item := range []struct {
+		department   int64
+		status, hour string
+		dest         *int64
+	}{{first, "handed_off", "10:00", &nurseToday}, {second, "handed_off", "11:00", &nurseOther}, {first, "scheduled", "12:00", &nurseScheduled}} {
+		if err := db.QueryRow(ctx, `INSERT INTO appointments(patient_id,service,starts_at,status,scheduling_policy_version,department_id) SELECT id,'general',$1::timestamptz,$2,1,$3 FROM patients WHERE alias='Demo Patient 9973' RETURNING id`, today+" "+item.hour+":00+00", item.status, item.department).Scan(item.dest); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var instance string
 	if err := db.QueryRow(ctx, `SELECT id::text FROM demo_instance WHERE singleton`).Scan(&instance); err != nil {
 		t.Fatal(err)
@@ -155,14 +164,15 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	for _, check := range []struct {
 		token       string
 		want, avoid int64
-	}{{one, v1, v2}, {two, v2, v1}, {unassigned, v3, v1}, {nurse, v1, v2}} {
+	}{{one, v1, v2}, {two, v2, v1}, {unassigned, v3, v1}} {
 		body := call("GET", "/api/appointments?date=2031-03-04", "", check.token, "", http.StatusOK)
 		if !strings.Contains(body, `"id":`+strconv.FormatInt(check.want, 10)+",") || strings.Contains(body, `"id":`+strconv.FormatInt(check.avoid, 10)+",") {
 			t.Fatalf("department appointment scope: %s", body)
 		}
 	}
-	if body := call("GET", "/api/appointments?date=2031-03-04", "", nurse, "", http.StatusOK); strings.Contains(body, `"id":`+strconv.FormatInt(scheduled, 10)+",") {
-		t.Fatalf("nurse worklist exposed a visit before handoff: %s", body)
+	call("GET", "/api/appointments?date=2031-03-04", "", nurse, "", http.StatusForbidden)
+	if body := call("GET", "/api/appointments?date="+today, "", nurse, "", http.StatusOK); !strings.Contains(body, `"id":`+strconv.FormatInt(nurseToday, 10)+",") || strings.Contains(body, `"id":`+strconv.FormatInt(nurseOther, 10)+",") || strings.Contains(body, `"id":`+strconv.FormatInt(nurseScheduled, 10)+",") {
+		t.Fatalf("nurse handoff scope: %s", body)
 	}
 	call("GET", "/api/appointments/"+strconv.FormatInt(v1, 10)+"/events?instance="+instance, "", nurse, "", http.StatusForbidden)
 	call("GET", "/api/appointments/"+strconv.FormatInt(v2, 10)+"/events?instance="+instance, "", nurse, "", http.StatusForbidden)

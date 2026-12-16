@@ -280,6 +280,10 @@ func (a app) queue(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Select a valid appointment date.")
 		return
 	}
+	if requestStaffPrincipal(r).Role == "nurse" && day.Format(time.DateOnly) != time.Now().In(a.zone).Format(time.DateOnly) {
+		problem(w, 403, "The nursing handoff view is limited to today.")
+		return
+	}
 	department, ok := parseDepartmentFilter(w, r)
 	if !ok {
 		return
