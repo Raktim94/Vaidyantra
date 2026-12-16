@@ -956,9 +956,10 @@ test("laboratory staff collect and result an ordered test", { timeout: 60_000 },
     const worklist = page.getByRole("region", { name: "Laboratory worklist" });
     await worklist.getByText("Demo Patient 1001").waitFor();
     assert.equal(await worklist.getByLabel("Result", { exact: true }).count(), 0, "result entry is unavailable before collection");
+    await worklist.getByLabel("Patient alias on sample").fill("Demo Patient 1001");
     for (const width of [375, 768, 1440]) {
       await page.setViewportSize({ width, height: 800 });
-      const search = worklist.getByLabel("Patient alias");
+      const search = worklist.getByLabel("Patient alias", { exact: true });
       await search.focus();
       assert.equal(await search.evaluate((element) => element === document.activeElement), true);
       assert(await search.evaluate((element) => { const style = getComputedStyle(element); return style.outlineStyle !== "none" || style.boxShadow !== "none"; }), `search focus at ${width}px`);
@@ -993,12 +994,12 @@ test("laboratory worklist opens older pages", { timeout: 60_000 }, async () => {
     const worklist = page.getByRole("region", { name: "Laboratory worklist" });
     await worklist.getByRole("button", { name: "Next page" }).click();
     await worklist.getByText("Older patient").waitFor();
-    await worklist.getByLabel("Patient alias").fill("Older");
+    await worklist.getByLabel("Patient alias", { exact: true }).fill("Older");
     await worklist.getByRole("button", { name: "Search", exact: true }).click();
     await worklist.getByText("Page 1", { exact: true }).waitFor();
     await worklist.getByText("Older patient").waitFor();
     assert.equal(await worklist.getByRole("button", { name: "Previous page" }).isDisabled(), true, "search resets pagination");
-    await worklist.getByLabel("Patient alias").fill("");
+    await worklist.getByLabel("Patient alias", { exact: true }).fill("");
     await worklist.getByRole("button", { name: "Search", exact: true }).click();
     await worklist.getByText("Recent patient").first().waitFor();
     await worklist.getByRole("button", { name: "Next page" }).click();
@@ -1044,6 +1045,11 @@ test("doctor orders a test and laboratory staff record a result", { timeout: 60_
     await page.getByRole("button", { name: "Demo laboratory technician", exact: true }).click();
     const worklist = page.getByRole("region", { name: "Laboratory worklist" });
     const order = worklist.getByRole("listitem").filter({ hasText: "Demo Patient 9442" });
+    await order.getByLabel("Patient alias on sample").fill("Demo Patient 9999");
+    await order.getByRole("button", { name: "Mark collected" }).click();
+    await worklist.getByRole("alert").filter({ hasText: "The sample alias does not match this order" }).waitFor();
+    await order.getByText("ordered", { exact: true }).waitFor();
+    await order.getByLabel("Patient alias on sample").fill("Demo Patient 9442");
     await order.getByRole("button", { name: "Mark collected" }).click();
     await order.getByLabel("Result").fill("Synthetic result");
     await order.getByRole("button", { name: "Record result" }).click();

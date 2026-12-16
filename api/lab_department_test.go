@@ -124,11 +124,11 @@ func TestLabDepartmentRouting(t *testing.T) {
 		t.Fatal("laboratory worklist combined departments across assignments")
 	}
 	action := "/api/lab/orders/" + strconv.FormatInt(order.ID, 10) + "/actions"
-	call("POST", action, `{"action":"collect"}`, lab1, http.StatusForbidden)
+	call("POST", action, `{"action":"collect","patientAlias":"Demo Patient 9974"}`, lab1, http.StatusForbidden)
 	call("POST", "/api/staff/assignments/select", `{"id":"`+primary+`"}`, lab1, http.StatusNoContent)
-	call("POST", action, `{"action":"collect"}`, lab2, http.StatusForbidden)
-	call("POST", action, `{"action":"collect"}`, unassigned, http.StatusForbidden)
-	call("POST", action, `{"action":"collect"}`, lab1, http.StatusOK)
+	call("POST", action, `{"action":"collect","patientAlias":"Demo Patient 9974"}`, lab2, http.StatusForbidden)
+	call("POST", action, `{"action":"collect","patientAlias":"Demo Patient 9974"}`, unassigned, http.StatusForbidden)
+	call("POST", action, `{"action":"collect","patientAlias":"Demo Patient 9974"}`, lab1, http.StatusOK)
 	exec(`UPDATE staff_grants SET active=false WHERE id=$1::text::uuid`, extra)
 	exec(`UPDATE staff_grants SET department_id=$2 WHERE is_primary AND staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='lab-one')`, issuer, two)
 	call("POST", action, `{"action":"result","result":"Synthetic result"}`, lab1, http.StatusForbidden)
