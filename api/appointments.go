@@ -293,7 +293,8 @@ func (a app) queue(w http.ResponseWriter, r *http.Request) {
 		WHERE a.starts_at >= $1 AND a.starts_at < $2
           AND ($3::bigint = -1 OR ($3 = 0 AND a.department_id IS NULL) OR a.department_id = $3)
           AND ($4::text = '' OR EXISTS (SELECT 1 FROM staff_grants g WHERE g.id::text=$4 AND g.active AND g.department_id IS NOT DISTINCT FROM a.department_id))
-          ORDER BY a.starts_at, a.id`, day, day.AddDate(0, 0, 1), department, doctorScope(r))
+          AND (NOT $5::boolean OR a.status = 'handed_off')
+          ORDER BY a.starts_at, a.id`, day, day.AddDate(0, 0, 1), department, doctorScope(r), requestStaffPrincipal(r).Role == "nurse")
 	if err != nil {
 		databaseError(w, err)
 		return

@@ -23,6 +23,7 @@ type permission string
 const (
 	receptionRead     permission = "reception.read"
 	visitProgress     permission = "visit.progress"
+	nursingHandoffs   permission = "nursing.handoffs"
 	facilityClockRead permission = "facility.clock.read"
 	receptionWrite    permission = "reception.write"
 	scheduleRead      permission = "schedule.read"
@@ -73,7 +74,7 @@ func (p staffPrincipal) allows(required permission) bool {
 		// Reception cannot read or write those notes.
 		return required == visitProgress || required == scheduleRead || required == staffSelf || required == clinicalRead || required == clinicalWrite || required == labRead || required == labOrder
 	case "nurse":
-		return required == visitProgress || required == facilityClockRead || required == staffSelf
+		return required == nursingHandoffs || required == facilityClockRead || required == staffSelf
 	case "pharmacist":
 		return required == staffSelf || required == pharmacyRead
 	case "lab_technician":
@@ -226,7 +227,7 @@ func (a app) requireStaff(required permission, next http.HandlerFunc) http.Handl
 			databaseError(w, err)
 			return
 		}
-		if !principal.allows(required) && !(required == visitProgress && principal.allows(receptionRead)) && !(required == facilityClockRead && principal.allows(scheduleRead)) {
+		if !principal.allows(required) && !(required == visitProgress && principal.allows(receptionRead)) && !(required == nursingHandoffs && (principal.allows(visitProgress) || principal.allows(receptionRead))) && !(required == facilityClockRead && principal.allows(scheduleRead)) {
 			problem(w, 403, "This staff role cannot perform this action.")
 			return
 		}

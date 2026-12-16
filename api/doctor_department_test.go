@@ -70,6 +70,8 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	v2 = makeVisit("11:00", second)
 	v3 = makeVisit("12:00", nil)
 	v4 = makeVisit("13:00", first)
+	scheduled := makeVisit("14:00", first)
+	exec(`UPDATE appointments SET status='scheduled' WHERE id=$1`, scheduled)
 	var instance string
 	if err := db.QueryRow(ctx, `SELECT id::text FROM demo_instance WHERE singleton`).Scan(&instance); err != nil {
 		t.Fatal(err)
@@ -111,6 +113,7 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	call("GET", "/api/dashboard", "", nurse, "", http.StatusForbidden)
 	call("GET", "/api/scheduling-policy", "", nurse, "", http.StatusOK)
 	call("GET", "/api/queue-policy", "", nurse, "", http.StatusForbidden)
+	call("GET", "/api/outpatient-queue", "", nurse, "", http.StatusForbidden)
 	call("GET", note(v1), "", nurse, "", http.StatusForbidden)
 	call("POST", note(v1), `{"body":"Not allowed"}`, nurse, "", http.StatusForbidden)
 	call("POST", "/api/appointments/"+strconv.FormatInt(v1, 10)+"/lab-orders", `{"testCode":"cbc"}`, nurse, "", http.StatusForbidden)
@@ -158,6 +161,10 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 			t.Fatalf("department appointment scope: %s", body)
 		}
 	}
+	if body := call("GET", "/api/appointments?date=2031-03-04", "", nurse, "", http.StatusOK); strings.Contains(body, `"id":`+strconv.FormatInt(scheduled, 10)+",") {
+		t.Fatalf("nurse worklist exposed a visit before handoff: %s", body)
+	}
+	call("GET", "/api/appointments/"+strconv.FormatInt(v1, 10)+"/events?instance="+instance, "", nurse, "", http.StatusForbidden)
 	call("GET", "/api/appointments/"+strconv.FormatInt(v2, 10)+"/events?instance="+instance, "", nurse, "", http.StatusForbidden)
 	// One person can hold different assignments without combining role and department.
 	var receptionistSecond, doctorSecond, otherGrant string
