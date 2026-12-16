@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { useT } from "../i18n";
-import { facilityClock, patientLabel, services, type Appointment, type SchedulingPolicy } from "../front-desk/model";
+import { facilityClock, patientLabel, services, type Appointment } from "../front-desk/model";
+
+type FacilityClock = { today: string; timeZone: string };
 
 // This is reception handoff progress, not a nursing assignment or clinical record.
 export function NursingWorklist({ onExpired }: { onExpired: () => void }) {
   const { t } = useT();
-  const [data, setData] = useState<{ policy: SchedulingPolicy; visits: Appointment[] } | null>(null);
+  const [data, setData] = useState<{ policy: FacilityClock; visits: Appointment[] } | null>(null);
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -15,10 +17,10 @@ export function NursingWorklist({ onExpired }: { onExpired: () => void }) {
     setData(null); setError(false);
     async function load() {
       try {
-        const policyResponse = await fetch("/api/scheduling-policy", { cache: "no-store", signal: controller.signal });
+        const policyResponse = await fetch("/api/facility-clock", { cache: "no-store", signal: controller.signal });
         if (policyResponse.status === 401) { onExpired(); return; }
         if (!policyResponse.ok) throw new Error();
-        const policy: SchedulingPolicy = await policyResponse.json();
+        const policy: FacilityClock = await policyResponse.json();
         const response = await fetch(`/api/appointments?date=${encodeURIComponent(policy.today)}`, { cache: "no-store", signal: controller.signal });
         if (response.status === 401) { onExpired(); return; }
         if (!response.ok) throw new Error();
