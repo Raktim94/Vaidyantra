@@ -120,7 +120,11 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	call("GET", "/api/tasks", "", one, "", http.StatusForbidden)
 	call("GET", "/api/patients", "", nurse, "", http.StatusForbidden)
 	call("GET", "/api/dashboard", "", nurse, "", http.StatusForbidden)
-	call("GET", "/api/scheduling-policy", "", nurse, "", http.StatusOK)
+	clock := call("GET", "/api/facility-clock", "", nurse, "", http.StatusOK)
+	if !strings.Contains(clock, `"today":`) || !strings.Contains(clock, `"timeZone":`) || strings.Contains(clock, `"capacity":`) {
+		t.Fatalf("facility clock exposed unexpected data: %s", clock)
+	}
+	call("GET", "/api/scheduling-policy", "", nurse, "", http.StatusForbidden)
 	call("GET", "/api/queue-policy", "", nurse, "", http.StatusForbidden)
 	call("GET", "/api/outpatient-queue", "", nurse, "", http.StatusForbidden)
 	call("GET", note(v1), "", nurse, "", http.StatusForbidden)

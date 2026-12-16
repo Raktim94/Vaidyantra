@@ -56,6 +56,10 @@ func clockTime(minute int) string {
 	return fmt.Sprintf("%02d:%02d", minute/60, minute%60)
 }
 
+func (a app) facilityClock(w http.ResponseWriter, r *http.Request) {
+	respond(w, 200, map[string]string{"today": time.Now().In(a.zone).Format(time.DateOnly), "timeZone": a.zone.String()})
+}
+
 func (a app) scheduling(w http.ResponseWriter, r *http.Request) {
 	today := time.Now().In(a.zone).Format(time.DateOnly)
 	date := r.URL.Query().Get("date")
