@@ -42,6 +42,7 @@ var assignableRoles = map[string]string{
 	"identity_steward": "Identity steward",
 	"scheduling_admin": "Scheduling administrator",
 	"doctor":           "Doctor",
+	"nurse":            "Nurse",
 	"lab_technician":   "Laboratory technician",
 	"pharmacist":       "Pharmacist",
 	"stores_manager":   "Stores manager",

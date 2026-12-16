@@ -152,6 +152,7 @@ After sign-in the workspace shows tabs for the signed-in role (Overview, AI inta
 | Receptionist and identity steward | Register patients (the server assigns the chart number) and correct birth dates, phone numbers and caregiver access. Only a steward can reinstate access or link a temporary chart to a permanent one. |
 | Receptionist and identity steward | Create shared tasks, offer them to a colleague by name (ownership moves only on acceptance), escalate overdue work and see notification intents. |
 | Doctor | Sees today's handed-off patients and signs one visit note per handed-off visit. |
+| Nurse | Views today's reception handoffs in the selected department. This is read-only progress, not individual patient assignment or a record of nursing care. |
 | Stores manager / viewer | Manage or view the item catalogue, receipts, stock and transfers. |
 
 See the [staff session decision](docs/decisions/STAFF_SESSION_FOUNDATION.md). Single sign-on (OIDC) is tracked in issue #3.

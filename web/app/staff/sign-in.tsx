@@ -12,6 +12,7 @@ export const roleSummary: Record<string, string> = {
   reception_viewer: "View reception work. Changes require an authorized staff member.",
   pharmacist: "Browse the stores-approved catalogue.",
   lab_technician: "Collect samples and record results for ordered laboratory tests.",
+  nurse: "View today’s reception handoffs for your department.",
   doctor: "See today's patients as reception hands them off. Sign one visit note for each handed-off visit.",
   scheduling_admin: "Publish reception policies and record clinician absences.",
   stores_manager: "Manage the item catalogue, receipts and transfers.",

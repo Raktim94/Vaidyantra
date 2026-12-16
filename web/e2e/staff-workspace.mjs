@@ -1142,3 +1142,23 @@ test("bed planning shows uncertainty without changing bed records", { timeout: 6
     assert.deepEqual(writes, [], "scenario changes do not send write requests");
   } finally { await browser.close(); }
 });
+
+test("a nurse sees only reception handoffs in the read-only worklist", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(10_000);
+    await page.route("**/api/appointments?date=*", route => route.fulfill({ json: [
+      { id: 1, instance: "synthetic", alias: "Demo Patient 1001", service: "general", startsAt: "2031-03-04T05:00:00Z", status: "handed_off" },
+      { id: 2, instance: "synthetic", alias: "Demo Patient 1002", service: "general", startsAt: "2031-03-04T06:00:00Z", status: "scheduled" },
+    ] }));
+    await signIn(page, "Demo nurse", "Nursing worklist");
+    await page.getByText("Demo Patient 1001").waitFor();
+    assert.equal(await page.getByText("Demo Patient 1002").count(), 0);
+    assert.equal(await page.getByRole("tab").count(), 1);
+    assert.equal(await page.getByRole("button", { name: /Visit note|Collect|Order test/ }).count(), 0);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await page.getByText("Demo Patient 1001").waitFor();
+  } finally { await browser.close(); }
+});
