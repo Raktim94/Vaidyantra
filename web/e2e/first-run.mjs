@@ -223,6 +223,7 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     assert.equal(await page.getByRole("tab", { name: "Team", exact: true }).count(), 0, "a receptionist cannot manage staff");
     await page.getByLabel("Switch assignment").selectOption({ label: "Doctor · Outpatient" });
     await page.getByRole("tab", { name: "Doctor view", exact: true }).waitFor();
+    await page.getByText("These counts follow your current assignment's department; they do not indicate personal patient assignment.").waitFor();
     const currentAssignment = page.getByRole("region", { name: "Current assignment" });
     await currentAssignment.getByText("Doctor · Outpatient", { exact: false }).waitFor();
     await currentAssignment.getByText("This assignment can access visits in the selected department, subject to its role.").waitFor();
