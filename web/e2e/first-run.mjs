@@ -169,6 +169,7 @@ test("a new install: set up, add staff, staff sign in with their own password", 
 
     // A failed password reset keeps the form and its value available for retry.
     const ravi = team.getByRole("cell", { name: "ravi", exact: true }).locator("..");
+    await ravi.getByText("Department selection does not limit this role's other permissions in the current version.").waitFor();
     await ravi.getByRole("button", { name: "Reset password" }).click();
     const resetForm = team.locator("form").filter({ hasText: "Reset and sign them out" });
     await resetForm.getByLabel("Temporary password").fill("temporary pass 1");
