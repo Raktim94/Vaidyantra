@@ -147,6 +147,10 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await form.getByLabel("Temporary password").fill("temporary pass 1");
     await form.getByRole("button", { name: "Create account" }).click();
     await team.getByRole("status").filter({ hasText: "Account created" }).waitFor();
+    const credentials = team.getByRole("region", { name: "New account sign-in details" });
+    await credentials.getByText("temporary pass 1", { exact: true }).waitFor();
+    await credentials.getByRole("button", { name: "Hide sign-in details" }).click();
+    assert.equal(await credentials.count(), 0, "temporary credentials can be dismissed");
     await team.getByRole("cell", { name: "ravi", exact: true }).waitFor();
     assert.equal(await team.getByLabel("Department: Ravi Kumar").locator("option:checked").textContent(), "Reception");
     await team.getByLabel("Search team by name or username").fill("not-a-person");
@@ -180,6 +184,7 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     const assignments = team.getByRole("region", { name: "Manage assignments" });
     await assignments.getByText("Ravi Kumar", { exact: true }).waitFor();
     await assignments.getByLabel("Additional role").selectOption("doctor");
+    await assignments.getByText("Without a department, this assignment can access only unassigned visits, subject to its role.").waitFor();
     await assignments.getByLabel("Assignment department").selectOption({ label: "Outpatient" });
     await assignments.getByRole("button", { name: "Add assignment" }).click();
     await assignments.getByText("Doctor · Outpatient").waitFor();

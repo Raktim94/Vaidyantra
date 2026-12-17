@@ -9,7 +9,7 @@ type Account = { staffId: string; displayName: string; username: string | null; 
 type Dept = { id: number; name: string; active: boolean };
 
 export { roleNames } from "./roles";
-import { roleNames } from "./roles";
+import { roleNames, departmentScopeHint } from "./roles";
 import { ManageAssignments } from "./assignments";
 
 function temporaryPassword() {
@@ -37,6 +37,7 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
   const [appliedSearch, setAppliedSearch] = useState("");
   const [form, setForm] = useState({ name: "", username: "", role: "receptionist", password: "", departmentId: "" });
   const [assignmentStaff, setAssignmentStaff] = useState<{ id: string; name: string } | null>(null);
+  const [created, setCreated] = useState<{ username: string; password: string } | null>(null);
   const [reset, setReset] = useState<{ id: string; password: string } | null>(null);
   async function load(pageOffset = offset, query = appliedSearch) {
     const response = await fetch(`/api/staff/accounts?${new URLSearchParams({ offset: String(pageOffset), search: query })}`, { cache: "no-store" });
@@ -61,7 +62,9 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
   }
   function add(event: FormEvent) {
     event.preventDefault();
-    void act(async () => { await send("POST", "/api/staff/accounts", csrf, { ...form, departmentId: form.departmentId ? Number(form.departmentId) : undefined }); setForm({ name: "", username: "", role: "receptionist", password: "", departmentId: "" }); },
+    const credentials = { username: form.username.trim().toLowerCase(), password: form.password };
+    setCreated(null);
+    void act(async () => { await send("POST", "/api/staff/accounts", csrf, { ...form, departmentId: form.departmentId ? Number(form.departmentId) : undefined }); setCreated(credentials); setForm({ name: "", username: "", role: "receptionist", password: "", departmentId: "" }); },
       `${t("Account created. Give the person the username and temporary password; they choose their own at first sign-in.")}`);
   }
   return <section aria-labelledby="team-heading">
@@ -69,6 +72,7 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
     <p>{t("Everyone signs in with their own username and password. Pick the role that matches their job; each role sees only its own tools.")}</p>
     {error && <p role="alert" className="error">{error}</p>}
     {notice && <p role="status" className="success">{notice}</p>}
+    {created && <section className="auth-card" aria-label={t("New account sign-in details")}><h3>{t("New account sign-in details")}</h3><p>{t("Give these details directly to the team member. The password is temporary and must be changed at first sign-in.")}</p><dl className="summary"><dt>{t("Username")}</dt><dd>{created.username}</dd><dt>{t("Temporary password")}</dt><dd><code>{created.password}</code></dd></dl><button type="button" className="secondary" onClick={() => setCreated(null)}>{t("Hide sign-in details")}</button></section>}
     <form className="inline-fields" onSubmit={(event) => { event.preventDefault(); void changePage(0, search.trim()); }}>
       <label>{t("Search team by name or username")}<input value={search} maxLength={80} onChange={(event) => setSearch(event.target.value)} /></label>
       <button disabled={busy || accounts === null}>{t("Search")}</button>
@@ -109,6 +113,7 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
       <label>{t("Role")}<select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}>{Object.entries(roleNames).map(([id, name]) => <option key={id} value={id}>{t(name)}</option>)}</select></label>
       <label>{t("Department")}<select value={form.departmentId} onChange={(event) => setForm({ ...form, departmentId: event.target.value })}><option value="">{t("None")}</option>{departments.filter((item) => item.active).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       <p className="help">{t(roleSummary[form.role] ?? "Runs the facility: staff, policy, reception and stores.")}</p>
+      <p className="help" role="status">{t(departmentScopeHint(form.role, !!form.departmentId))}</p>
       <label>{t("Temporary password")}<input value={form.password} minLength={10} maxLength={128} onChange={(event) => setForm({ ...form, password: event.target.value })} required /></label>
       <div className="row-actions"><button type="button" className="secondary" onClick={() => setForm({ ...form, password: temporaryPassword() })}>{t("Generate")}</button><button disabled={busy}>{t("Create account")}</button></div>
     </form>
