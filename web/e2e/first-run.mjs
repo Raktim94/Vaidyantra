@@ -180,9 +180,13 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await team.getByRole("status").filter({ hasText: "Password reset." }).waitFor();
     assert.equal(await resetForm.count(), 0);
 
+    await page.route("**/api/staff/accounts/*/assignments", route => route.fulfill({ status: 503 }), { times: 1 });
     await ravi.getByRole("button", { name: "Assignments", exact: true }).click();
     const assignments = team.getByRole("region", { name: "Manage assignments" });
     await assignments.getByText("Ravi Kumar", { exact: true }).waitFor();
+    await assignments.getByRole("alert").filter({ hasText: "Assignments could not be loaded." }).waitFor();
+    await assignments.getByRole("button", { name: "Retry loading assignments" }).click();
+    await assignments.getByText("Receptionist · Reception").waitFor();
     await assignments.getByLabel("Additional role").selectOption("doctor");
     await assignments.getByText("Without a department, this assignment can access only unassigned visits, subject to its role.").waitFor();
     await assignments.getByLabel("Assignment department").selectOption({ label: "Outpatient" });
