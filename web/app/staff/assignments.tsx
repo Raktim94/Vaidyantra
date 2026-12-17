@@ -22,7 +22,8 @@ export function AssignmentPicker({ csrf, current }: { csrf: string; current: str
       window.location.reload();
     } catch { setError("The assignment could not be selected. Refresh and try again."); setBusy(false); }
   }
-  return <div>{items.length > 1 && <label>{t("Switch assignment")}<select value={current} disabled={busy} onChange={event => { if (event.target.value) void select(event.target.value); }}>
+  const active = items.find(item => item.id === current);
+  return <div>{active && <section aria-label={t("Current assignment")}><p><strong>{t("Current assignment")}:</strong> {t(roleNames[active.role] ?? active.role)} · {active.department ?? t("No department")}</p><p className="help">{t(departmentScopeHint(active.role, active.departmentId !== null))}</p></section>}{items.length > 1 && <label>{t("Switch assignment")}<select value={current} disabled={busy} onChange={event => { if (event.target.value) void select(event.target.value); }}>
     <option value="">{t("Choose an assignment")}</option>{items.map(item => <option key={item.id} value={item.id}>{t(roleNames[item.role] ?? item.role)} · {item.department ?? t("No department")}</option>)}
   </select></label>}{error && <p role="alert" className="error">{t(error)}</p>}</div>;
 }
