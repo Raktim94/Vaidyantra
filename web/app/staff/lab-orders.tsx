@@ -4,11 +4,13 @@ import { useEffect, useState } from "react";
 import { useT } from "../i18n";
 
 type Test = { code: string; name: string };
-type Order = { id: number; appointmentId: number; patient: string; testCode: string; department: string | null; status: string; result: string | null; orderedAt: string; collectedAt: string | null; resultedAt: string | null };
-type Props = { instance: string; csrf: string; onExpired: () => void; appointmentId?: number };
+type Order = { id: number; appointmentId: number; patient: string; testCode: string; department: string | null; status: string; result: string | null; orderedAt: string; collectedAt: string | null; resultedAt: string | null; rejectionId: number | null; rejectionReason: string | null; rejectionNote: string | null; rejectionOwner: string | null; rejectionOwnerName: string | null; rejectionOwnerEnabled: boolean | null };
+type Pending = { actor: string; instance: string; key: string; path: string; body: Record<string, string | number> };
+const storageKey = "vaidyantra.lab.recollection.pending.v1";
+type Props = { actor?: string; instance: string; csrf: string; onExpired: () => void; appointmentId?: number };
 
 // The API controls who can order, collect and result. This view never accepts a role from the browser.
-export function LabOrders({ instance, csrf, onExpired, appointmentId }: Props) {
+export function LabOrders({ actor, instance, csrf, onExpired, appointmentId }: Props) {
   const { t } = useT();
   const [catalogue, setCatalogue] = useState<Test[]>([]);
   const [orders, setOrders] = useState<Order[] | null>(null);
@@ -17,6 +19,10 @@ export function LabOrders({ instance, csrf, onExpired, appointmentId }: Props) {
   const [choice, setChoice] = useState("");
   const [result, setResult] = useState<Record<number, string>>({});
   const [sampleAliases, setSampleAliases] = useState<Record<number, string>>({});
+  const [reasons, setReasons] = useState<Record<number, string>>({});
+  const [notes, setNotes] = useState<Record<number, string>>({});
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [recoveryReady, setRecoveryReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [offset, setOffset] = useState(0);
   const [status, setStatus] = useState("");
@@ -27,7 +33,6 @@ export function LabOrders({ instance, csrf, onExpired, appointmentId }: Props) {
   const doctor = appointmentId !== undefined;
 
   async function load(pageOffset = offset, requestedStatus = status, requestedPatient = appliedPatient) {
-    setError("");
     try {
       const [catalogueResponse, orderResponse, departmentResponse] = await Promise.all([
         fetch("/api/lab/catalogue", { cache: "no-store" }),
@@ -40,10 +45,43 @@ export function LabOrders({ instance, csrf, onExpired, appointmentId }: Props) {
       setCatalogue(tests); setDepartments(await departmentResponse.json()); setChoice((current) => current || tests[0]?.code || ""); setOrders(await orderResponse.json()); setOffset(pageOffset); setStatus(requestedStatus); setAppliedPatient(requestedPatient);
     } catch { setError(t("Lab orders could not be loaded. Try again.")); }
   }
-  useEffect(() => { void load(0); }, [appointmentId]);
+  useEffect(() => {
+    if (!doctor) {
+      try {
+        const raw = sessionStorage.getItem(storageKey);
+        if (raw) {
+          const item = JSON.parse(raw) as Pending;
+          if (!item.actor || !item.instance || !item.key || !/^\/api\/lab\/orders\/\d+\/recollection$/.test(item.path) || !item.body || typeof item.body !== "object") throw new Error();
+          setPending(item);
+        }
+        setRecoveryReady(true);
+      } catch { setError(t("Saved lab recovery information is unreadable; contact support.")); }
+    }
+    void load(0);
+  }, [appointmentId]);
 
+  async function sendPending(item: Pending) {
+    if (item.actor !== actor || item.instance !== instance) { setError(t("Sign in as the original staff member on the original database to retry.")); return; }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(item.path, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": item.instance, "Idempotency-Key": item.key }, body: JSON.stringify(item.body) });
+      if (response.status === 401) { onExpired(); return; }
+      if (!response.ok) {
+        if (response.status === 400 || response.status === 409) { sessionStorage.removeItem(storageKey); setPending(null); const issue = await response.json().catch(() => null); throw new Error(issue?.error ?? t("The lab action could not be completed.")); }
+        throw new Error(t("Could not confirm the lab request. Retry the original request."));
+      }
+      sessionStorage.removeItem(storageKey); setPending(null); setNotice(t("Lab follow-up recorded.")); await load();
+    } catch (failure) { setError(failure instanceof Error ? failure.message : t("Could not confirm the lab request.")); }
+    finally { setBusy(false); }
+  }
+  function submitFollowUp(path: string, body: Record<string, string | number>) {
+    if (!actor || !recoveryReady || busy || pending) return;
+    const item: Pending = { actor, instance, key: crypto.randomUUID(), path, body };
+    try { sessionStorage.setItem(storageKey, JSON.stringify(item)); setPending(item); void sendPending(item); }
+    catch { setError(t("Could not save recovery information. No request was sent.")); }
+  }
   async function send(path: string, body: unknown, success: string) {
-    if (busy) return;
+    if (busy || pending) return;
     setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": instance }, body: JSON.stringify(body) });
@@ -64,9 +102,10 @@ export function LabOrders({ instance, csrf, onExpired, appointmentId }: Props) {
       <button type="button" className="secondary" disabled={busy} onClick={() => void changePage(0)}>{t("Refresh")}</button></div>
     {error && <p role="alert" className="error">{error}</p>}
     {notice && <p role="status">{notice}</p>}
+    {!doctor && pending && <div><p>{t("A lab follow-up request needs confirmation.")}</p><button type="button" disabled={busy} onClick={() => void sendPending(pending)}>{t("Retry lab request")}</button></div>}
     {!doctor && busy && <p role="status">{t("Updating worklist…")}</p>}
     {!doctor && <label>{t("Order status")} <select value={status} disabled={busy || orders === null} onChange={(event) => void changePage(0, event.target.value)}>
-      <option value="">{t("All orders")}</option><option value="ordered">{t("Awaiting collection")}</option><option value="collected">{t("Awaiting result")}</option><option value="resulted">{t("Resulted")}</option>
+      <option value="">{t("All orders")}</option><option value="ordered">{t("Awaiting collection")}</option><option value="recollection">{t("Recollection reviews")}</option><option value="collected">{t("Awaiting result")}</option><option value="resulted">{t("Resulted")}</option>
     </select></label>}
     {!doctor && <form onSubmit={(event) => { event.preventDefault(); void changePage(0, status, patient.trim()); }} className="inline-fields">
       <label>{t("Patient alias")}<input value={patient} maxLength={100} onChange={(event) => setPatient(event.target.value)} /></label>
@@ -77,8 +116,10 @@ export function LabOrders({ instance, csrf, onExpired, appointmentId }: Props) {
       <div className="lab-order-header"><div><strong>{t(testName(order.testCode))}</strong><span className="cell-meta">{order.department ?? t("Unassigned laboratory")}</span>{!doctor && <span className="cell-meta">{order.patient} · {t("Visit")} {order.appointmentId}</span>}</div><span className="lab-status">{t(order.status)}</span></div>
       <p className="help">{t("Ordered")} {new Date(order.orderedAt).toLocaleString()}{order.collectedAt ? ` · ${t("Collected")} ${new Date(order.collectedAt).toLocaleString()}` : ""}{order.resultedAt ? ` · ${t("Resulted")} ${new Date(order.resultedAt).toLocaleString()}` : ""}</p>
       {order.result && <p className="lab-result"><strong>{t("Result")}</strong><br />{order.result}</p>}
-      {!doctor && order.status === "ordered" && <div><p className="help">{t("Compare the patient alias on the sample label with this order. This synthetic check does not verify specimen identity.")}</p><label>{t("Patient alias on sample")}<input maxLength={100} value={sampleAliases[order.id] ?? ""} onChange={(event) => setSampleAliases({ ...sampleAliases, [order.id]: event.target.value })} /></label><button type="button" disabled={busy || !(sampleAliases[order.id] ?? "").trim()} onClick={() => void send(`/api/lab/orders/${order.id}/actions`, { action: "collect", patientAlias: sampleAliases[order.id] }, "Sample marked collected.")}>{t("Mark collected")}</button></div>}
-      {!doctor && order.status === "collected" && <div className="lab-result-entry"><label>{t("Result")}<textarea maxLength={500} rows={3} value={result[order.id] ?? ""} onChange={(event) => setResult({ ...result, [order.id]: event.target.value })} /></label><button type="button" disabled={busy || !(result[order.id] ?? "").trim()} onClick={() => void send(`/api/lab/orders/${order.id}/actions`, { action: "result", result: result[order.id] }, "Result recorded.")}>{t("Record result")}</button></div>}
+      {!doctor && order.status === "ordered" && order.rejectionId && <div><p role="status">{t("Recollection review open")} · {t(({ wrong_label: "Wrong label", wrong_container: "Wrong container", insufficient_volume: "Insufficient volume", delayed_transport: "Delayed transport", other: "Other" } as Record<string, string>)[order.rejectionReason ?? ""] ?? "Sample problem")} · {order.rejectionNote} · {t("Owner")} {order.rejectionOwnerName || order.rejectionOwner}</p><label>{t("Review note")}<textarea maxLength={500} value={notes[order.id] ?? ""} onChange={(event) => setNotes({ ...notes, [order.id]: event.target.value })} /></label>{order.rejectionOwner === actor && <button type="button" disabled={busy || !!pending || !recoveryReady || !(notes[order.id] ?? "").trim()} onClick={() => submitFollowUp(`/api/lab/orders/${order.id}/recollection`, { action: "resolve", rejectionId: order.rejectionId!, note: notes[order.id].trim() })}>{t("Complete review")}</button>}{order.rejectionOwnerEnabled === false && <button type="button" disabled={busy || !!pending || !recoveryReady || !(notes[order.id] ?? "").trim()} onClick={() => submitFollowUp(`/api/lab/orders/${order.id}/recollection`, { action: "takeover", rejectionId: order.rejectionId!, note: notes[order.id].trim() })}>{t("Take over from disabled owner")}</button>}</div>}
+      {!doctor && (order.status === "ordered" || order.status === "collected") && !order.rejectionId && <div><label>{t("Sample problem")}<select value={reasons[order.id] ?? ""} onChange={(event) => setReasons({ ...reasons, [order.id]: event.target.value })}><option value="">{t("Select a problem")}</option><option value="wrong_label">{t("Wrong label")}</option><option value="wrong_container">{t("Wrong container")}</option><option value="insufficient_volume">{t("Insufficient volume")}</option><option value="delayed_transport">{t("Delayed transport")}</option><option value="other">{t("Other")}</option></select></label><label>{t("Problem note")}<textarea maxLength={500} value={notes[order.id] ?? ""} onChange={(event) => setNotes({ ...notes, [order.id]: event.target.value })} /></label><button type="button" disabled={busy || !!pending || !recoveryReady || !reasons[order.id] || !(notes[order.id] ?? "").trim()} onClick={() => submitFollowUp(`/api/lab/orders/${order.id}/recollection`, { action: "reject", reason: reasons[order.id], note: notes[order.id].trim() })}>{t("Report sample problem")}</button></div>}
+      {!doctor && order.status === "ordered" && !order.rejectionId && <div><p className="help">{t("Compare the patient alias on the sample label with this order. This synthetic check does not verify specimen identity.")}</p><label>{t("Patient alias on sample")}<input maxLength={100} value={sampleAliases[order.id] ?? ""} onChange={(event) => setSampleAliases({ ...sampleAliases, [order.id]: event.target.value })} /></label><button type="button" disabled={busy || !!pending || !(sampleAliases[order.id] ?? "").trim()} onClick={() => void send(`/api/lab/orders/${order.id}/actions`, { action: "collect", patientAlias: sampleAliases[order.id] }, "Sample marked collected.")}>{t("Mark collected")}</button></div>}
+      {!doctor && order.status === "collected" && <div className="lab-result-entry"><label>{t("Result")}<textarea maxLength={500} rows={3} value={result[order.id] ?? ""} onChange={(event) => setResult({ ...result, [order.id]: event.target.value })} /></label><button type="button" disabled={busy || !!pending || !(result[order.id] ?? "").trim()} onClick={() => void send(`/api/lab/orders/${order.id}/actions`, { action: "result", result: result[order.id] }, "Result recorded.")}>{t("Record result")}</button></div>}
     </li>)}</ul>}
     {orders && <div>
       <p className="help">{t("Orders can change between pages. Refresh to see the latest orders.")}</p>
