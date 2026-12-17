@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useT } from "../i18n";
-import { roleNames } from "./roles";
+import { departmentScopeHint, roleNames } from "./roles";
+import { roleSummary } from "./sign-in";
 
 type Assignment = { id: string; role: string; departmentId: number | null; department: string | null; primary: boolean };
 type Department = { id: number; name: string; active: boolean };
@@ -55,6 +56,8 @@ export function ManageAssignments({ csrf, staffId, name, departments, onClose }:
     <form onSubmit={add}>
       <label>{t("Additional role")}<select value={role} onChange={event => setRole(event.target.value)}>{Object.entries(roleNames).filter(([id]) => id !== "facility_admin").map(([id,name]) => <option key={id} value={id}>{t(name)}</option>)}</select></label>
       <label>{t("Assignment department")}<select value={department} onChange={event => setDepartment(event.target.value)}><option value="">{t("No department")}</option>{departments.filter(d => d.active).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+      <p className="help">{t(roleSummary[role] ?? "No workspace has been configured for this role.")}</p>
+      <p className="help" role="status">{t(departmentScopeHint(role, !!department))}</p>
       <button disabled={busy || items === null}>{t("Add assignment")}</button>
       <button type="button" className="secondary" disabled={busy} onClick={onClose}>{t("Close")}</button>
     </form>
