@@ -221,6 +221,24 @@ func TestFirstRunSetupAndStaffManagement(t *testing.T) {
 	if !strings.Contains(do("GET", "/api/staff/accounts?search=RAVI", "", admin, "").Body.String(), `"username":"ravi"`) {
 		t.Fatal("team search should match username without case sensitivity")
 	}
+	filtered := do("GET", "/api/staff/accounts?search=ravi&role=receptionist&department="+strconv.FormatInt(opd, 10), "", admin, "")
+	expect(filtered, 200)
+	if !strings.Contains(filtered.Body.String(), `"username":"ravi"`) {
+		t.Fatal("primary role and department filter should include Ravi")
+	}
+	secondary := do("GET", "/api/staff/accounts?search=ravi&role=doctor", "", admin, "")
+	expect(secondary, 200)
+	if strings.Contains(secondary.Body.String(), `"username":"ravi"`) {
+		t.Fatal("primary role filter must not include secondary assignments")
+	}
+	withoutDepartment := do("GET", "/api/staff/accounts?search=batch&department=none&offset=50", "", admin, "")
+	expect(withoutDepartment, 200)
+	var unassigned []accountEntry
+	if json.Unmarshal(withoutDepartment.Body.Bytes(), &unassigned) != nil || len(unassigned) != 1 {
+		t.Fatal("department filter must apply before pagination")
+	}
+	expect(do("GET", "/api/staff/accounts?role=invalid", "", admin, ""), 400)
+	expect(do("GET", "/api/staff/accounts?department=-1", "", admin, ""), 400)
 	expect(do("GET", "/api/staff/accounts?offset=-1", "", admin, ""), 400)
 	login := do("POST", "/api/staff/login", `{"username":"RAVI","password":"temporary pass 1"}`, nil, "")
 	expect(login, 204)
