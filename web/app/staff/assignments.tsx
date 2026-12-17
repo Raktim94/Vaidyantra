@@ -36,7 +36,12 @@ export function ManageAssignments({ csrf, staffId, name, departments, onClose }:
   const [busy, setBusy] = useState(false);
   const path = `/api/staff/accounts/${staffId}/assignments`;
   async function load() { const r = await fetch(path, { cache: "no-store" }); if (!r.ok) throw new Error(); setItems(await r.json()); }
-  useEffect(() => { void load().catch(() => setError("Assignments could not be loaded.")); }, [staffId]);
+  async function retryLoad() {
+    setBusy(true); setError("");
+    try { await load(); } catch { setError("Assignments could not be loaded."); }
+    finally { setBusy(false); }
+  }
+  useEffect(() => { void retryLoad(); }, [staffId]);
   async function mutate(method: string, url: string, body?: unknown) {
     setBusy(true); setError("");
     try {
@@ -52,7 +57,7 @@ export function ManageAssignments({ csrf, staffId, name, departments, onClose }:
     <p>{t("Team member")}: <strong>{name}</strong></p>
     <p>{t("Each session uses one assignment at a time. Removing an assignment ends access through it.")}</p>
     {error && <p role="alert" className="error">{t(error)}</p>}
-    {items === null ? <p>{t("Loading assignments…")}</p> : <ul>{items.map(item => <li key={item.id}>{t(roleNames[item.role] ?? item.role)} · {item.department ?? t("No department")} {item.primary ? `(${t("Primary")})` : <button type="button" disabled={busy} onClick={() => void mutate("DELETE", `${path}/${item.id}`)}>{t("Remove assignment")}</button>}</li>)}</ul>}
+    {items === null ? (error ? <button type="button" className="secondary" disabled={busy} onClick={() => void retryLoad()}>{t("Retry loading assignments")}</button> : <p role="status">{t("Loading assignments…")}</p>) : <ul>{items.map(item => <li key={item.id}>{t(roleNames[item.role] ?? item.role)} · {item.department ?? t("No department")} {item.primary ? `(${t("Primary")})` : <button type="button" disabled={busy} onClick={() => void mutate("DELETE", `${path}/${item.id}`)}>{t("Remove assignment")}</button>}</li>)}</ul>}
     <form onSubmit={add}>
       <label>{t("Additional role")}<select value={role} onChange={event => setRole(event.target.value)}>{Object.entries(roleNames).filter(([id]) => id !== "facility_admin").map(([id,name]) => <option key={id} value={id}>{t(name)}</option>)}</select></label>
       <label>{t("Assignment department")}<select value={department} onChange={event => setDepartment(event.target.value)}><option value="">{t("No department")}</option>{departments.filter(d => d.active).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
