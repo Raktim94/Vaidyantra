@@ -13,9 +13,16 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.setDefaultTimeout(10_000);
 
-    // A new install shows setup, never demo accounts.
+    // A transient setup-status failure can be retried without a page reload.
+    let setupAvailable = false;
+    await page.route("**/api/setup/status", route => setupAvailable ? route.continue() : route.fulfill({ status: 503 }));
     await page.goto(`${baseURL}/staff/`);
+    await page.getByRole("alert").filter({ hasText: "The server could not be reached" }).waitFor();
+    setupAvailable = true;
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
     await page.getByRole("heading", { name: "Set up Vaidyantra" }).waitFor();
+    await page.unroute("**/api/setup/status");
+    // A new install shows setup, never demo accounts.
     assert.equal(await page.getByRole("progressbar", { name: "Setup progress" }).getAttribute("value"), "1");
     assert.equal(await page.getByText(/demo|synthetic/i).count(), 0, "no demo wording on a real install");
 

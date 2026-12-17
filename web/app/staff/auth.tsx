@@ -16,16 +16,20 @@ async function post(path: string, body: unknown, csrf?: string) {
 
 // What a signed-out visitor sees: first-run setup on a new install, otherwise sign-in.
 export function AuthGate({ onSignedIn }: { onSignedIn: () => void }) {
+  const { t } = useT();
   const [status, setStatus] = useState<Status | null>(null);
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    void fetch("/api/setup/status", { cache: "no-store" })
-      .then((response) => { if (!response.ok) throw new Error(); return response.json(); })
-      .then((value: Status) => setStatus(value))
-      .catch(() => setFailed(true));
-  }, []);
-  if (failed) return <p role="alert">The server could not be reached. Refresh to try again.</p>;
-  if (!status) return <p role="status">Checking this server…</p>;
+  async function checkStatus() {
+    setFailed(false);
+    try {
+      const response = await fetch("/api/setup/status", { cache: "no-store" });
+      if (!response.ok) throw new Error();
+      setStatus(await response.json());
+    } catch { setFailed(true); }
+  }
+  useEffect(() => { void checkStatus(); }, []);
+  if (failed) return <div><p role="alert">{t("The server could not be reached. Try again.")}</p><button type="button" onClick={() => void checkStatus()}>{t("Retry")}</button></div>;
+  if (!status) return <p role="status">{t("Checking this server…")}</p>;
   if (status.demo) return <DemoSignIn onSignedIn={onSignedIn} />;
   return status.setupRequired ? <SetupWizard onDone={onSignedIn} /> : <LoginForm facility={status.facilityName} onSignedIn={onSignedIn} />;
 }
