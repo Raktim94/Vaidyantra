@@ -164,6 +164,11 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await team.getByRole("button", { name: "Search", exact: true }).click();
     await team.getByText("No team members found on this page.").waitFor();
     await team.getByLabel("Search team by name or username").fill("RAVI");
+    await team.getByLabel("Primary role").selectOption("doctor");
+    await team.getByRole("button", { name: "Search", exact: true }).click();
+    await team.getByText("No team members found on this page.").waitFor();
+    await team.getByLabel("Primary role").selectOption("receptionist");
+    await team.getByLabel("Primary department").selectOption({ label: "Reception" });
     await team.getByRole("button", { name: "Search", exact: true }).click();
     await team.getByRole("cell", { name: "ravi", exact: true }).waitFor();
 

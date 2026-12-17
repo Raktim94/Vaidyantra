@@ -35,22 +35,26 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("");
+  const [departmentFilter, setDepartmentFilter] = useState("");
+  const [appliedRole, setAppliedRole] = useState("");
+  const [appliedDepartment, setAppliedDepartment] = useState("");
   const [form, setForm] = useState({ name: "", username: "", role: "receptionist", password: "", departmentId: "" });
   const [assignmentStaff, setAssignmentStaff] = useState<{ id: string; name: string } | null>(null);
   const [created, setCreated] = useState<{ username: string; password: string } | null>(null);
   const [reset, setReset] = useState<{ id: string; password: string } | null>(null);
-  async function load(pageOffset = offset, query = appliedSearch) {
-    const response = await fetch(`/api/staff/accounts?${new URLSearchParams({ offset: String(pageOffset), search: query })}`, { cache: "no-store" });
+  async function load(pageOffset = offset, query = appliedSearch, role = appliedRole, department = appliedDepartment) {
+    const response = await fetch(`/api/staff/accounts?${new URLSearchParams({ offset: String(pageOffset), search: query, role, department })}`, { cache: "no-store" });
     if (response.status === 401) { onExpired(); return; }
     if (!response.ok) { setError("The team list could not be loaded."); return; }
-    setAccounts(await response.json()); setOffset(pageOffset); setAppliedSearch(query);
+    setAccounts(await response.json()); setOffset(pageOffset); setAppliedSearch(query); setAppliedRole(role); setAppliedDepartment(department);
     const facility = await fetch("/api/facility", { cache: "no-store" });
     if (facility.ok) setDepartments(((await facility.json()) as { departments: Dept[] }).departments);
   }
   useEffect(() => { void changePage(0, ""); }, []);
-  async function changePage(pageOffset: number, query = appliedSearch) {
+  async function changePage(pageOffset: number, query = appliedSearch, role = appliedRole, department = appliedDepartment) {
     setBusy(true); setError("");
-    try { await load(pageOffset, query); }
+    try { await load(pageOffset, query, role, department); }
     catch { setError("The team list could not be loaded."); }
     finally { setBusy(false); }
   }
@@ -73,8 +77,10 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
     {error && <p role="alert" className="error">{error}</p>}
     {notice && <p role="status" className="success">{notice}</p>}
     {created && <section className="auth-card" aria-label={t("New account sign-in details")}><h3>{t("New account sign-in details")}</h3><p>{t("Give these details directly to the team member. The password is temporary and must be changed at first sign-in.")}</p><dl className="summary"><dt>{t("Username")}</dt><dd>{created.username}</dd><dt>{t("Temporary password")}</dt><dd><code>{created.password}</code></dd></dl><button type="button" className="secondary" onClick={() => setCreated(null)}>{t("Hide sign-in details")}</button></section>}
-    <form className="inline-fields" onSubmit={(event) => { event.preventDefault(); void changePage(0, search.trim()); }}>
+    <form className="inline-fields" onSubmit={(event) => { event.preventDefault(); void changePage(0, search.trim(), roleFilter, departmentFilter); }}>
       <label>{t("Search team by name or username")}<input value={search} maxLength={80} onChange={(event) => setSearch(event.target.value)} /></label>
+      <label>{t("Primary role")}<select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}><option value="">{t("All roles")}</option>{Object.entries(roleNames).map(([id, name]) => <option key={id} value={id}>{t(name)}</option>)}</select></label>
+      <label>{t("Primary department")}<select value={departmentFilter} onChange={(event) => setDepartmentFilter(event.target.value)}><option value="">{t("All departments")}</option><option value="none">{t("No department")}</option>{departments.map((item) => <option key={item.id} value={item.id}>{item.name}{item.active ? "" : ` (${t("switched off")})`}</option>)}</select></label>
       <button disabled={busy || accounts === null}>{t("Search")}</button>
     </form>
     <p className="help">{t("The role and department shown are the primary assignment. Use Assignments to manage additional roles. Team members can change between pages; search or refresh to see the latest list.")}</p>
