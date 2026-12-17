@@ -25,7 +25,7 @@ export function WorkspaceShell({ staff = false, children, onToday }: { staff?: b
           <a href="/staff/#patients">{t("Patients")}</a>
         </nav>}
         <div className="rail-language"><LanguageSelect /></div>
-        {site && !site.demo ? (site.facilityName && <div className="rail-note"><strong>{site.facilityName}</strong></div>) : <div className="rail-note"><strong>{t("Reception demo")}</strong><p>{t("Synthetic records only.")}</p></div>}
+        {site?.demo ? <div className="rail-note"><strong>{t("Reception demo")}</strong><p>{t("Synthetic records only.")}</p></div> : site?.facilityName ? <div className="rail-note"><strong>{site.facilityName}</strong></div> : null}
       </aside>
       {children}
     </div>
