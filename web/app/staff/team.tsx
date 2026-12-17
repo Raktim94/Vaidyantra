@@ -77,7 +77,7 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
       <label>{t("Search team by name or username")}<input value={search} maxLength={80} onChange={(event) => setSearch(event.target.value)} /></label>
       <button disabled={busy || accounts === null}>{t("Search")}</button>
     </form>
-    <p className="help">{t("Team members can change between pages. Search or refresh to see the latest list.")}</p>
+    <p className="help">{t("The role and department shown are the primary assignment. Use Assignments to manage additional roles. Team members can change between pages; search or refresh to see the latest list.")}</p>
     <button type="button" className="secondary" disabled={busy || accounts === null || offset === 0} onClick={() => void changePage(Math.max(0, offset - 50))}>{t("Previous page")}</button>
     <span> {t("Page")} {Math.floor(offset / 50) + 1} </span>
     <button type="button" className="secondary" disabled={busy || accounts === null || accounts.length < 50} onClick={() => void changePage(offset + 50)}>{t("Next page")}</button>
@@ -91,7 +91,7 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
           {Object.entries(roleNames).map(([id, name]) => <option key={id} value={id}>{t(name)}</option>)}</select></td>
         <td><select aria-label={`${t("Department")}: ${account.displayName}`} value={account.departmentId ?? 0} disabled={busy} onChange={(event) => void act(() => send("PATCH", `/api/staff/accounts/${account.staffId}`, csrf, { departmentId: Number(event.target.value) }), t("Department updated."))}>
           <option value={0}>{t("None")}</option>
-          {departments.filter((item) => item.active || item.id === account.departmentId).map((item) => <option key={item.id} value={item.id}>{item.name}{item.active ? "" : ` (${t("switched off")})`}</option>)}</select></td>
+          {departments.filter((item) => item.active || item.id === account.departmentId).map((item) => <option key={item.id} value={item.id}>{item.name}{item.active ? "" : ` (${t("switched off")})`}</option>)}</select><span className="cell-meta">{t(departmentScopeHint(account.role, account.departmentId !== null))}</span></td>
         <td>{account.enabled ? (account.lockedUntil && new Date(account.lockedUntil) > new Date() ? t("Locked") : account.mustChangePassword ? t("Temporary password") : t("Active")) : t("Disabled")}</td>
         <td><div className="row-actions">
           <button type="button" className="secondary" disabled={busy} onClick={() => setAssignmentStaff({ id: account.staffId, name: account.displayName || account.username || account.staffId })}>{t("Assignments")}</button>
