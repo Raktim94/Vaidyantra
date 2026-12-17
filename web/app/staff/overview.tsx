@@ -112,7 +112,7 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen }: { role: str
       <div className="quick-links">{canManageTasks && <button className="secondary" onClick={() => onOpen("intake")}>{t("AI intake")}</button>}<button className="secondary" onClick={() => onOpen("patients")}>{t("Find a patient")}</button><button className="secondary" onClick={() => onOpen("follow-up")}>{t("Follow-up")}</button></div>
     </>}
     {reception && <BedScenario />}
-    {doctor && <><div className="stat-grid"><Stat title="Handed off to you" value={data?.visits ? counts.get("handed_off") ?? 0 : null} /><Stat title="Checked in at the desk" value={data?.visits ? waiting : null} tone={waiting ? "warn" : ""} /></div><div className="quick-links"><button className="secondary" onClick={() => onOpen("doctor")}>{t("Open doctor view")}</button></div></>}
+    {doctor && <><p className="help">{t("These counts follow your current assignment's department; they do not indicate personal patient assignment.")}</p><div className="stat-grid"><Stat title="Handed-off visits" value={data?.visits ? counts.get("handed_off") ?? 0 : null} /><Stat title="Checked in at the desk" value={data?.visits ? waiting : null} tone={waiting ? "warn" : ""} /></div><div className="quick-links"><button className="secondary" onClick={() => onOpen("doctor")}>{t("Open doctor view")}</button></div></>}
     {stores && <div className="stat-grid"><Stat title="Catalogue items" value={data?.items ?? null} /></div>}
     {role === "scheduling_admin" && <AdminDashboard date={data?.today ?? ""} onExpired={onExpired} onOpen={onOpen} />}
     {stores && <div className="quick-links"><button className="secondary" onClick={() => onOpen("inventory")}>{t("Open inventory")}</button></div>}
