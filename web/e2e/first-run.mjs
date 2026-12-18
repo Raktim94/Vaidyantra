@@ -177,6 +177,8 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await ravi.getByText("Department selection does not limit this role's other permissions in the current version.").waitFor();
     await ravi.getByRole("button", { name: "Reset password" }).click();
     const resetForm = team.locator("form").filter({ hasText: "Reset and sign them out" });
+    await resetForm.getByText("Ravi Kumar", { exact: true }).waitFor();
+    await resetForm.getByText("ravi", { exact: true }).waitFor();
     await resetForm.getByLabel("Temporary password").fill("temporary pass 1");
     let rejectReset = true;
     await page.route("**/api/staff/accounts/*", route => {
