@@ -229,6 +229,15 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await team.getByLabel("Department filter").selectOption({ label: "Outpatient" });
     await team.getByRole("button", { name: "Search", exact: true }).click();
     await team.getByRole("cell", { name: "ravi", exact: true }).waitFor();
+    // Removing the matching secondary assignment refreshes the applied search.
+    await ravi.getByRole("button", { name: "Assignments", exact: true }).click();
+    await assignments.getByRole("listitem").filter({ hasText: "Doctor · Outpatient" }).getByRole("button", { name: "Remove assignment" }).click();
+    await team.getByText("No team members found on this page.").waitFor();
+    await assignments.getByLabel("Additional role").selectOption("doctor");
+    await assignments.getByLabel("Assignment department").selectOption({ label: "Outpatient" });
+    await assignments.getByRole("button", { name: "Add assignment" }).click();
+    await team.getByRole("cell", { name: "ravi", exact: true }).waitFor();
+    await assignments.getByRole("button", { name: "Close", exact: true }).click();
 
     // Setup is closed; the next visitor sees sign-in.
     await page.getByRole("button", { name: "Sign out" }).click();

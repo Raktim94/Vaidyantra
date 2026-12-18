@@ -111,7 +111,7 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
         </div></td>
       </tr>)}</tbody>
     </table></div>
-    {assignmentStaff && <ManageAssignments key={assignmentStaff.id} csrf={csrf} staffId={assignmentStaff.id} name={assignmentStaff.name} departments={departments} onClose={() => setAssignmentStaff(null)} />}
+    {assignmentStaff && <ManageAssignments key={assignmentStaff.id} csrf={csrf} staffId={assignmentStaff.id} name={assignmentStaff.name} departments={departments} onClose={() => setAssignmentStaff(null)} onChanged={() => changePage(offset)} />}
     {reset && <form className="auth-card" onSubmit={(event) => { event.preventDefault(); void act(async () => { await send("PATCH", `/api/staff/accounts/${reset.id}`, csrf, { password: reset.password }); setResetDetails({ username: reset.username, password: reset.password }); setReset(null); }, t("Password reset. Give the person the sign-in details shown above.")); }}>
       <h3>{t("Reset password")}</h3>
       <dl className="summary"><dt>{t("Name")}</dt><dd>{reset.name}</dd><dt>{t("Username")}</dt><dd>{reset.username}</dd></dl>
