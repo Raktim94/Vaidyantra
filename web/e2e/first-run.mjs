@@ -151,6 +151,7 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     // The administrator adds a receptionist.
     await page.getByRole("tab", { name: "Team", exact: true }).click();
     const team = page.getByRole("tabpanel", { name: "Team", exact: true });
+    await team.getByRole("button", { name: "Refresh", exact: true }).click();
     await team.getByRole("heading", { name: "Add a team member" }).waitFor();
     const form = team.locator("form").filter({ hasText: "Create account" });
     await form.getByLabel("Name", { exact: true }).fill("Ravi Kumar");
