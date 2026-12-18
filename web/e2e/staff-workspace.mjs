@@ -867,7 +867,11 @@ test("a doctor sees handed-off patients, signs a visit note and cannot change re
       }
       return signedNote ? route.fulfill({ json: signedNote }) : route.fulfill({ status: 404, json: { error: "No signed note for this visit yet." } });
     });
-    await page.route("**/api/appointments/1/visit-history", route => route.fulfill({ json: [{ id: 10, appointmentId: 9, body: "Earlier synthetic note", startsAt: new Date().toISOString(), signedAt: new Date().toISOString() }] }));
+    await page.route(/\/api\/appointments\/1\/visit-history(?:\?.*)?$/, route => {
+      const offset = new URL(route.request().url()).searchParams.get("offset");
+      const note = (id, body) => ({ id, appointmentId: 9, body, startsAt: new Date().toISOString(), signedAt: new Date().toISOString() });
+      return route.fulfill({ json: offset ? [note(100, "Older synthetic note")] : Array.from({ length: 50 }, (_, i) => note(i + 1, i === 0 ? "Earlier synthetic note" : `Synthetic note ${i}`)) });
+    });
     await page.route(/\/api\/appointments\/1\/prior-lab-results(?:\?.*)?$/, route => {
       const offset = new URL(route.request().url()).searchParams.get("offset");
       const result = (id, text) => ({ id, appointmentId: 9, testCode: "cbc", testName: "Complete blood count", result: text, startsAt: new Date().toISOString(), resultedAt: new Date().toISOString() });
@@ -877,6 +881,10 @@ test("a doctor sees handed-off patients, signs a visit note and cannot change re
     assert.equal(await patientFilter.isDisabled(), true, "filtering cannot discard an open note");
     const history = page.getByRole("region", { name: "Previous visit notes" });
     await history.getByRole("button", { name: "View previous notes" }).click();
+    await history.getByText("Earlier synthetic note").waitFor();
+    await history.getByRole("button", { name: "Next page" }).click();
+    await history.getByText("Older synthetic note").waitFor();
+    await history.getByRole("button", { name: "Previous page" }).click();
     await history.getByText("Earlier synthetic note").waitFor();
     const priorResults = page.getByRole("region", { name: "Previous lab results" });
     await priorResults.getByRole("button", { name: "View previous lab results" }).click();

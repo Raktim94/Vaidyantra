@@ -13,13 +13,14 @@ export function VisitHistory({ appointmentId, timeZone, onExpired }: { appointme
   const [notes, setNotes] = useState<PriorNote[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function load() {
+  const [offset, setOffset] = useState(0);
+  async function load(page = offset) {
     setBusy(true); setError("");
     try {
-      const response = await fetch(`/api/appointments/${appointmentId}/visit-history`, { cache: "no-store" });
+      const response = await fetch(`/api/appointments/${appointmentId}/visit-history${page ? `?offset=${page}` : ""}`, { cache: "no-store" });
       if (response.status === 401) { onExpired(); return; }
       if (!response.ok) throw new Error();
-      setNotes(await response.json());
+      setNotes(await response.json()); setOffset(page);
     } catch { setError(t("Previous notes could not be loaded. Try again.")); }
     finally { setBusy(false); }
   }
@@ -37,7 +38,12 @@ export function VisitHistory({ appointmentId, timeZone, onExpired }: { appointme
         <p className="visit-note-body">{note.body}</p>
         <p className="help">{t("Signed")} {clock.event(new Date(note.signedAt))}</p>
       </li>)}</ul>)}
-      {notes?.length === 50 && <p className="help">{t("Showing the 50 most recent earlier notes.")}</p>}
+      {!busy && !error && notes && <div>
+        <p className="help">{t("Notes can change between pages. Reopen this view to refresh.")}</p>
+        <button type="button" className="secondary" disabled={offset === 0} onClick={() => void load(Math.max(0, offset - 50))}>{t("Previous page")}</button>
+        <span> {t("Page")} {Math.floor(offset / 50) + 1} </span>
+        <button type="button" className="secondary" disabled={notes.length < 50 || offset >= 100000} onClick={() => void load(offset + 50)}>{t("Next page")}</button>
+      </div>}
     </div>}
   </section>;
 }

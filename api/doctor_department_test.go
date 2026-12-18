@@ -143,6 +143,11 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	if !strings.Contains(body, "Synthetic note") || strings.Contains(body, "Other department note") {
 		t.Fatalf("history department scope: %s", body)
 	}
+	if body := call("GET", history(v4)+"?offset=1", "", one, "", http.StatusOK); body != "[]\n" {
+		t.Fatalf("notes second page: %s", body)
+	}
+	call("GET", history(v4)+"?offset=-1", "", one, "", http.StatusBadRequest)
+	call("GET", history(v4)+"?offset=1", "", two, "", http.StatusForbidden)
 	call("GET", note(v1), "", two, "", http.StatusForbidden)
 	call("POST", note(v1), `{"body":"Synthetic note"}`, two, "scope-note-2", http.StatusForbidden)
 	call("POST", order(v1), `{"testCode":"cbc"}`, two, "", http.StatusForbidden)
