@@ -119,6 +119,13 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	}
 	call("POST", "/api/tasks", fmt.Sprintf(`{"kind":"callback","title":"Another","dueAt":%q}`, future), reception, "t-1", 409)
 	task := parse(first)
+	call("GET", "/api/tasks?taskId=invalid", "", reception, "", 400)
+	if found := taskList(fmt.Sprintf("/api/tasks?status=completed&taskId=%d", task.ID), reception); len(found) != 1 || found[0].ID != task.ID {
+		t.Fatalf("task lookup must ignore the status filter: %+v", found)
+	}
+	if found := taskList(fmt.Sprintf("/api/tasks?mine=1&taskId=%d", task.ID), receiverTok); len(found) != 0 {
+		t.Fatalf("task lookup must respect the mine filter: %+v", found)
+	}
 	if task.OwnerStaffID != owner || task.OriginStaffID != owner || task.Version != 1 || task.Status != "open" || task.Overdue {
 		t.Fatalf("new task %+v", task)
 	}

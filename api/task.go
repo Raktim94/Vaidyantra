@@ -167,6 +167,15 @@ type listedTask struct {
 // Lists open work first. ?mine=1 limits to tasks the caller owns, has been
 // offered, or is the escalation contact for.
 func (a app) listTasks(w http.ResponseWriter, r *http.Request) {
+	var taskID int64
+	if raw := r.URL.Query().Get("taskId"); raw != "" {
+		var err error
+		taskID, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || taskID < 1 {
+			problem(w, 400, "Select a valid task.")
+			return
+		}
+	}
 	status := r.URL.Query().Get("status")
 	if status == "" {
 		status = "open"
@@ -176,9 +185,9 @@ func (a app) listTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	me := requestStaffPrincipal(r).StaffID
-	rows, err := a.db.Query(r.Context(), `SELECT `+taskColumns+`, p.alias, p.full_name, a.service, a.starts_at, a.status FROM work_tasks t JOIN demo_instance d ON d.id=t.instance_id LEFT JOIN appointments a ON a.id=t.appointment_id LEFT JOIN patients p ON p.id=a.patient_id WHERE t.status=$1
+	rows, err := a.db.Query(r.Context(), `SELECT `+taskColumns+`, p.alias, p.full_name, a.service, a.starts_at, a.status FROM work_tasks t JOIN demo_instance d ON d.id=t.instance_id LEFT JOIN appointments a ON a.id=t.appointment_id LEFT JOIN patients p ON p.id=a.patient_id WHERE (($4::bigint=0 AND t.status=$1) OR t.id=$4)
  AND ($2::text<>'1' OR $3::text IN (t.owner_staff_id::text, COALESCE(t.pending_owner_id::text,''), COALESCE(t.escalation_staff_id::text,'')))
- ORDER BY t.due_at,t.id LIMIT 200`, status, r.URL.Query().Get("mine"), me)
+ ORDER BY t.due_at,t.id LIMIT 200`, status, r.URL.Query().Get("mine"), me, taskID)
 	if err != nil {
 		databaseError(w, err)
 		return

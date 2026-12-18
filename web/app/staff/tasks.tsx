@@ -58,6 +58,16 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
     } catch (failure) { setError(failure instanceof Error ? failure.message : "Could not load tasks."); }
     finally { setBusy(false); }
   }
+  async function openNotificationTask(taskId: number) {
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const list = await read<Task[]>(`/api/tasks?taskId=${taskId}`);
+      if (!list.length) throw new Error("This task is no longer available.");
+      setStatus(list[0].status); setMine(false); setTasks(list);
+      setMessage("Showing the task linked to the notification. Load tasks to return to the worklist.");
+    } catch (failure) { setError(failure instanceof Error ? failure.message : "Could not load tasks."); }
+    finally { setBusy(false); }
+  }
   // A retried identical request reuses its key and so cannot apply twice.
   async function send(path: string, body: object | null, success: string, reset: () => void, keyed = true) {
     if (busy) return;
@@ -135,9 +145,11 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
         </li>; })}</ul>}
       <h3>{t("Notification intents for you")}</h3>
       {inbox.length === 0 ? <p>{t("None waiting.")}</p> : <ul>{inbox.map((item) => <li key={item.id}>{t("Task")} {item.taskId} · {t(words(item.purpose))} · {t(item.state)}
+        <button type="button" className="secondary" disabled={busy} onClick={() => void openNotificationTask(item.taskId)}>{t("Show task")}</button>
         <button className="secondary" disabled={busy || item.state === "review"} onClick={() => void send(`/api/task-notifications/${item.id}/acknowledge`, null, "Acknowledged.", () => {}, false)}>{t("Acknowledge")}</button></li>)}</ul>}
       <h3>{t("Notifications waiting for your review")}</h3>
       {review.length === 0 ? <p>{t("None waiting.")}</p> : <ul>{review.map((item) => <li key={item.id}>{t("Task")} {item.taskId} · {t(words(item.purpose))} · {t("{n} failed attempts", { n: item.attempts })}
+        <button type="button" className="secondary" disabled={busy} onClick={() => void openNotificationTask(item.taskId)}>{t("Show task")}</button>
         <button disabled={busy} onClick={() => void send(`/api/task-notifications/${item.id}/requeue`, { reviewCycle: item.reviewCycle }, "Requeued for a fresh run of attempts.", () => {})}>{t("Requeue")}</button></li>)}</ul>}
     </>}
   </section>;
