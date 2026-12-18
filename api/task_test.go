@@ -319,6 +319,9 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	}
 	act(b, reception, "t-b-e", "escalate", ``, 409) // not overdue, nothing pending
 	late := newTask("t-late", escalator, past)
+	if found := taskList("/api/tasks?overdue=1", reception); len(found) != 1 || found[0].ID != late.ID {
+		t.Fatalf("overdue filter: %+v", found)
+	}
 	if !late.Overdue {
 		t.Fatal("past due task not marked overdue")
 	}
