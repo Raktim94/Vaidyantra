@@ -4,17 +4,18 @@ import { Footer, Header } from '../components/SiteChrome';
 import { repo } from '../lib/legal';
 
 const features = [
-  ['01', 'Patient records', 'Find or register a patient and keep the next step close at hand.'],
+  ['01', 'Patient records', 'Find or register a patient by name, chart code or phone. A possible existing chart stops duplicate registration.'],
   ['02', 'Appointments', 'Choose a service and available time, with capacity and patient conflicts checked.'],
-  ['03', 'Arrivals & queue', 'Check in, see the queue, and record an administrative handoff as the day moves along.'],
-  ['04', 'Staff workspace', 'Role-aware views for follow-up, tasks, cancellation reviews, inventory and catalogue import, plus a doctor view with signed visit notes for handed-off visits.'],
+  ['03', 'Arrivals & queue', 'Check in, see the queue, and record an administrative handoff as the day moves along. Print a queue ticket without patient details.'],
+  ['04', 'Staff workspace', 'An Overview dashboard (21-day trend, service mix, wait time, team by role), role-aware views for follow-up, tasks, cancellation reviews, inventory and catalogue import, plus a doctor view with signed visit notes for handed-off visits.'],
   ['05', 'Advisory intake', 'Get rule-backed suggestions for service and urgency. They are advisory, not a diagnosis.'],
-  ['06', 'Language & access', 'Use English and Bengali on core reception screens; additional coverage and review are in progress.'],
+  ['06', 'Language & access', 'Use English and Bengali on core reception screens, in light or dark theme; additional coverage and review are in progress.'],
 ];
 const faqs = [
   ['Is Vaidyantra ready for real patients?', 'No. This is a single-facility prototype and is not approved for clinical use.'],
   ['Can I try it?', 'Yes, on your own machine. The repository documents a Docker image and a from-source setup, both for a single facility. There is no verified public deployment, so this website is an introduction rather than the application.'],
   ['Does the intake assistant make clinical decisions?', 'No. It provides advisory suggestions. Deterministic safety rules run even without an AI provider, and a live model-backed request has not been verified.'],
+  ['How do I install it?', 'Run the one-command installer from the repository (needs Docker with Compose). It starts the app and PostgreSQL and prints a one-time setup token; the first visit creates your administrator, who then adds staff with their own passwords. No demo data is created. The installer has not yet been run against a real Docker host, so treat it as untested.'],
   ['Can I contribute?', 'Yes. Explore the repository, documentation, and roadmap to see what is implemented and where help is needed.'],
 ];
 
@@ -35,7 +36,7 @@ export default function Home() {
               <a className="btn dim" href={repo}>GitHub repository</a>
               <a className="btn dim" href={`${repo}/blob/main/ROADMAP.md`}>View the roadmap</a>
             </div>
-            <ul className="trust"><li>Open source</li><li>Self-hosted</li><li>Reception first</li></ul>
+            <ul className="trust"><li>Open source</li><li>Self-hosted</li><li>Per-person staff accounts</li><li>Reception first</li></ul>
             <figure className="window">
               <div className="window-bar"><span className="dots"><i /><i /><i /></span><span className="window-title">Reception workspace</span><span className="window-tag">Preview</span></div>
               <Image src="/reception.png" width={1440} height={1183} alt="Earlier Vaidyantra reception workspace showing a patient and appointment queue" priority />
@@ -81,9 +82,11 @@ export default function Home() {
             <div className="status-card">
               <div className="status-head"><span>Project status</span><span className="pill">Prototype</span></div>
               <dl>
-                <div><dt>Reception journey</dt><dd>Working, sample data</dd></div>
+                <div><dt>Reception journey</dt><dd>Working</dd></div>
+                <div><dt>First-run setup and staff accounts</dt><dd>Built, password sign-in</dd></div>
                 <div><dt>Real-world validation</dt><dd>Still needed</dd></div>
                 <div><dt>Live deployment</dt><dd>Not verified</dd></div>
+                <div><dt>One-command install</dt><dd>Written, untested on Docker</dd></div>
                 <div><dt>Doctor visit note</dt><dd>Demo, signed and immutable</dd></div>
                 <div><dt>Backup and restore</dt><dd>Checked on a scratch database</dd></div>
                 <div><dt>Real patient use</dt><dd>Not supported</dd></div>
