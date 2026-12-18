@@ -162,6 +162,11 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	if err := json.Unmarshal([]byte(results), &resultRows); err != nil || len(resultRows) != 1 || resultRows[0].Result != "Earlier synthetic result" {
 		t.Fatalf("prior results scope: %s", results)
 	}
+	if body := call("GET", priorResults+"?offset=1", "", one, "", http.StatusOK); body != "[]\n" {
+		t.Fatalf("prior results second page: %s", body)
+	}
+	call("GET", priorResults+"?offset=-1", "", one, "", http.StatusBadRequest)
+	call("GET", priorResults+"?offset=1", "", two, "", http.StatusForbidden)
 	if body := call("GET", "/api/lab/orders", "", two, "", http.StatusOK); strings.Contains(body, `"appointmentId":`+strconv.FormatInt(v1, 10)) {
 		t.Fatalf("other department lab order exposed: %s", body)
 	}

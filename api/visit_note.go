@@ -116,6 +116,15 @@ func (a app) getPriorLabResults(w http.ResponseWriter, r *http.Request) {
 	if !doctorVisitAccess(w, r, a.db, id) {
 		return
 	}
+	offset := 0
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		var err error
+		offset, err = strconv.Atoi(raw)
+		if err != nil || offset < 0 || offset > 100000 {
+			problem(w, 400, "Select a valid results page.")
+			return
+		}
+	}
 	principal := requestStaffPrincipal(r)
 	rows, err := a.db.Query(r.Context(), `SELECT o.id,prior.id,prior.starts_at,o.test_code,o.result,o.resulted_at
  FROM appointments current_visit JOIN appointments prior ON prior.patient_id=current_visit.patient_id
@@ -125,7 +134,7 @@ func (a app) getPriorLabResults(w http.ResponseWriter, r *http.Request) {
  AND EXISTS (SELECT 1 FROM staff_grants g WHERE g.id=$2::text::uuid AND g.active AND g.facility_id=$3::text::uuid
    AND g.department_id IS NOT DISTINCT FROM current_visit.department_id
    AND g.department_id IS NOT DISTINCT FROM prior.department_id)
- ORDER BY prior.starts_at DESC,prior.id DESC,o.id DESC LIMIT 50`, id, principal.AssignmentID, principal.FacilityID)
+ ORDER BY prior.starts_at DESC,prior.id DESC,o.id DESC LIMIT 50 OFFSET $4`, id, principal.AssignmentID, principal.FacilityID, offset)
 	if err != nil {
 		databaseError(w, err)
 		return

@@ -868,7 +868,11 @@ test("a doctor sees handed-off patients, signs a visit note and cannot change re
       return signedNote ? route.fulfill({ json: signedNote }) : route.fulfill({ status: 404, json: { error: "No signed note for this visit yet." } });
     });
     await page.route("**/api/appointments/1/visit-history", route => route.fulfill({ json: [{ id: 10, appointmentId: 9, body: "Earlier synthetic note", startsAt: new Date().toISOString(), signedAt: new Date().toISOString() }] }));
-    await page.route("**/api/appointments/1/prior-lab-results", route => route.fulfill({ json: [{ id: 11, appointmentId: 9, testCode: "cbc", testName: "Complete blood count", result: "Earlier synthetic lab result", startsAt: new Date().toISOString(), resultedAt: new Date().toISOString() }] }));
+    await page.route(/\/api\/appointments\/1\/prior-lab-results(?:\?.*)?$/, route => {
+      const offset = new URL(route.request().url()).searchParams.get("offset");
+      const result = (id, text) => ({ id, appointmentId: 9, testCode: "cbc", testName: "Complete blood count", result: text, startsAt: new Date().toISOString(), resultedAt: new Date().toISOString() });
+      return route.fulfill({ json: offset ? [result(100, "Older synthetic lab result")] : Array.from({ length: 50 }, (_, i) => result(i + 1, i === 0 ? "Earlier synthetic lab result" : `Synthetic result ${i}`)) });
+    });
     await ready.getByRole("button", { name: "Visit note", exact: true }).click();
     assert.equal(await patientFilter.isDisabled(), true, "filtering cannot discard an open note");
     const history = page.getByRole("region", { name: "Previous visit notes" });
@@ -876,6 +880,10 @@ test("a doctor sees handed-off patients, signs a visit note and cannot change re
     await history.getByText("Earlier synthetic note").waitFor();
     const priorResults = page.getByRole("region", { name: "Previous lab results" });
     await priorResults.getByRole("button", { name: "View previous lab results" }).click();
+    await priorResults.getByText("Earlier synthetic lab result").waitFor();
+    await priorResults.getByRole("button", { name: "Next page" }).click();
+    await priorResults.getByText("Older synthetic lab result").waitFor();
+    await priorResults.getByRole("button", { name: "Previous page" }).click();
     await priorResults.getByText("Earlier synthetic lab result").waitFor();
     const note = page.locator(".visit-note");
     const sign = note.getByRole("button", { name: "Sign note", exact: true });
