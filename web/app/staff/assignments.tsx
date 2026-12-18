@@ -28,7 +28,7 @@ export function AssignmentPicker({ csrf, current }: { csrf: string; current: str
   </select></label>}{error && <p role="alert" className="error">{t(error)}</p>}</div>;
 }
 
-export function ManageAssignments({ csrf, staffId, name, departments, onClose }: { csrf: string; staffId: string; name: string; departments: Department[]; onClose: () => void }) {
+export function ManageAssignments({ csrf, staffId, name, departments, onClose, onChanged }: { csrf: string; staffId: string; name: string; departments: Department[]; onClose: () => void; onChanged: () => Promise<void> }) {
   const { t } = useT();
   const [items, setItems] = useState<Assignment[] | null>(null);
   const [role, setRole] = useState("receptionist");
@@ -49,6 +49,7 @@ export function ManageAssignments({ csrf, staffId, name, departments, onClose }:
       const r = await fetch(url, { method, headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, ...(body ? { body: JSON.stringify(body) } : {}) });
       if (!r.ok) { const issue = await r.json().catch(() => null); throw new Error(issue?.error ?? "Assignment could not be changed."); }
       await load();
+      await onChanged();
     } catch (failure) { setError(failure instanceof Error ? failure.message : "Assignment could not be changed."); }
     finally { setBusy(false); }
   }
