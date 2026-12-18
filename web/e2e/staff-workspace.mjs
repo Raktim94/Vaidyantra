@@ -250,7 +250,7 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     await page.getByLabel("Visit date").fill("2031-03-15");
     await page.getByLabel("Appointment", { exact: true }).selectOption(String((await booking.json()).id));
     await page.getByText(/Visit: Hari Example/).waitFor();
-    await page.getByLabel("Title").fill("Call the family about the rebooked visit");
+    await page.getByLabel("Title", { exact: true }).fill("Call the family about the rebooked visit");
     await page.getByLabel("Due", { exact: true }).fill(new Date(Date.now() + 86_400_000).toISOString().slice(0, 16));
     await page.getByRole("button", { name: "Create task" }).click();
     await page.getByText("Task created.").waitFor();
