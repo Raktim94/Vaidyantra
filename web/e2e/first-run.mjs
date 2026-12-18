@@ -115,6 +115,19 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await page.getByText("Patients on record").waitFor();
     await page.getByRole("heading", { name: "Appointments per day" }).waitFor();
 
+    // Nothing is public until the administrator opts in, and private fields never appear.
+    const publicUrl = new URL("/api/public/facility", page.url()).href;
+    assert.equal((await page.request.get(publicUrl)).status(), 404, "unlisted facility is not public");
+    await page.getByRole("tab", { name: "Organization", exact: true }).click();
+    await page.getByLabel(/Publish a public profile/).check();
+    await page.getByRole("button", { name: "Save hospital details" }).click();
+    await page.getByText("Hospital details saved.").waitFor();
+    const listed = await page.request.get(publicUrl);
+    assert.equal(listed.status(), 200);
+    const listedText = await listed.text();
+    assert(listedText.includes("Lakeside Clinic") && !listedText.includes("REG-123"), "public profile shows the name but not the registration number");
+    await page.getByRole("tab", { name: "Overview", exact: true }).click();
+
     // Department figures: a new install has departments but no visits, and says so.
     await page.getByRole("tab", { name: "Departments", exact: true }).click();
     await page.getByRole("heading", { name: "Department figures" }).waitFor();

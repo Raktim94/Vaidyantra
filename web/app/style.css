@@ -531,3 +531,17 @@ input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; min-hei
 label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { display: flex; align-items: center; gap: 10px; font-weight: 500; }
 fieldset:not(.plain) { border: 1px solid var(--line); border-radius: var(--radius-control); padding: 14px; min-width: 0; margin: 0; }
 fieldset:not(.plain) > legend { padding: 0 6px; font-weight: 600; }
+
+.listing-toggle { align-items: flex-start !important; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--canvas); }
+.listing-toggle small { display: block; margin-top: 2px; color: var(--secondary); font-weight: 400; }
+.public-page { min-height: 100vh; display: grid; grid-template-rows: auto 1fr auto; background: radial-gradient(800px 400px at 50% -10%, var(--brand-soft), transparent 70%), var(--canvas); }
+.public-top { display: flex; justify-content: space-between; align-items: center; padding: 20px 32px; }
+.public-main { max-width: 720px; width: 100%; margin: 0 auto; padding: 24px 20px 48px; }
+.public-card { display: grid; gap: 16px; padding: 32px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-2); }
+.public-card h1 { margin: 0; font-size: 34px; line-height: 1.1; }
+.public-card h2 { margin-top: 8px; }
+.public-card .chip-list small { color: var(--secondary); margin-left: 6px; }
+.public-card .cta { background: var(--brand); color: var(--surface); border-color: var(--brand); }
+.public-foot { text-align: center; padding: 24px; color: var(--muted); font-size: 12px; }
+@media (max-width: 540px) { .public-top { padding: 14px 16px; } .public-card { padding: 22px 18px; } .public-card h1 { font-size: 26px; } }
+@media (prefers-reduced-motion: no-preference) { .public-card { animation: rise .5s var(--ease-out) both; } }

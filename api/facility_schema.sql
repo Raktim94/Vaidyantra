@@ -5,6 +5,9 @@ ALTER TABLE staff_facility ADD COLUMN IF NOT EXISTS phone text CHECK (phone IS N
 ALTER TABLE staff_facility ADD COLUMN IF NOT EXISTS email text CHECK (email IS NULL OR length(email) <= 120);
 ALTER TABLE staff_facility ADD COLUMN IF NOT EXISTS registration_id text CHECK (registration_id IS NULL OR length(registration_id) <= 60);
 
+-- Off by default: nothing about the facility is public until an administrator turns this on.
+ALTER TABLE staff_facility ADD COLUMN IF NOT EXISTS public_listing boolean NOT NULL DEFAULT false;
+
 CREATE TABLE IF NOT EXISTS facility_departments (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     facility_id uuid NOT NULL REFERENCES staff_facility(id),

@@ -27,6 +27,7 @@ type facilityProfile struct {
 	Phone          string `json:"phone"`
 	Email          string `json:"email"`
 	RegistrationID string `json:"registrationId"`
+	PublicListing  bool   `json:"publicListing"`
 }
 
 type departmentInput struct {
@@ -112,8 +113,8 @@ func insertDepartments(ctx context.Context, tx pgx.Tx, facilityID string, items 
 func (a app) getFacility(w http.ResponseWriter, r *http.Request) {
 	principal := requestStaffPrincipal(r)
 	var profile facilityProfile
-	err := a.db.QueryRow(r.Context(), `SELECT COALESCE(name,''), COALESCE(facility_type,''), COALESCE(address,''), COALESCE(phone,''), COALESCE(email,''), COALESCE(registration_id,'') FROM staff_facility WHERE id=$1::text::uuid`, principal.FacilityID).
-		Scan(&profile.Name, &profile.Type, &profile.Address, &profile.Phone, &profile.Email, &profile.RegistrationID)
+	err := a.db.QueryRow(r.Context(), `SELECT COALESCE(name,''), COALESCE(facility_type,''), COALESCE(address,''), COALESCE(phone,''), COALESCE(email,''), COALESCE(registration_id,''), public_listing FROM staff_facility WHERE id=$1::text::uuid`, principal.FacilityID).
+		Scan(&profile.Name, &profile.Type, &profile.Address, &profile.Phone, &profile.Email, &profile.RegistrationID, &profile.PublicListing)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -156,12 +157,12 @@ func (a app) updateFacility(w http.ResponseWriter, r *http.Request) {
 	if !a.authorizeStaffWrite(w, r, tx, staffManage) {
 		return
 	}
-	if _, err = tx.Exec(r.Context(), `UPDATE staff_facility SET name=$2, facility_type=$3, address=$4, phone=$5, email=$6, registration_id=$7 WHERE id=$1::text::uuid`,
-		principal.FacilityID, profile.Name, nullable(profile.Type), nullable(profile.Address), nullable(profile.Phone), nullable(profile.Email), nullable(profile.RegistrationID)); err != nil {
+	if _, err = tx.Exec(r.Context(), `UPDATE staff_facility SET name=$2, facility_type=$3, address=$4, phone=$5, email=$6, registration_id=$7, public_listing=$8 WHERE id=$1::text::uuid`,
+		principal.FacilityID, profile.Name, nullable(profile.Type), nullable(profile.Address), nullable(profile.Phone), nullable(profile.Email), nullable(profile.RegistrationID), profile.PublicListing); err != nil {
 		databaseError(w, err)
 		return
 	}
-	if err = facilityAudit(r.Context(), tx, principal.StaffID, "facility.profile_updated", ""); err != nil {
+	if err = facilityAudit(r.Context(), tx, principal.StaffID, "facility.profile_updated", "public listing: "+map[bool]string{true: "on", false: "off"}[profile.PublicListing]); err != nil {
 		databaseError(w, err)
 		return
 	}
@@ -295,4 +296,45 @@ func activeNote(before, after bool) string {
 		return " (reactivated)"
 	}
 	return ""
+}
+
+// publicFacility is the only unauthenticated facility endpoint. It answers only after an
+// administrator has switched the public listing on, and it never includes staff, patients,
+// registration numbers, billing or stores. Everything else is a plain 404 so a closed
+// installation does not reveal that it exists.
+func (a app) publicFacility(w http.ResponseWriter, r *http.Request) {
+	var profile struct {
+		Name    string `json:"name"`
+		Type    string `json:"type"`
+		Address string `json:"address"`
+		Phone   string `json:"phone"`
+		Email   string `json:"email"`
+	}
+	var id string
+	err := a.db.QueryRow(r.Context(), `SELECT id::text, name, COALESCE(facility_type,''), COALESCE(address,''), COALESCE(phone,''), COALESCE(email,'')
+ FROM staff_facility WHERE singleton AND setup_completed_at IS NOT NULL AND public_listing AND name IS NOT NULL`).Scan(&id, &profile.Name, &profile.Type, &profile.Address, &profile.Phone, &profile.Email)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 404, "Not found.")
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	rows, err := a.db.Query(r.Context(), `SELECT name, kind FROM facility_departments WHERE facility_id=$1::uuid AND active AND kind NOT IN ('billing','stores','reception') ORDER BY lower(name)`, id)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	type service struct {
+		Name string `json:"name"`
+		Kind string `json:"kind"`
+	}
+	services, err := pgx.CollectRows(rows, pgx.RowToStructByPos[service])
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=60")
+	respond(w, 200, map[string]any{"profile": profile, "services": append([]service{}, services...), "timeZone": a.zone.String()})
 }

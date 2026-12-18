@@ -5,7 +5,7 @@ import { useT } from "../i18n";
 import { departmentKindNames, facilityTypeNames } from "./setup-wizard";
 
 export type Department = { id: number; name: string; kind: string; active: boolean; members: number };
-type Profile = { name: string; type: string; address: string; phone: string; email: string; registrationId: string };
+type Profile = { name: string; type: string; address: string; phone: string; email: string; registrationId: string; publicListing: boolean };
 type Facility = { profile: Profile; departments: Department[]; operatingTimeZone: string };
 
 async function send(method: string, path: string, csrf: string, body: unknown) {
@@ -70,6 +70,7 @@ export function Organization({ csrf, onExpired, onChanged, onViewTeam }: { csrf:
         <label>{t("Phone (optional)")}<input type="tel" maxLength={40} value={profile.phone} onChange={(event) => set("phone")(event.target.value)} /></label>
         <label>{t("Contact email (optional)")}<input type="email" maxLength={120} value={profile.email} onChange={(event) => set("email")(event.target.value)} /></label>
         <label>{t("Registration number (optional)")}<input maxLength={60} value={profile.registrationId} onChange={(event) => set("registrationId")(event.target.value)} /></label>
+        <label className="listing-toggle"><input type="checkbox" checked={profile.publicListing} onChange={(event) => setProfile({ ...profile, publicListing: event.target.checked })} /><span>{t("Publish a public profile")}<small>{t("Shows the name, type, address, phone, email and clinical departments at /find/ to anyone. Staff, patients and registration numbers are never shown. Off by default.")}</small></span></label>
         <p className="help">{t("Time zone")}: {facility.operatingTimeZone}. {t("Appointments, queues and stock dates all use this zone. It is fixed in this version and cannot be changed here.")}</p>
         <div className="row-actions"><button disabled={busy}>{t("Save hospital details")}</button></div>
       </form>
