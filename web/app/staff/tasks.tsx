@@ -6,7 +6,7 @@ import { facilityClock, patientLabel, services, type Appointment, type Schedulin
 import { PersonSelect, useDirectory } from "./directory";
 import { useT } from "../i18n";
 
-type Task = { id: number; kind: string; title: string; appointmentId: number | null; ownerStaffId: string; pendingOwnerId: string | null; escalationStaffId: string | null; status: string; dueAt: string; overdue: boolean; escalatedAt: string | null; evidence: string | null; version: number };
+type Task = { id: number; kind: string; title: string; appointmentId: number | null; ownerStaffId: string; pendingOwnerId: string | null; escalationStaffId: string | null; status: string; dueAt: string; overdue: boolean; escalatedAt: string | null; evidence: string | null; version: number; visit?: { alias: string; fullName?: string; service: string; startsAt: string; status: string } };
 type Intent = { id: number; taskId: number; purpose: string; state: string; attempts: number; reviewCycle: number };
 
 const words = (value: string) => value.replaceAll("_", " ");
@@ -30,7 +30,7 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
   const [appointmentId, setAppointmentId] = useState("");
   const [visitDate, setVisitDate] = useState("");
   const [visitPickerOpen, setVisitPickerOpen] = useState(false);
-  const policy = useResource<SchedulingPolicy>(visitPickerOpen ? "scheduling-policy" : null, 0);
+  const policy = useResource<SchedulingPolicy>("scheduling-policy", 0);
   const date = visitDate || policy.data?.today;
   const visits = useResource<Appointment[]>(visitPickerOpen && date ? "appointments?date=" + date : null, 0);
   const options = visits.data?.filter(visit => visit.instance === instance) ?? [];
@@ -119,6 +119,7 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
       {tasks.length === 0 ? <p>{t("No tasks.")}</p> : <ul>{tasks.map((task) => {
         const owner = task.ownerStaffId === staffId, offered = task.pendingOwnerId === staffId, open = task.status === "open";
         return <li key={task.id}><strong>{task.title}</strong> · {t(words(task.kind))} · {t(task.status)} · {t("due")} {new Date(task.dueAt).toLocaleString()}{task.overdue ? " (" + t("overdue") + ")" : ""}
+          {task.visit && <span> · {t("Visit")}: {patientLabel(task.visit)} · {t(services[task.visit.service as keyof typeof services] ?? task.visit.service)} · {clock ? clock.event(new Date(task.visit.startsAt)) : new Date(task.visit.startsAt).toISOString()} · {t(words(task.visit.status))}</span>}
           {" "}· {t("owner")} {owner ? t("you") : nameOf(task.ownerStaffId)} · {t("escalation contact")} {task.escalationStaffId ? nameOf(task.escalationStaffId) : t("none")}{task.pendingOwnerId && <> · {t("offered to")} {offered ? t("you") : nameOf(task.pendingOwnerId)}</>}{task.escalatedAt && <> · {t("escalated")}</>}{task.evidence && <> · {task.evidence}</>}
           {open && <>
             {owner && !task.pendingOwnerId && <button className="secondary" disabled={busy || !receiver.trim()} onClick={() => act(task, "handoff", "Handoff offered. You stay accountable until it is accepted.", { targetStaffId: receiver.trim() })}>{t("Offer handoff")}</button>}
