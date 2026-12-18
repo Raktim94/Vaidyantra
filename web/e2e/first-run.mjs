@@ -220,6 +220,8 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await assignments.getByLabel("Assignment department").selectOption({ label: "Outpatient" });
     await assignments.getByRole("button", { name: "Add assignment" }).click();
     await assignments.getByText("Doctor · Outpatient").waitFor();
+    await assignments.getByRole("listitem").filter({ hasText: "Doctor · Outpatient" }).getByText("This assignment can access visits in the selected department, subject to its role.").waitFor();
+    await assignments.getByRole("listitem").filter({ hasText: "Receptionist · Reception" }).getByText("Department selection does not limit this role's other permissions in the current version.").waitFor();
     await assignments.getByRole("button", { name: "Close", exact: true }).click();
 
     // Setup is closed; the next visitor sees sign-in.
