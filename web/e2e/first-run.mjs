@@ -192,6 +192,12 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await resetForm.getByRole("button", { name: "Reset and sign them out" }).click();
     await team.getByRole("status").filter({ hasText: "Password reset." }).waitFor();
     assert.equal(await resetForm.count(), 0);
+    const resetDetails = team.getByRole("region", { name: "Reset sign-in details" });
+    await resetDetails.getByText("temporary pass 1", { exact: true }).waitFor();
+    await team.getByRole("button", { name: "Refresh", exact: true }).click();
+    await resetDetails.getByText("temporary pass 1", { exact: true }).waitFor();
+    await resetDetails.getByRole("button", { name: "Hide reset details" }).click();
+    assert.equal(await resetDetails.count(), 0);
 
     await page.route("**/api/staff/accounts/*/assignments", route => route.fulfill({ status: 503 }), { times: 1 });
     await ravi.getByRole("button", { name: "Assignments", exact: true }).click();
