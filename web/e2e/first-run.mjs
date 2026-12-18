@@ -126,8 +126,11 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     assert(arrivalRequests > requestsBeforeRetry);
 
     // Departments from setup are listed; the administrator can add and switch them off.
+    await page.route("**/api/facility", route => route.fulfill({ status: 503 }), { times: 1 });
     await page.getByRole("tab", { name: "Organization", exact: true }).click();
     const organization = page.getByRole("tabpanel", { name: "Organization", exact: true });
+    await organization.getByRole("alert").filter({ hasText: "The hospital settings could not be loaded." }).waitFor();
+    await organization.getByRole("button", { name: "Retry", exact: true }).click();
     await organization.getByRole("cell", { name: "Day Care", exact: true }).waitFor();
     assert.equal(await organization.getByLabel("Hospital or clinic name").inputValue(), "Lakeside Clinic");
     await organization.getByLabel("Contact email (optional)").fill("hello@lakeside.example");

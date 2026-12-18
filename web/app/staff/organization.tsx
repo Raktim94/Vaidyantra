@@ -23,17 +23,24 @@ export function Organization({ csrf, onExpired, onChanged }: { csrf: string; onE
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [added, setAdded] = useState({ name: "", kind: "outpatient" });
   const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(null);
 
   async function load() {
     const response = await fetch("/api/facility", { cache: "no-store" });
     if (response.status === 401) { onExpired(); return; }
-    if (!response.ok) { setError(t("The hospital settings could not be loaded.")); return; }
+    if (!response.ok) throw new Error(t("The hospital settings could not be loaded."));
     const value = (await response.json()) as Facility;
     setFacility(value); setProfile(value.profile);
   }
-  useEffect(() => { void load(); }, []);
+  async function loadInitial() {
+    setLoading(true); setError("");
+    try { await load(); }
+    catch { setError(t("The hospital settings could not be loaded.")); }
+    finally { setLoading(false); }
+  }
+  useEffect(() => { void loadInitial(); }, []);
   async function act(work: () => Promise<void>, done: string) {
     setBusy(true); setError(""); setNotice("");
     try { await work(); setNotice(done); await load(); onChanged?.(); return true; }
@@ -54,7 +61,7 @@ export function Organization({ csrf, onExpired, onChanged }: { csrf: string; onE
     <h2 id="organization-heading">{t("Organization")}</h2>
     {error && <p role="alert" className="error">{error}</p>}
     {notice && <p role="status" className="success">{notice}</p>}
-    {!facility || !profile ? <p role="status">{t("Loading hospital settings…")}</p> : <>
+    {!facility || !profile ? (loading ? <p role="status">{t("Loading hospital settings…")}</p> : <button type="button" className="secondary" onClick={() => void loadInitial()}>{t("Retry")}</button>) : <>
       <h3>{t("Hospital details")}</h3>
       <form className="auth-card" onSubmit={saveProfile}>
         <label>{t("Hospital or clinic name")}<input value={profile.name} maxLength={120} onChange={(event) => set("name")(event.target.value)} required /></label>
