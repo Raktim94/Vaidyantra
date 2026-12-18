@@ -231,6 +231,16 @@ func TestFirstRunSetupAndStaffManagement(t *testing.T) {
 	if strings.Contains(secondary.Body.String(), `"username":"ravi"`) {
 		t.Fatal("primary role filter must not include secondary assignments")
 	}
+	anyAssignment := do("GET", "/api/staff/accounts?search=ravi&role=doctor&department="+strconv.FormatInt(opd, 10)+"&assignmentScope=any", "", admin, "")
+	expect(anyAssignment, 200)
+	if !strings.Contains(anyAssignment.Body.String(), `"username":"ravi"`) {
+		t.Fatal("active secondary assignment should match both filters")
+	}
+	wrongPair := do("GET", "/api/staff/accounts?search=ravi&role=doctor&department=none&assignmentScope=any", "", admin, "")
+	expect(wrongPair, 200)
+	if strings.Contains(wrongPair.Body.String(), `"username":"ravi"`) {
+		t.Fatal("role and department must match the same assignment")
+	}
 	withoutDepartment := do("GET", "/api/staff/accounts?search=batch&department=none&offset=50", "", admin, "")
 	expect(withoutDepartment, 200)
 	var unassigned []accountEntry
@@ -238,6 +248,7 @@ func TestFirstRunSetupAndStaffManagement(t *testing.T) {
 		t.Fatal("department filter must apply before pagination")
 	}
 	expect(do("GET", "/api/staff/accounts?role=invalid", "", admin, ""), 400)
+	expect(do("GET", "/api/staff/accounts?assignmentScope=invalid", "", admin, ""), 400)
 	expect(do("GET", "/api/staff/accounts?department=-1", "", admin, ""), 400)
 	expect(do("GET", "/api/staff/accounts?offset=-1", "", admin, ""), 400)
 	login := do("POST", "/api/staff/login", `{"username":"RAVI","password":"temporary pass 1"}`, nil, "")
@@ -258,6 +269,11 @@ func TestFirstRunSetupAndStaffManagement(t *testing.T) {
 	expect(do("POST", "/api/patients", `{"code":"9985"}`, ravi, csrfOf(ravi)), 403) // doctor cannot write as receptionist
 	expect(do("GET", "/api/staff/accounts", "", ravi, ""), 403)
 	expect(do("DELETE", "/api/staff/accounts/"+made.StaffID+"/assignments/"+added.ID, "", admin, csrf), 204)
+	retired := do("GET", "/api/staff/accounts?search=ravi&role=doctor&assignmentScope=any", "", admin, "")
+	expect(retired, 200)
+	if strings.Contains(retired.Body.String(), `"username":"ravi"`) {
+		t.Fatal("retired assignments must not match")
+	}
 	expect(do("GET", "/api/staff/session", "", ravi, ""), 401) // retired assignment cannot keep its session
 	var auditCount int
 	if err := db.QueryRow(ctx, `SELECT count(*) FROM staff_assignment_audit WHERE target_staff_id=$1::text::uuid`, made.StaffID).Scan(&auditCount); err != nil || auditCount != 2 {
