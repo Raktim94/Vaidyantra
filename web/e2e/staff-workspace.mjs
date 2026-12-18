@@ -263,6 +263,8 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     await page.getByText(/You stay accountable until it is accepted/).waitFor();
     await task.getByText("owner you").waitFor();
     await task.getByText(/offered to Second demo receptionist/).waitFor();
+    await task.getByText("Task history", { exact: true }).click();
+    await task.getByText(/handoff offered · .* → Second demo receptionist/).waitFor();
     assert.deepEqual(await page.getByLabel("Colleague for handoff or escalation").locator("option").allTextContents(), ["Choose a colleague", "Second demo receptionist"]);
 
     await otherPage.getByRole("button", { name: "Load tasks" }).click();
