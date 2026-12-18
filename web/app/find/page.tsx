@@ -32,8 +32,8 @@ export default function PublicProfile() {
         </dl>
         <h2>{t("Services and departments")}</h2>
         {state.services.length ? <ul className="chip-list" aria-label={t("Services and departments")}>{state.services.map((s) => <li key={s.name}>{s.name}{t(departmentKindNames[s.kind] ?? "Other") !== s.name && <small>{t(departmentKindNames[s.kind] ?? "Other")}</small>}</li>)}</ul> : <p className="help">{t("No departments are listed yet.")}</p>}
-        <p className="help">{t("Online booking is not available yet. Call or write to the facility to book an appointment.")}</p>
-        {state.profile.phone && <p><a className="button-link cta" href={`tel:${state.profile.phone.replace(/[^0-9+]/g, "")}`}>{t("Call to book")}</a></p>}
+        <p className="help">{t("Create an account to ask for an appointment. The clinic replies with a confirmed time; nothing is booked until then.")}</p>
+        <p><a className="button-link cta" href="/account/">{t("Request an appointment")}</a>{state.profile.phone && <> <a className="button-link" href={`tel:${state.profile.phone.replace(/[^0-9+]/g, "")}`}>{t("Call to book")}</a></>}</p>
       </article>}
     </main>
     <footer className="public-foot">{t("Information supplied by the facility. In an emergency, call your local emergency number.")}</footer>

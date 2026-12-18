@@ -72,7 +72,10 @@ var assignmentSchema string
 //go:embed lab_recollection_schema.sql
 var labRecollectionSchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema
+//go:embed customer_schema.sql
+var customerSchema string
+
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -282,6 +285,18 @@ func (a app) routes() *http.ServeMux {
 			mux.HandleFunc("PUT /api/facility", a.requireStaff(staffManage, a.updateFacility))
 			mux.HandleFunc("POST /api/facility/departments", a.requireStaff(staffManage, a.createDepartment))
 			mux.HandleFunc("PATCH /api/facility/departments/{id}", a.requireStaff(staffManage, a.updateDepartment))
+			mux.HandleFunc("POST /api/customer/register", a.customerRegister)
+			mux.HandleFunc("POST /api/customer/login", a.customerLogin)
+			mux.HandleFunc("POST /api/customer/logout", a.requireCustomer(a.customerLogout))
+			mux.HandleFunc("GET /api/customer/me", a.requireCustomer(a.customerMe))
+			mux.HandleFunc("GET /api/customer/dependents", a.requireCustomer(a.customerDependents))
+			mux.HandleFunc("POST /api/customer/dependents", a.requireCustomer(a.customerAddDependent))
+			mux.HandleFunc("DELETE /api/customer/dependents/{id}", a.requireCustomer(a.customerRemoveDependent))
+			mux.HandleFunc("GET /api/customer/booking-requests", a.requireCustomer(a.customerBookingRequests))
+			mux.HandleFunc("POST /api/customer/booking-requests", a.requireCustomer(a.customerCreateBookingRequest))
+			mux.HandleFunc("POST /api/customer/booking-requests/{id}/cancel", a.requireCustomer(a.customerCancelBookingRequest))
+			mux.HandleFunc("GET /api/booking-requests", a.requireStaff(receptionRead, a.listBookingRequests))
+			mux.HandleFunc("POST /api/booking-requests/{id}/decision", a.requireStaff(receptionWrite, a.decideBookingRequest))
 		}
 		if a.demoSignIn {
 			mux.HandleFunc("GET /api/staff/demo-accounts", a.demoAccounts)

@@ -545,3 +545,9 @@ fieldset:not(.plain) > legend { padding: 0 6px; font-weight: 600; }
 .public-foot { text-align: center; padding: 24px; color: var(--muted); font-size: 12px; }
 @media (max-width: 540px) { .public-top { padding: 14px 16px; } .public-card { padding: 22px 18px; } .public-card h1 { font-size: 26px; } }
 @media (prefers-reduced-motion: no-preference) { .public-card { animation: rise .5s var(--ease-out) both; } }
+.request-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.request-list li { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-control); display: grid; gap: 6px; }
+.request-list p { margin: 0; }
+.status { font-weight: 650; }
+.status-confirmed { color: var(--success, #1a7f4b); }
+.status-declined, .status-cancelled { color: var(--secondary); }

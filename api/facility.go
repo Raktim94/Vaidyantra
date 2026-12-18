@@ -321,12 +321,13 @@ func (a app) publicFacility(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT name, kind FROM facility_departments WHERE facility_id=$1::uuid AND active AND kind NOT IN ('billing','stores','reception') ORDER BY lower(name)`, id)
+	rows, err := a.db.Query(r.Context(), `SELECT id, name, kind FROM facility_departments WHERE facility_id=$1::uuid AND active AND kind NOT IN ('billing','stores','reception') ORDER BY lower(name)`, id)
 	if err != nil {
 		databaseError(w, err)
 		return
 	}
 	type service struct {
+		ID   int64  `json:"id"`
 		Name string `json:"name"`
 		Kind string `json:"kind"`
 	}

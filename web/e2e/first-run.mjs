@@ -126,6 +126,36 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     assert.equal(listed.status(), 200);
     const listedText = await listed.text();
     assert(listedText.includes("Lakeside Clinic") && !listedText.includes("REG-123"), "public profile shows the name but not the registration number");
+    // A patient creates an account, adds a dependent and asks for a visit; reception answers it.
+    const patientContext = await browser.newContext();
+    const patientPage = await patientContext.newPage();
+    await patientPage.goto(new URL("/account/", page.url()).href);
+    await patientPage.getByRole("button", { name: "New here? Create an account" }).click();
+    await patientPage.getByLabel("Your name").fill("Nila Roy");
+    await patientPage.getByLabel("Email").fill("nila@example.test");
+    await patientPage.getByLabel("Password", { exact: true }).fill("a long patient password");
+    await patientPage.getByRole("button", { name: "Create account" }).click();
+    await patientPage.getByRole("heading", { name: /Hello, Nila Roy/ }).waitFor();
+    await patientPage.getByLabel("Name", { exact: true }).fill("Tiya Roy");
+    await patientPage.getByLabel("Date of birth").fill("2019-03-04");
+    await patientPage.getByRole("button", { name: "Add family member" }).click();
+    await patientPage.getByText("Family member added.").waitFor();
+    await patientPage.getByLabel("Who is it for?").selectOption({ label: "Tiya Roy" });
+    await patientPage.getByLabel("Preferred date").fill(new Date(Date.now() + 86400000).toLocaleDateString("en-CA"));
+    await patientPage.getByLabel("Reason for the visit").fill("Fever since yesterday");
+    await patientPage.getByRole("button", { name: "Send request" }).click();
+    await patientPage.getByText("Waiting for the clinic").waitFor();
+    await page.getByRole("tab", { name: "Online requests", exact: true }).click();
+    const online = page.getByRole("tabpanel", { name: "Online requests", exact: true });
+    await online.getByText("Fever since yesterday").waitFor();
+    await online.getByLabel("Reply to the patient").fill("Tomorrow 10:30, bring the vaccination card");
+    await online.getByRole("button", { name: "Confirm", exact: true }).click();
+    await online.getByText("No requests are waiting.").waitFor();
+    await patientPage.reload();
+    await patientPage.getByText("Confirmed", { exact: true }).waitFor();
+    await patientPage.getByText(/bring the vaccination card/).waitFor();
+    assert.equal((await patientPage.request.get(new URL("/api/booking-requests", page.url()).href)).status(), 401, "a patient session cannot read the reception list");
+    await patientContext.close();
     await page.getByRole("tab", { name: "Overview", exact: true }).click();
 
     // Department figures: a new install has departments but no visits, and says so.
