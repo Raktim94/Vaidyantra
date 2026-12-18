@@ -257,6 +257,7 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     await page.getByRole("button", { name: "Load tasks" }).click();
     const task = page.getByRole("listitem").filter({ hasText: "Call the family about the rebooked visit" });
     await task.waitFor();
+    await task.getByText(/Visit: Hari Example · Demo Patient 6644/).waitFor();
     await page.getByLabel("Colleague for handoff or escalation").selectOption({ label: "Second demo receptionist" });
     await task.getByRole("button", { name: "Offer handoff" }).click();
     await page.getByText(/You stay accountable until it is accepted/).waitFor();
@@ -266,6 +267,7 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
 
     await otherPage.getByRole("button", { name: "Load tasks" }).click();
     const offered = otherPage.getByRole("listitem").filter({ hasText: "Call the family about the rebooked visit" });
+    await offered.getByText(/Visit: Hari Example · Demo Patient 6644/).waitFor();
     await offered.getByText(/offered to you/).waitFor();
     await offered.getByRole("button", { name: "Accept" }).click();
     await otherPage.getByText(/You are now accountable/).waitFor();

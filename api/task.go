@@ -151,6 +151,19 @@ func (a app) createTask(w http.ResponseWriter, r *http.Request) {
 	respond(w, 201, created)
 }
 
+type taskVisit struct {
+	Alias    string    `json:"alias"`
+	FullName *string   `json:"fullName,omitempty"`
+	Service  string    `json:"service"`
+	StartsAt time.Time `json:"startsAt"`
+	Status   string    `json:"status"`
+}
+
+type listedTask struct {
+	workTask
+	Visit *taskVisit `json:"visit,omitempty"`
+}
+
 // Lists open work first. ?mine=1 limits to tasks the caller owns, has been
 // offered, or is the escalation contact for.
 func (a app) listTasks(w http.ResponseWriter, r *http.Request) {
@@ -163,19 +176,35 @@ func (a app) listTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	me := requestStaffPrincipal(r).StaffID
-	rows, err := a.db.Query(r.Context(), `SELECT `+taskColumns+` FROM work_tasks t JOIN demo_instance d ON d.id=t.instance_id WHERE t.status=$1
+	rows, err := a.db.Query(r.Context(), `SELECT `+taskColumns+`, p.alias, p.full_name, a.service, a.starts_at, a.status FROM work_tasks t JOIN demo_instance d ON d.id=t.instance_id LEFT JOIN appointments a ON a.id=t.appointment_id LEFT JOIN patients p ON p.id=a.patient_id WHERE t.status=$1
  AND ($2::text<>'1' OR $3::text IN (t.owner_staff_id::text, COALESCE(t.pending_owner_id::text,''), COALESCE(t.escalation_staff_id::text,'')))
  ORDER BY t.due_at,t.id LIMIT 200`, status, r.URL.Query().Get("mine"), me)
 	if err != nil {
 		databaseError(w, err)
 		return
 	}
-	data, err := pgx.CollectRows(rows, pgx.RowToStructByPos[workTask])
-	if err != nil {
+	defer rows.Close()
+	data := []listedTask{}
+	for rows.Next() {
+		var entry listedTask
+		var alias, name, service, status *string
+		var startsAt *time.Time
+		t := &entry.workTask
+		err = rows.Scan(&t.ID, &t.Kind, &t.Title, &t.AppointmentID, &t.OriginStaffID, &t.OwnerStaffID, &t.PendingOwnerID, &t.EscalationStaffID, &t.Status, &t.DueAt, &t.Overdue, &t.EscalatedAt, &t.Evidence, &t.Version, &t.CreatedAt, &alias, &name, &service, &startsAt, &status)
+		if err != nil {
+			databaseError(w, err)
+			return
+		}
+		if alias != nil && service != nil && startsAt != nil && status != nil {
+			entry.Visit = &taskVisit{Alias: *alias, FullName: name, Service: *service, StartsAt: *startsAt, Status: *status}
+		}
+		data = append(data, entry)
+	}
+	if err = rows.Err(); err != nil {
 		databaseError(w, err)
 		return
 	}
-	respond(w, 200, append([]workTask{}, data...))
+	respond(w, 200, data)
 }
 
 // One transition per request, applied against the version the caller saw.
