@@ -131,7 +131,7 @@ export function SetupWizard({ onDone }: { onDone: () => void }) {
         {templates.map((item) => <label key={item.name} className="check"><input type="checkbox" checked={has(item.name)} onChange={(event) => setDraft((current) => ({ ...current, departments: event.target.checked ? [...current.departments, item] : current.departments.filter((entry) => entry.name.toLowerCase() !== item.name.toLowerCase()) }))} />{t(item.name)}</label>)}
       </fieldset>
       {draft.departments.filter((item) => !templates.some((entry) => entry.name.toLowerCase() === item.name.toLowerCase())).length > 0 && <ul className="chips" aria-label={t("Your own departments")}>
-        {draft.departments.filter((item) => !templates.some((entry) => entry.name.toLowerCase() === item.name.toLowerCase())).map((item) => <li key={item.name}>{item.name} <button type="button" className="secondary" aria-label={`${t("Remove")} ${item.name}`} onClick={() => setDraft((current) => ({ ...current, departments: current.departments.filter((entry) => entry !== item) }))}>×</button></li>)}
+        {draft.departments.filter((item) => !templates.some((entry) => entry.name.toLowerCase() === item.name.toLowerCase())).map((item) => <li key={item.name}>{item.name} <label>{t("Kind")}<select aria-label={`${t("Kind for")} ${item.name}`} value={item.kind} onChange={(event) => setDraft((current) => ({ ...current, departments: current.departments.map((entry) => entry === item ? { ...entry, kind: event.target.value } : entry) }))}>{Object.entries(departmentKindNames).map(([id, name]) => <option key={id} value={id}>{t(name)}</option>)}</select></label> <button type="button" className="secondary" aria-label={`${t("Remove")} ${item.name}`} onClick={() => setDraft((current) => ({ ...current, departments: current.departments.filter((entry) => entry !== item) }))}>×</button></li>)}
       </ul>}
       <div className="inline-fields">
         <label>{t("Another department")}<input value={custom.name} maxLength={60} onChange={(event) => setCustom({ ...custom, name: event.target.value })} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addCustom(); } }} /></label>
@@ -159,7 +159,7 @@ export function SetupWizard({ onDone }: { onDone: () => void }) {
         </section>
         <section aria-labelledby="review-departments">
           <div className="wizard-review-heading"><h3 id="review-departments">{t("Departments")}</h3><button type="button" className="secondary" onClick={() => go(4)}>{t("Edit departments")}</button></div>
-          <p>{draft.departments.length ? draft.departments.map((item) => item.name).join(", ") : t("None yet")}</p>
+          {draft.departments.length ? <ul>{draft.departments.map((item) => <li key={item.name}>{item.name} · {t(departmentKindNames[item.kind] ?? "Other")}</li>)}</ul> : <p>{t("None yet")}</p>}
         </section>
       </div>
       <p className="help">{t("Creating the administrator signs you in and closes setup for good.")}</p>

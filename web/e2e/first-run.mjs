@@ -83,11 +83,12 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await page.getByRole("checkbox", { name: "Laboratory" }).check();
     await page.getByLabel("Another department").fill("Day Care");
     await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByLabel("Kind for Day Care").selectOption("inpatient");
     await page.getByRole("button", { name: "Next" }).click();
 
     // Review shows what will be created; going back keeps the entries.
     await page.getByRole("heading", { name: "Review" }).waitFor();
-    await page.getByText("Reception, Outpatient, Laboratory, Day Care").waitFor();
+    await page.getByRole("listitem").filter({ hasText: "Day Care · Inpatient" }).waitFor();
     await page.getByText("Lakeside Clinic · Hospital").waitFor();
     await page.getByText("REG-123").waitFor();
     assert.equal(await page.getByRole("progressbar", { name: "Setup progress" }).getAttribute("value"), "6");
@@ -134,7 +135,7 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await organization.getByRole("alert").filter({ hasText: "The hospital settings could not be loaded." }).waitFor();
     await page.unroute("**/api/facility", failFacility);
     await organization.getByRole("button", { name: "Retry", exact: true }).click();
-    await organization.getByRole("cell", { name: "Day Care", exact: true }).waitFor();
+    await organization.getByRole("row").filter({ hasText: "Day Care" }).getByRole("cell", { name: "Inpatient", exact: true }).waitFor();
     assert.equal(await organization.getByLabel("Hospital or clinic name").inputValue(), "Lakeside Clinic");
     await organization.getByLabel("Contact email (optional)").fill("hello@lakeside.example");
     await organization.getByRole("button", { name: "Save hospital details" }).click();
