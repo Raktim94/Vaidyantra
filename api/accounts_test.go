@@ -236,7 +236,14 @@ func TestFirstRunSetupAndStaffManagement(t *testing.T) {
 	if !strings.Contains(anyAssignment.Body.String(), `"username":"ravi"`) {
 		t.Fatal("active secondary assignment should match both filters")
 	}
-	wrongPair := do("GET", "/api/staff/accounts?search=ravi&role=doctor&department=none&assignmentScope=any", "", admin, "")
+	allRaviAssignments := do("GET", "/api/staff/accounts?search=ravi&assignmentScope=any", "", admin, "")
+	var matchingAccounts []accountEntry
+	if allRaviAssignments.Code != 200 || json.Unmarshal(allRaviAssignments.Body.Bytes(), &matchingAccounts) != nil || len(matchingAccounts) != 1 {
+		t.Fatal("multiple matching assignments must not duplicate an account")
+	}
+	// One assignment matches the role, another matches the department, but neither matches both.
+	exec(`INSERT INTO staff_grants(staff_id,facility_id,role,department_id,is_primary) SELECT staff_id,facility_id,'nurse',NULL,false FROM staff_grants WHERE id='` + added.ID + `'`)
+	wrongPair := do("GET", "/api/staff/accounts?search=ravi&role=receptionist&department=none&assignmentScope=any", "", admin, "")
 	expect(wrongPair, 200)
 	if strings.Contains(wrongPair.Body.String(), `"username":"ravi"`) {
 		t.Fatal("role and department must match the same assignment")
