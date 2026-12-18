@@ -16,7 +16,7 @@ async function send(method: string, path: string, csrf: string, body: unknown) {
 }
 
 // Administrator-only: the hospital's profile and its departments. Changes are audited on the server.
-export function Organization({ csrf, onExpired, onChanged }: { csrf: string; onExpired: () => void; onChanged?: () => void }) {
+export function Organization({ csrf, onExpired, onChanged, onViewTeam }: { csrf: string; onExpired: () => void; onChanged?: () => void; onViewTeam: (id: number) => void }) {
   const { t } = useT();
   const [facility, setFacility] = useState<Facility | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -85,7 +85,7 @@ export function Organization({ csrf, onExpired, onChanged }: { csrf: string; onE
               <button disabled={busy}>{t("Save")}</button><button type="button" className="secondary" onClick={() => setRenaming(null)}>{t("Cancel")}</button></form>
             : item.name}</td>
           <td>{t(departmentKindNames[item.kind] ?? "Other")}</td>
-          <td>{item.members}</td>
+          <td>{item.members} <button type="button" className="secondary" aria-label={`${t("View staff in")} ${item.name}`} onClick={() => onViewTeam(item.id)}>{t("View staff")}</button></td>
           <td>{item.active ? t("Active") : t("Switched off")}</td>
           <td><div className="row-actions">
             <button type="button" className="secondary" disabled={busy} onClick={() => setRenaming({ id: item.id, name: item.name })}>{t("Rename")}</button>

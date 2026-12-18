@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useT } from "../i18n";
 import { roleSummary } from "./sign-in";
 import { ChangePassword } from "./auth";
@@ -25,9 +25,10 @@ async function send(method: string, path: string, csrf: string, body: unknown) {
   throw new Error(issue?.error ?? "That change could not be saved.");
 }
 
-export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string; me: string; onExpired: () => void; onPasswordChanged: () => void }) {
+export function Team({ csrf, me, departmentRequest, onExpired, onPasswordChanged }: { csrf: string; me: string; departmentRequest: { id: number } | null; onExpired: () => void; onPasswordChanged: () => void }) {
   const { t } = useT();
   const [accounts, setAccounts] = useState<Account[] | null>(null);
+  const loadVersion = useRef(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(true);
@@ -46,20 +47,31 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
   const [created, setCreated] = useState<{ username: string; password: string } | null>(null);
   const [reset, setReset] = useState<{ id: string; name: string; username: string; password: string } | null>(null);
   const [resetDetails, setResetDetails] = useState<{ username: string; password: string } | null>(null);
-  async function load(pageOffset = offset, query = appliedSearch, role = appliedRole, department = appliedDepartment, scope = appliedScope) {
+  async function load(pageOffset = offset, query = appliedSearch, role = appliedRole, department = appliedDepartment, scope = appliedScope, version = ++loadVersion.current) {
     const response = await fetch(`/api/staff/accounts?${new URLSearchParams({ offset: String(pageOffset), search: query, role, department, assignmentScope: scope })}`, { cache: "no-store" });
+    if (version !== loadVersion.current) return;
     if (response.status === 401) { onExpired(); return; }
     if (!response.ok) { setError("The team list could not be loaded."); return; }
-    setAccounts(await response.json()); setOffset(pageOffset); setAppliedSearch(query); setAppliedRole(role); setAppliedDepartment(department); setAppliedScope(scope);
+    const result = await response.json();
+    if (version !== loadVersion.current) return;
+    setAccounts(result); setOffset(pageOffset); setAppliedSearch(query); setAppliedRole(role); setAppliedDepartment(department); setAppliedScope(scope);
     const facility = await fetch("/api/facility", { cache: "no-store" });
-    if (facility.ok) setDepartments(((await facility.json()) as { departments: Dept[] }).departments);
+    if (facility.ok) { const data = (await facility.json()) as { departments: Dept[] }; if (version === loadVersion.current) setDepartments(data.departments); }
   }
   useEffect(() => { void changePage(0, ""); }, []);
+  useEffect(() => {
+    if (!departmentRequest) return;
+    const department = String(departmentRequest.id);
+    setSearch(""); setRoleFilter(""); setDepartmentFilter(department); setScopeFilter("any");
+    setAccounts(null); setOffset(0); setAppliedSearch(""); setAppliedRole(""); setAppliedDepartment(department); setAppliedScope("any");
+    void changePage(0, "", "", department, "any");
+  }, [departmentRequest]);
   async function changePage(pageOffset: number, query = appliedSearch, role = appliedRole, department = appliedDepartment, scope = appliedScope) {
+    const version = ++loadVersion.current;
     setBusy(true); setError("");
-    try { await load(pageOffset, query, role, department, scope); }
-    catch { setError("The team list could not be loaded."); }
-    finally { setBusy(false); }
+    try { await load(pageOffset, query, role, department, scope, version); }
+    catch { if (version === loadVersion.current) setError("The team list could not be loaded."); }
+    finally { if (version === loadVersion.current) setBusy(false); }
   }
   async function act(work: () => Promise<void>, done: string) {
     setBusy(true); setError(""); setNotice("");
