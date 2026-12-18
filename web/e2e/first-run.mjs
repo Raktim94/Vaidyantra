@@ -224,6 +224,13 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await assignments.getByRole("listitem").filter({ hasText: "Doctor · Outpatient" }).getByText("This assignment can access visits in the selected department, subject to its role.").waitFor();
     await assignments.getByRole("listitem").filter({ hasText: "Receptionist · Reception" }).getByText("Department selection does not limit this role's other permissions in the current version.").waitFor();
     await assignments.getByRole("button", { name: "Close", exact: true }).click();
+    // Navigate from a department to people with any active assignment there.
+    await page.getByRole("tab", { name: "Organization", exact: true }).click();
+    await organization.getByRole("button", { name: "View staff in Outpatient" }).click();
+    await team.getByRole("cell", { name: "ravi", exact: true }).waitFor();
+    assert.equal(await team.getByLabel("Assignment scope").inputValue(), "any");
+    assert.equal(await team.getByLabel("Role filter").inputValue(), "");
+    assert.equal(await team.getByLabel("Department filter").locator("option:checked").textContent(), "Outpatient");
     await team.getByLabel("Assignment scope").selectOption("any");
     await team.getByLabel("Role filter").selectOption("doctor");
     await team.getByLabel("Department filter").selectOption({ label: "Outpatient" });

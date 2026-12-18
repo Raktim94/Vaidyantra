@@ -25,7 +25,7 @@ async function send(method: string, path: string, csrf: string, body: unknown) {
   throw new Error(issue?.error ?? "That change could not be saved.");
 }
 
-export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string; me: string; onExpired: () => void; onPasswordChanged: () => void }) {
+export function Team({ csrf, me, departmentRequest, onExpired, onPasswordChanged }: { csrf: string; me: string; departmentRequest: { id: number } | null; onExpired: () => void; onPasswordChanged: () => void }) {
   const { t } = useT();
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [error, setError] = useState("");
@@ -55,6 +55,13 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
     if (facility.ok) setDepartments(((await facility.json()) as { departments: Dept[] }).departments);
   }
   useEffect(() => { void changePage(0, ""); }, []);
+  useEffect(() => {
+    if (!departmentRequest) return;
+    const department = String(departmentRequest.id);
+    setSearch(""); setRoleFilter(""); setDepartmentFilter(department); setScopeFilter("any");
+    setAccounts(null); setOffset(0); setAppliedSearch(""); setAppliedRole(""); setAppliedDepartment(department); setAppliedScope("any");
+    void changePage(0, "", "", department, "any");
+  }, [departmentRequest]);
   async function changePage(pageOffset: number, query = appliedSearch, role = appliedRole, department = appliedDepartment, scope = appliedScope) {
     setBusy(true); setError("");
     try { await load(pageOffset, query, role, department, scope); }
