@@ -268,6 +268,8 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     assert.deepEqual(await page.getByLabel("Colleague for handoff or escalation").locator("option").allTextContents(), ["Choose a colleague", "Second demo receptionist"]);
 
     await otherPage.getByRole("button", { name: "Load tasks" }).click();
+    await otherPage.getByRole("button", { name: "Show task" }).click();
+    await otherPage.getByText("Showing the task linked to the notification. Load tasks to return to the worklist.").waitFor();
     const offered = otherPage.getByRole("listitem").filter({ hasText: "Call the family about the rebooked visit" });
     await offered.getByText(/Visit: Hari Example · Demo Patient 6644/).waitFor();
     await offered.getByText(/offered to you/).waitFor();
