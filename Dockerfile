@@ -6,7 +6,7 @@ RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-FROM golang:1.26 AS api
+FROM golang:1.27 AS api
 WORKDIR /api
 COPY api/go.mod api/go.sum ./
 RUN go mod download
