@@ -227,10 +227,10 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     // Navigate from a department to people with any active assignment there.
     await page.getByRole("tab", { name: "Organization", exact: true }).click();
     await organization.getByRole("button", { name: "View staff in Outpatient" }).click();
+    await team.getByLabel("Assignment scope").locator('option[value="any"]:checked').waitFor({ state: "attached" });
+    await team.getByLabel("Department filter").locator("option:checked").filter({ hasText: "Outpatient" }).waitFor({ state: "attached" });
     await team.getByRole("cell", { name: "ravi", exact: true }).waitFor();
-    assert.equal(await team.getByLabel("Assignment scope").inputValue(), "any");
     assert.equal(await team.getByLabel("Role filter").inputValue(), "");
-    assert.equal(await team.getByLabel("Department filter").locator("option:checked").textContent(), "Outpatient");
     await team.getByLabel("Assignment scope").selectOption("any");
     await team.getByLabel("Role filter").selectOption("doctor");
     await team.getByLabel("Department filter").selectOption({ label: "Outpatient" });
