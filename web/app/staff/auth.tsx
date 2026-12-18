@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useT } from "../i18n";
+import { AuthStage, PasswordField, Skeleton } from "../ui";
 import { DemoSignIn } from "./sign-in";
 import { SetupWizard } from "./setup-wizard";
 
@@ -28,14 +29,16 @@ export function AuthGate({ onSignedIn }: { onSignedIn: () => void }) {
     } catch { setFailed(true); }
   }
   useEffect(() => { void checkStatus(); }, []);
-  if (failed) return <div><p role="alert">{t("The server could not be reached. Try again.")}</p><button type="button" onClick={() => void checkStatus()}>{t("Retry")}</button></div>;
-  if (!status) return <p role="status">{t("Checking this server…")}</p>;
-  if (status.demo) return <DemoSignIn onSignedIn={onSignedIn} />;
-  return status.setupRequired ? <SetupWizard onDone={onSignedIn} /> : <LoginForm facility={status.facilityName} onSignedIn={onSignedIn} />;
+  if (status?.demo) return <DemoSignIn onSignedIn={onSignedIn} />;
+  return <AuthStage facility={status && !status.setupRequired ? status.facilityName : undefined}>
+    {failed ? <div><p role="alert" className="error">{t("The server could not be reached. Try again.")}</p><button type="button" onClick={() => void checkStatus()}>{t("Retry")}</button></div>
+      : !status ? <Skeleton rows={4} label={t("Checking this server…")} />
+      : status.setupRequired ? <SetupWizard onDone={onSignedIn} /> : <LoginForm facility={status.facilityName} onSignedIn={onSignedIn} />}
+  </AuthStage>;
 }
 
 function PasswordPair({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
-  return <label>{label}<input type="password" autoComplete="new-password" minLength={10} maxLength={128} value={value} onChange={(event) => onChange(event.target.value)} required /></label>;
+  return <PasswordField label={label} value={value} onChange={onChange} meter />;
 }
 
 export function LoginForm({ facility, onSignedIn }: { facility: string; onSignedIn: () => void }) {
@@ -55,7 +58,7 @@ export function LoginForm({ facility, onSignedIn }: { facility: string; onSigned
     <h2 id="login-heading">{facility ? `${t("Sign in to")} ${facility}` : t("Sign in")}</h2>
     <form onSubmit={submit}>
       <label>{t("Username")}<input value={username} autoComplete="username" autoCapitalize="none" spellCheck={false} onChange={(event) => setUsername(event.target.value)} required /></label>
-      <label>{t("Password")}<input type="password" value={password} autoComplete="current-password" onChange={(event) => setPassword(event.target.value)} required /></label>
+      <PasswordField label={t("Password")} value={password} onChange={setPassword} autoComplete="current-password" />
       <button disabled={busy}>{busy ? t("Signing in…") : t("Sign in")}</button>
     </form>
     {error && <p role="alert" className="error">{error}</p>}

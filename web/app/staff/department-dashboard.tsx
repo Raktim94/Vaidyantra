@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ArrivalHistory } from "./arrival-history";
 import { useT } from "../i18n";
+import { CountUp } from "../ui";
 import { departmentKindNames } from "./setup-wizard";
 
 type Row = { id: number | null; name: string; kind?: string; booked: number; checkedIn: number; waiting: number; handedOff: number; noShow: number; avgWaitMinutes: number | null; waitSamples: number };
@@ -88,7 +89,7 @@ export function DepartmentDashboard({ onExpired }: { onExpired: () => void }) {
 
 function Stat({ title, value, tone = "", note }: { title: string; value: number | string; tone?: string; note?: string }) {
   const { t } = useT();
-  return <div className={`stat-card ${tone}`}><span className="stat-title">{t(title)}</span><strong>{value}</strong>{note && <span className="stat-note">{t(note)}</span>}</div>;
+  return <div className={`stat-card ${tone}`}><span className="stat-title">{t(title)}</span><strong>{typeof value === "number" ? <CountUp value={value} /> : value}</strong>{note && <span className="stat-note">{t(note)}</span>}</div>;
 }
 
 // Stacked share of the day's visits. The numbers beside it carry the meaning; colour only repeats it.

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useT } from "../i18n";
+import { PasswordField } from "../ui";
 
 export const facilityTypeNames: Record<string, string> = { clinic: "Clinic", hospital: "Hospital", nursing_home: "Nursing home", diagnostic_centre: "Diagnostic centre", other: "Other" };
 export const departmentKindNames: Record<string, string> = {
@@ -89,6 +90,7 @@ export function SetupWizard({ onDone }: { onDone: () => void }) {
     <ol className="wizard-steps" aria-label={t("Setup steps")}>
       {steps.map((label, index) => <li key={label} aria-current={index === step ? "step" : undefined} className={index < step ? "done" : index === step ? "current" : ""}><span className="step-mark" aria-hidden="true">{index < step ? "✓" : index + 1}</span><span>{t(label)}</span></li>)}
     </ol>
+    <div key={step} className="step-pane">
     <h2 id="setup-heading" ref={heading} tabIndex={-1}>{step === 0 ? t("Set up Vaidyantra") : t(steps[step])}</h2>
     {error && <p role="alert" className="wizard-error">{error}</p>}
     {step === 0 && <div className="wizard-body">
@@ -121,8 +123,8 @@ export function SetupWizard({ onDone }: { onDone: () => void }) {
       <label>{t("Your name")}<input value={admin.name} maxLength={80} autoComplete="name" onChange={(event) => setAdmin({ ...admin, name: event.target.value })} required /></label>
       <label>{t("Username")}<input aria-describedby="setup-username-help" value={admin.username} maxLength={40} autoComplete="username" autoCapitalize="none" spellCheck={false} pattern="[A-Za-z0-9._\-]{3,40}" onChange={(event) => setAdmin({ ...admin, username: event.target.value })} required /></label>
       <p id="setup-username-help" className="help">{t("Use 3–40 letters, numbers, dots, hyphens or underscores.")}</p>
-      <label>{t("Password (at least 10 characters)")}<input type="password" autoComplete="new-password" minLength={10} maxLength={128} value={admin.password} onChange={(event) => setAdmin({ ...admin, password: event.target.value })} required /></label>
-      <label>{t("Repeat password")}<input type="password" autoComplete="new-password" minLength={10} maxLength={128} value={admin.again} onChange={(event) => setAdmin({ ...admin, again: event.target.value })} required /></label>
+      <PasswordField label={t("Password (at least 10 characters)")} value={admin.password} onChange={(value) => setAdmin({ ...admin, password: value })} meter />
+      <PasswordField label={t("Repeat password")} value={admin.again} onChange={(value) => setAdmin({ ...admin, again: value })} match={admin.password} />
       <div className="row-actions"><button type="button" className="secondary" onClick={() => go(2)}>{t("Back")}</button><button>{t("Next")}</button></div>
     </form>}
     {step === 4 && <div className="wizard-body">
@@ -165,5 +167,6 @@ export function SetupWizard({ onDone }: { onDone: () => void }) {
       <p className="help">{t("Creating the administrator signs you in and closes setup for good.")}</p>
       <div className="row-actions"><button type="button" className="secondary" disabled={busy} onClick={() => go(4)}>{t("Back")}</button><button type="button" disabled={busy} onClick={() => void finish()}>{busy ? t("Setting up…") : t("Create administrator and continue")}</button></div>
     </div>}
+    </div>
   </section>;
 }

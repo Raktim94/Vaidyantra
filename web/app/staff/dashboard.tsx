@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useT } from "../i18n";
+import { CountUp, Skeleton } from "../ui";
 import { roleNames } from "./team";
 import { services, type Service } from "../front-desk/model";
 
@@ -99,15 +100,15 @@ export function Dashboard({ onExpired, onOpen }: { onExpired: () => void; onOpen
     return () => { live = false; };
   }, []);
   if (error) return <p role="alert" className="error">{t("The dashboard could not be loaded.")}</p>;
-  if (!data) return <p role="status">{t("Loading dashboard…")}</p>;
+  if (!data) return <Skeleton rows={4} label={t("Loading dashboard…")} />;
   const empty = data.days.every((d) => d.booked + d.cancelled + d.noShow === 0);
   const topService = Math.max(1, ...data.services.map((s) => s.count));
   const wait = data.avgWaitMinutes === null ? "–" : `${Math.round(data.avgWaitMinutes)} ${t("min")}`;
   return <div className="dashboard">
     <div className="stat-grid">
-      <div className="stat-card"><span className="stat-title">{t("Patients on record")}</span><strong>{data.patients}</strong></div>
-      <div className="stat-card"><span className="stat-title">{t("Booked, next 7 days")}</span><strong>{data.upcoming}</strong></div>
-      <div className="stat-card"><span className="stat-title">{t("Handed off, 14 days")}</span><strong>{data.handedOff14d}</strong></div>
+      <div className="stat-card"><span className="stat-title">{t("Patients on record")}</span><strong><CountUp value={data.patients} /></strong></div>
+      <div className="stat-card"><span className="stat-title">{t("Booked, next 7 days")}</span><strong><CountUp value={data.upcoming} /></strong></div>
+      <div className="stat-card"><span className="stat-title">{t("Handed off, 14 days")}</span><strong><CountUp value={data.handedOff14d} /></strong></div>
       <div className="stat-card"><span className="stat-title">{t("Typical desk-to-doctor wait")}</span><strong>{wait}</strong><span className="stat-note">{data.waitSamples ? `${t("from")} ${data.waitSamples} ${t("visits, 14 days")}` : t("No completed visits yet")}</span></div>
     </div>
     <div className="overview-grid">

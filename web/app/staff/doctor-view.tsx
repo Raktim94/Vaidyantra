@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
+import { CountUp, Skeleton } from "../ui";
 import { facilityClock, patientLabel, services, statuses, type Appointment, type SchedulingPolicy } from "../front-desk/model";
 import { LabOrders } from "./lab-orders";
 import { VisitNote } from "./visit-note";
@@ -75,8 +76,8 @@ export function DoctorView({ csrf, onExpired }: { csrf: string; onExpired: () =>
     {busy && !currentData && <p role="status">{t("Loading visits…")}</p>}
     {currentData && <>
       <div className="stat-grid">
-        <div className="stat-card"><span className="stat-title">{t("Handed off to you")}</span><strong>{ready.length}</strong></div>
-        <div className={`stat-card ${atDesk.length ? "warn" : ""}`}><span className="stat-title">{t("Checked in at the desk")}</span><strong>{atDesk.length}</strong></div>
+        <div className="stat-card"><span className="stat-title">{t("Handed off to you")}</span><strong><CountUp value={ready.length} /></strong></div>
+        <div className={`stat-card ${atDesk.length ? "warn" : ""}`}><span className="stat-title">{t("Checked in at the desk")}</span><strong><CountUp value={atDesk.length} /></strong></div>
         <div className="stat-card"><span className="stat-title">{t("Scheduled, not yet arrived")}</span><strong>{later.length}</strong></div>
       </div>
       {groups.map((group) => {
