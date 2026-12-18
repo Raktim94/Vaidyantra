@@ -184,11 +184,17 @@ func (a app) listTasks(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Choose open, completed or cancelled.")
 		return
 	}
+	search := strings.TrimSpace(r.URL.Query().Get("title"))
+	if len(search) > 800 {
+		problem(w, 400, "Search text is too long.")
+		return
+	}
 	me := requestStaffPrincipal(r).StaffID
 	rows, err := a.db.Query(r.Context(), `SELECT `+taskColumns+`, p.alias, p.full_name, a.service, a.starts_at, a.status FROM work_tasks t JOIN demo_instance d ON d.id=t.instance_id LEFT JOIN appointments a ON a.id=t.appointment_id LEFT JOIN patients p ON p.id=a.patient_id WHERE (($4::bigint=0 AND t.status=$1) OR t.id=$4)
  AND ($2::text<>'1' OR $3::text IN (t.owner_staff_id::text, COALESCE(t.pending_owner_id::text,''), COALESCE(t.escalation_staff_id::text,'')))
  AND ($5::text<>'1' OR (t.status='open' AND t.due_at<=clock_timestamp()))
- ORDER BY t.due_at,t.id LIMIT 200`, status, r.URL.Query().Get("mine"), me, taskID, r.URL.Query().Get("overdue"))
+ AND ($6::text='' OR position(lower($6) in lower(t.title))>0)
+ ORDER BY t.due_at,t.id LIMIT 200`, status, r.URL.Query().Get("mine"), me, taskID, r.URL.Query().Get("overdue"), search)
 	if err != nil {
 		databaseError(w, err)
 		return

@@ -119,6 +119,12 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	}
 	call("POST", "/api/tasks", fmt.Sprintf(`{"kind":"callback","title":"Another","dueAt":%q}`, future), reception, "t-1", 409)
 	task := parse(first)
+	if found := taskList("/api/tasks?title=MOVED", reception); len(found) != 1 || found[0].ID != task.ID {
+		t.Fatalf("case-insensitive task title search: %+v", found)
+	}
+	if found := taskList("/api/tasks?title=%25", reception); len(found) != 0 {
+		t.Fatalf("title search must treat percent literally: %+v", found)
+	}
 	call("GET", "/api/tasks?taskId=invalid", "", reception, "", 400)
 	if found := taskList(fmt.Sprintf("/api/tasks?status=completed&taskId=%d", task.ID), reception); len(found) != 1 || found[0].ID != task.ID {
 		t.Fatalf("task lookup must ignore the status filter: %+v", found)
