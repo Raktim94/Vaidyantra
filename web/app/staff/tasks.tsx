@@ -8,6 +8,7 @@ import { useT } from "../i18n";
 
 type Task = { id: number; kind: string; title: string; appointmentId: number | null; ownerStaffId: string; pendingOwnerId: string | null; escalationStaffId: string | null; status: string; dueAt: string; overdue: boolean; escalatedAt: string | null; evidence: string | null; version: number; visit?: { alias: string; fullName?: string; service: string; startsAt: string; status: string } };
 type Intent = { id: number; taskId: number; purpose: string; state: string; attempts: number; reviewCycle: number };
+type TaskEvent = { id: number; action: string; actorId: string; targetId: string | null; note: string; recordedAt: string };
 
 const words = (value: string) => value.replaceAll("_", " ");
 
@@ -121,6 +122,7 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
         return <li key={task.id}><strong>{task.title}</strong> · {t(words(task.kind))} · {t(task.status)} · {t("due")} {new Date(task.dueAt).toLocaleString()}{task.overdue ? " (" + t("overdue") + ")" : ""}
           {task.visit && <span> · {t("Visit")}: {patientLabel(task.visit)} · {t(services[task.visit.service as keyof typeof services] ?? task.visit.service)} · {clock ? clock.event(new Date(task.visit.startsAt)) : new Date(task.visit.startsAt).toISOString()} · {t(words(task.visit.status))}</span>}
           {" "}· {t("owner")} {owner ? t("you") : nameOf(task.ownerStaffId)} · {t("escalation contact")} {task.escalationStaffId ? nameOf(task.escalationStaffId) : t("none")}{task.pendingOwnerId && <> · {t("offered to")} {offered ? t("you") : nameOf(task.pendingOwnerId)}</>}{task.escalatedAt && <> · {t("escalated")}</>}{task.evidence && <> · {task.evidence}</>}
+          <TaskHistory taskId={task.id} nameOf={nameOf} onExpired={onExpired} />
           {open && <>
             {owner && !task.pendingOwnerId && <button className="secondary" disabled={busy || !receiver.trim()} onClick={() => act(task, "handoff", "Handoff offered. You stay accountable until it is accepted.", { targetStaffId: receiver.trim() })}>{t("Offer handoff")}</button>}
             {owner && task.pendingOwnerId && <button className="secondary" disabled={busy} onClick={() => act(task, "withdraw", "Offer withdrawn.")}>{t("Withdraw offer")}</button>}
@@ -139,4 +141,28 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
         <button disabled={busy} onClick={() => void send(`/api/task-notifications/${item.id}/requeue`, { reviewCycle: item.reviewCycle }, "Requeued for a fresh run of attempts.", () => {})}>{t("Requeue")}</button></li>)}</ul>}
     </>}
   </section>;
+}
+
+function TaskHistory({ taskId, nameOf, onExpired }: { taskId: number; nameOf: (id: string) => string; onExpired: () => void }) {
+  const { t } = useT();
+  const [events, setEvents] = useState<TaskEvent[] | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  async function load() {
+    setLoading(true); setError("");
+    try {
+      const response = await fetch(`/api/tasks/${taskId}/events`, { cache: "no-store" });
+      if (response.status === 401) { onExpired(); return; }
+      if (!response.ok) throw new Error("Task history could not be loaded.");
+      setEvents(await response.json() as TaskEvent[]);
+    } catch { setError("Task history could not be loaded."); }
+    finally { setLoading(false); }
+  }
+  return <details onToggle={(event) => { if (event.currentTarget.open) void load(); }}>
+    <summary>{t("Task history")}</summary>
+    {loading && <p role="status">{t("Loading task history…")}</p>}
+    {error && <p role="alert">{t(error)} <button type="button" onClick={() => void load()}>{t("Retry")}</button></p>}
+    {events && <><p className="help"><button type="button" onClick={() => void load()} disabled={loading}>{t("Refresh")}</button></p>
+      <ol>{events.map((event) => <li key={event.id}>{t(words(event.action))} · {nameOf(event.actorId)}{event.targetId && <> → {nameOf(event.targetId)}</>} · {new Date(event.recordedAt).toLocaleString()}{event.note && <> · {event.note}</>}</li>)}</ol></>}
+  </details>;
 }
