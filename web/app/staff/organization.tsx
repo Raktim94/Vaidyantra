@@ -30,7 +30,7 @@ export function Organization({ csrf, onExpired, onChanged }: { csrf: string; onE
   async function load() {
     const response = await fetch("/api/facility", { cache: "no-store" });
     if (response.status === 401) { onExpired(); return; }
-    if (!response.ok) throw new Error(t("The hospital settings could not be loaded."));
+    if (!response.ok) { setError(t("The hospital settings could not be loaded.")); return; }
     const value = (await response.json()) as Facility;
     setFacility(value); setProfile(value.profile);
   }
