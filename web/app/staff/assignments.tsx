@@ -48,8 +48,8 @@ export function ManageAssignments({ csrf, staffId, name, departments, onClose, o
     try {
       const r = await fetch(url, { method, headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, ...(body ? { body: JSON.stringify(body) } : {}) });
       if (!r.ok) { const issue = await r.json().catch(() => null); throw new Error(issue?.error ?? "Assignment could not be changed."); }
-      await load();
       await onChanged();
+      await load();
     } catch (failure) { setError(failure instanceof Error ? failure.message : "Assignment could not be changed."); }
     finally { setBusy(false); }
   }
