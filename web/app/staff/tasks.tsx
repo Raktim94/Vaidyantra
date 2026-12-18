@@ -19,6 +19,7 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
   const keys = useRef(new Map<string, string>());
   const [status, setStatus] = useState("open");
   const [mine, setMine] = useState(true);
+  const [overdue, setOverdue] = useState(false);
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [inbox, setInbox] = useState<Intent[]>([]);
   const [review, setReview] = useState<Intent[]>([]);
@@ -52,7 +53,7 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
     setBusy(true); setError("");
     try {
       const [list, mineIntents, reviewIntents] = await Promise.all([
-        read<Task[]>(`/api/tasks?status=${status}${mine ? "&mine=1" : ""}`), read<Intent[]>("/api/task-notifications"), read<Intent[]>("/api/task-notification-review"),
+        read<Task[]>(`/api/tasks?status=${status}${mine ? "&mine=1" : ""}${overdue ? "&overdue=1" : ""}`), read<Intent[]>("/api/task-notifications"), read<Intent[]>("/api/task-notification-review"),
       ]);
       setTasks(list); setInbox(mineIntents); setReview(reviewIntents);
     } catch (failure) { setError(failure instanceof Error ? failure.message : "Could not load tasks."); }
@@ -63,7 +64,7 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
     try {
       const list = await read<Task[]>(`/api/tasks?taskId=${taskId}`);
       if (!list.length) throw new Error("This task is no longer available.");
-      setStatus(list[0].status); setMine(false); setTasks(list);
+      setStatus(list[0].status); setMine(false); setOverdue(false); setTasks(list);
       setMessage("Showing the task linked to the notification. Load tasks to return to the worklist.");
     } catch (failure) { setError(failure instanceof Error ? failure.message : "Could not load tasks."); }
     finally { setBusy(false); }
@@ -84,7 +85,7 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
       }
       keys.current.delete(signature); reset(); setMessage(success);
       const [list, mineIntents, reviewIntents] = await Promise.all([
-        read<Task[]>(`/api/tasks?status=${status}${mine ? "&mine=1" : ""}`), read<Intent[]>("/api/task-notifications"), read<Intent[]>("/api/task-notification-review"),
+        read<Task[]>(`/api/tasks?status=${status}${mine ? "&mine=1" : ""}${overdue ? "&overdue=1" : ""}`), read<Intent[]>("/api/task-notifications"), read<Intent[]>("/api/task-notification-review"),
       ]);
       setTasks(list); setInbox(mineIntents); setReview(reviewIntents);
     } catch (failure) { setError(failure instanceof Error ? failure.message : "The result is unknown. Submit the same request again."); }
@@ -119,8 +120,9 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
       <button disabled={busy || !title.trim() || !due || Boolean(appointmentId && !chosenVisit)}>{t("Create task")}</button>
     </form>
     <form onSubmit={(event) => { event.preventDefault(); void load(); }}>
-      <label>{t("Show")} <select value={status} onChange={(event) => setStatus(event.target.value)}><option value="open">{t("open")}</option><option value="completed">{t("completed")}</option><option value="cancelled">{t("cancelled")}</option></select></label>
+      <label>{t("Show")} <select value={status} onChange={(event) => { setStatus(event.target.value); setOverdue(false); }}><option value="open">{t("open")}</option><option value="completed">{t("completed")}</option><option value="cancelled">{t("cancelled")}</option></select></label>
       <label><input type="checkbox" checked={mine} onChange={(event) => setMine(event.target.checked)} /> {t("Only tasks involving me")}</label>
+      <label><input type="checkbox" checked={overdue} disabled={status !== "open"} onChange={(event) => setOverdue(event.target.checked)} /> {t("Only overdue tasks")}</label>
       <button disabled={busy}>{t("Load tasks")}</button>
     </form>
     {error && <p role="alert">{t(error)}</p>}{message && <p role="status">{t(message)}</p>}

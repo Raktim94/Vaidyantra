@@ -258,6 +258,12 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     const task = page.getByRole("listitem").filter({ hasText: "Call the family about the rebooked visit" });
     await task.waitFor();
     await task.getByText(/Visit: Hari Example · Demo Patient 6644/).waitFor();
+    await page.getByLabel("Only overdue tasks").check();
+    await page.getByRole("button", { name: "Load tasks" }).click();
+    await task.waitFor({ state: "hidden" });
+    await page.getByLabel("Only overdue tasks").uncheck();
+    await page.getByRole("button", { name: "Load tasks" }).click();
+    await task.waitFor();
     await page.getByLabel("Colleague for handoff or escalation").selectOption({ label: "Second demo receptionist" });
     await task.getByRole("button", { name: "Offer handoff" }).click();
     await page.getByText(/You stay accountable until it is accepted/).waitFor();
