@@ -171,11 +171,11 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await team.getByRole("button", { name: "Search", exact: true }).click();
     await team.getByText("No team members found on this page.").waitFor();
     await team.getByLabel("Search team by name or username").fill("RAVI");
-    await team.getByLabel("Primary role").selectOption("doctor");
+    await team.getByLabel("Role filter").selectOption("doctor");
     await team.getByRole("button", { name: "Search", exact: true }).click();
     await team.getByText("No team members found on this page.").waitFor();
-    await team.getByLabel("Primary role").selectOption("receptionist");
-    await team.getByLabel("Primary department").selectOption({ label: "Reception" });
+    await team.getByLabel("Role filter").selectOption("receptionist");
+    await team.getByLabel("Department filter").selectOption({ label: "Reception" });
     await team.getByRole("button", { name: "Search", exact: true }).click();
     await team.getByRole("cell", { name: "ravi", exact: true }).waitFor();
 
@@ -220,7 +220,14 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await assignments.getByLabel("Assignment department").selectOption({ label: "Outpatient" });
     await assignments.getByRole("button", { name: "Add assignment" }).click();
     await assignments.getByText("Doctor · Outpatient").waitFor();
+    await assignments.getByRole("listitem").filter({ hasText: "Doctor · Outpatient" }).getByText("This assignment can access visits in the selected department, subject to its role.").waitFor();
+    await assignments.getByRole("listitem").filter({ hasText: "Receptionist · Reception" }).getByText("Department selection does not limit this role's other permissions in the current version.").waitFor();
     await assignments.getByRole("button", { name: "Close", exact: true }).click();
+    await team.getByLabel("Assignment scope").selectOption("any");
+    await team.getByLabel("Role filter").selectOption("doctor");
+    await team.getByLabel("Department filter").selectOption({ label: "Outpatient" });
+    await team.getByRole("button", { name: "Search", exact: true }).click();
+    await team.getByRole("cell", { name: "ravi", exact: true }).waitFor();
 
     // Setup is closed; the next visitor sees sign-in.
     await page.getByRole("button", { name: "Sign out" }).click();

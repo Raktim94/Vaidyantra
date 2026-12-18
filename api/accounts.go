@@ -452,7 +452,7 @@ func (a app) listAccounts(w http.ResponseWriter, r *http.Request) {
 	role := r.URL.Query().Get("role")
 	if role != "" {
 		if _, ok := assignableRoles[role]; !ok {
-			problem(w, 400, "Select a valid primary role.")
+			problem(w, 400, "Select a valid role.")
 			return
 		}
 	}
@@ -461,14 +461,19 @@ func (a app) listAccounts(w http.ResponseWriter, r *http.Request) {
 	if department != "" && department != "none" {
 		value, err := strconv.ParseInt(department, 10, 64)
 		if err != nil || value < 1 {
-			problem(w, 400, "Select a valid primary department.")
+			problem(w, 400, "Select a valid department.")
 			return
 		}
 		departmentID = value
 	}
+	scope := r.URL.Query().Get("assignmentScope")
+	if scope != "" && scope != "primary" && scope != "any" {
+		problem(w, 400, "Select a valid assignment scope.")
+		return
+	}
 	principal := requestStaffPrincipal(r)
 	rows, err := a.db.Query(r.Context(), `SELECT s.id::text, COALESCE(s.display_name,''), s.username, g.role, s.enabled, s.must_change_password, s.locked_until, g.department_id, d.name
- FROM staff_accounts s JOIN staff_grants g ON g.staff_id=s.id LEFT JOIN facility_departments d ON d.id=g.department_id WHERE g.facility_id=$1::text::uuid AND g.is_primary AND s.issuer=$2 AND ($3='' OR strpos(lower(COALESCE(s.display_name,'')),lower($3))>0 OR strpos(lower(COALESCE(s.username,'')),lower($3))>0) AND ($5='' OR g.role=$5) AND ($6='' OR ($6='none' AND g.department_id IS NULL) OR g.department_id=$7) ORDER BY lower(COALESCE(s.display_name,'')), s.id LIMIT 50 OFFSET $4`, principal.FacilityID, localIssuer, query, offset, role, department, departmentID)
+ FROM staff_accounts s JOIN staff_grants g ON g.staff_id=s.id LEFT JOIN facility_departments d ON d.id=g.department_id WHERE g.facility_id=$1::text::uuid AND g.is_primary AND s.issuer=$2 AND ($3='' OR strpos(lower(COALESCE(s.display_name,'')),lower($3))>0 OR strpos(lower(COALESCE(s.username,'')),lower($3))>0) AND EXISTS (SELECT 1 FROM staff_grants matched WHERE matched.staff_id=s.id AND matched.facility_id=g.facility_id AND matched.active AND ($8 <> 'any' AND matched.is_primary OR $8 = 'any') AND ($5='' OR matched.role=$5) AND ($6='' OR ($6='none' AND matched.department_id IS NULL) OR matched.department_id=$7)) ORDER BY lower(COALESCE(s.display_name,'')), s.id LIMIT 50 OFFSET $4`, principal.FacilityID, localIssuer, query, offset, role, department, departmentID, scope)
 	if err != nil {
 		databaseError(w, err)
 		return
