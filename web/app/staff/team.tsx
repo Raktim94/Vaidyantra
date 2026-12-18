@@ -42,7 +42,7 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
   const [form, setForm] = useState({ name: "", username: "", role: "receptionist", password: "", departmentId: "" });
   const [assignmentStaff, setAssignmentStaff] = useState<{ id: string; name: string } | null>(null);
   const [created, setCreated] = useState<{ username: string; password: string } | null>(null);
-  const [reset, setReset] = useState<{ id: string; username: string; password: string } | null>(null);
+  const [reset, setReset] = useState<{ id: string; name: string; username: string; password: string } | null>(null);
   const [resetDetails, setResetDetails] = useState<{ username: string; password: string } | null>(null);
   async function load(pageOffset = offset, query = appliedSearch, role = appliedRole, department = appliedDepartment) {
     const response = await fetch(`/api/staff/accounts?${new URLSearchParams({ offset: String(pageOffset), search: query, role, department })}`, { cache: "no-store" });
@@ -103,7 +103,7 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
         <td>{account.enabled ? (account.lockedUntil && new Date(account.lockedUntil) > new Date() ? t("Locked") : account.mustChangePassword ? t("Temporary password") : t("Active")) : t("Disabled")}</td>
         <td><div className="row-actions">
           <button type="button" className="secondary" disabled={busy} onClick={() => setAssignmentStaff({ id: account.staffId, name: account.displayName || account.username || account.staffId })}>{t("Assignments")}</button>
-          <button type="button" className="secondary" disabled={busy} onClick={() => setReset({ id: account.staffId, username: account.username ?? "—", password: temporaryPassword() })}>{t("Reset password")}</button>
+          <button type="button" className="secondary" disabled={busy} onClick={() => setReset({ id: account.staffId, name: account.displayName || "—", username: account.username ?? "—", password: temporaryPassword() })}>{t("Reset password")}</button>
           <button type="button" className="secondary" disabled={busy} onClick={() => void act(() => send("PATCH", `/api/staff/accounts/${account.staffId}`, csrf, { enabled: !account.enabled }), account.enabled ? t("Account disabled and signed out.") : t("Account enabled."))}>{account.enabled ? t("Disable") : t("Enable")}</button>
         </div></td>
       </tr>)}</tbody>
@@ -111,6 +111,7 @@ export function Team({ csrf, me, onExpired, onPasswordChanged }: { csrf: string;
     {assignmentStaff && <ManageAssignments key={assignmentStaff.id} csrf={csrf} staffId={assignmentStaff.id} name={assignmentStaff.name} departments={departments} onClose={() => setAssignmentStaff(null)} />}
     {reset && <form className="auth-card" onSubmit={(event) => { event.preventDefault(); void act(async () => { await send("PATCH", `/api/staff/accounts/${reset.id}`, csrf, { password: reset.password }); setResetDetails({ username: reset.username, password: reset.password }); setReset(null); }, t("Password reset. Give the person the sign-in details shown above.")); }}>
       <h3>{t("Reset password")}</h3>
+      <dl className="summary"><dt>{t("Name")}</dt><dd>{reset.name}</dd><dt>{t("Username")}</dt><dd>{reset.username}</dd></dl>
       <label>{t("Temporary password")}<input value={reset.password} minLength={10} maxLength={128} onChange={(event) => setReset({ ...reset, password: event.target.value })} required /></label>
       <div className="row-actions"><button disabled={busy}>{t("Reset and sign them out")}</button><button type="button" className="secondary" onClick={() => setReset(null)}>{t("Cancel")}</button></div>
     </form>}
