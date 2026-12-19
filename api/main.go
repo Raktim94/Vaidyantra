@@ -78,7 +78,10 @@ var customerSchema string
 //go:embed waitlist_schema.sql
 var waitlistSchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema
+//go:embed wristband_schema.sql
+var wristbandSchema string
+
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -273,6 +276,9 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("GET /api/scheduling-providers", a.requireStaff(scheduleRead, a.schedulingProviders))
 		mux.HandleFunc("GET /api/appointments/affected", a.requireStaff(receptionRead, a.affectedAppointments))
 		mux.HandleFunc("POST /api/appointments/{id}/reschedule", a.requireStaff(receptionWrite, a.reschedule))
+		mux.HandleFunc("POST /api/appointments/{id}/wristbands", a.requireStaff(receptionWrite, a.issueWristband))
+		mux.HandleFunc("GET /api/appointments/{id}/wristbands", a.requireStaff(receptionRead, a.visitWristbands))
+		mux.HandleFunc("POST /api/wristbands/verify", a.requireStaff(nursingHandoffs, a.verifyWristband))
 		mux.HandleFunc("POST /api/waitlist", a.requireStaff(receptionWrite, a.joinWaitlist))
 		mux.HandleFunc("GET /api/waitlist", a.requireStaff(receptionRead, a.listWaitlist))
 		mux.HandleFunc("GET /api/waitlist/released", a.requireStaff(receptionRead, a.releasedWaitlistTimes))
