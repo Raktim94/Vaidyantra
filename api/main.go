@@ -275,6 +275,7 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("POST /api/appointments/{id}/reschedule", a.requireStaff(receptionWrite, a.reschedule))
 		mux.HandleFunc("POST /api/waitlist", a.requireStaff(receptionWrite, a.joinWaitlist))
 		mux.HandleFunc("GET /api/waitlist", a.requireStaff(receptionRead, a.listWaitlist))
+		mux.HandleFunc("GET /api/waitlist/released", a.requireStaff(receptionRead, a.releasedWaitlistTimes))
 		mux.HandleFunc("POST /api/waitlist/offers", a.requireStaff(receptionWrite, a.offerWaitlist))
 		mux.HandleFunc("POST /api/waitlist/offers/{id}/actions", a.requireStaff(receptionWrite, a.waitlistOfferAction))
 		mux.HandleFunc("POST /api/waitlist/{id}/remove", a.requireStaff(receptionWrite, a.removeWaitlistEntry))

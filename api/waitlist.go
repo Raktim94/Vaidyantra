@@ -586,3 +586,51 @@ func (a app) waitlistHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	respond(w, 200, events)
 }
+
+// releasedWaitlistTimes lists future times on a day that were booked and then cancelled,
+// and now have a free place with nobody currently invited. It is advice for reception;
+// the offer itself still checks capacity.
+func (a app) releasedWaitlistTimes(w http.ResponseWriter, r *http.Request) {
+	date, service := r.URL.Query().Get("date"), r.URL.Query().Get("service")
+	if _, err := parseFacilityDate(date, a.zone); err != nil || !validService(service) {
+		problem(w, 400, "Select a valid date and service.")
+		return
+	}
+	ctx := r.Context()
+	if _, err := a.db.Exec(ctx, "SELECT expire_waitlist_offers()"); err != nil {
+		databaseError(w, err)
+		return
+	}
+	policy, err := loadSchedulingPolicy(ctx, a.db, date, a.zone)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	rows, err := a.db.Query(ctx, `SELECT t.starts_at FROM (
+   SELECT DISTINCT a.starts_at FROM appointments a
+   WHERE a.service = $1 AND a.status = 'cancelled' AND a.starts_at > clock_timestamp()
+    AND (a.starts_at AT TIME ZONE $4)::date = $2::text::date
+  ) t
+ WHERE EXISTS (SELECT 1 FROM booking_capacity($3, $1, t.starts_at, 0, clock_timestamp()) c WHERE c.remaining > 0)
+  AND NOT EXISTS (SELECT 1 FROM waitlist_offers o WHERE o.service = $1 AND o.starts_at = t.starts_at AND o.status = 'offered')
+ ORDER BY t.starts_at`, service, date, policy.Version, a.zone.String())
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	defer rows.Close()
+	times := []string{}
+	for rows.Next() {
+		var at time.Time
+		if err := rows.Scan(&at); err != nil {
+			databaseError(w, err)
+			return
+		}
+		times = append(times, at.In(a.zone).Format("15:04"))
+	}
+	if err := rows.Err(); err != nil {
+		databaseError(w, err)
+		return
+	}
+	respond(w, 200, times)
+}

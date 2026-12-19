@@ -179,6 +179,14 @@ func TestWaitlistOffersExpireAndNeverOverbook(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(call("PATCH", fmt.Sprintf("/api/appointments/%d", held), `{"status":"cancelled"}`, reception, ""), 200)
+	released := func() string {
+		t.Helper()
+		return expect(call("GET", "/api/waitlist/released?date="+day+"&service=general", "", reception, ""), 200)
+	}
+	if got := released(); got != `["10:00"]`+"\n" {
+		t.Fatalf("released times: %s", got)
+	}
+	expect(call("GET", "/api/waitlist/released?date="+day+"&service=bad", "", reception, ""), 400)
 	expect(offer("07:00", "offer-early"), 400)
 	made := offer("10:00", "offer-1")
 	expect(made, 201)
@@ -187,6 +195,9 @@ func TestWaitlistOffersExpireAndNeverOverbook(t *testing.T) {
 		t.Fatal("offer replay created another invitation")
 	}
 	expect(offer("10:00", "offer-1-other"), 409) // slot already offered
+	if got := released(); got != "[]\n" {
+		t.Fatalf("an invited time is still advertised: %s", got)
+	}
 	if list := waiting(); list[0].Status != "offered" || list[0].Offer == nil || list[0].Offer.ID != one {
 		t.Fatalf("first in line was not invited: %+v", list)
 	}

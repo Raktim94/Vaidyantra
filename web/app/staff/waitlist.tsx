@@ -19,6 +19,7 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
   const [date, setDate] = useState(today());
   const [service, setService] = useState<Service>("general");
   const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [released, setReleased] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Patient[]>([]);
   const [time, setTime] = useState("10:00");
@@ -34,7 +35,10 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
     if (response.status === 401) { onExpired(); return; }
     if (!response.ok) { setError(t("The waitlist could not be loaded.")); return; }
     setEntries(await response.json());
-  }, [date, onExpired, t]);
+    // Cancelled times that are free again; advice only, the offer rechecks capacity.
+    const free = await fetch(`/api/waitlist/released?date=${date}&service=${service}`, { cache: "no-store" });
+    setReleased(free.ok ? await free.json() : []);
+  }, [date, service, onExpired, t]);
   useEffect(() => { void load(); }, [load]);
 
   async function send(path: string, body: unknown, key?: string): Promise<Response | null> {
@@ -59,10 +63,10 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
       await load();
     }
   }
-  async function offer(event: FormEvent) {
-    event.preventDefault();
-    const name = `offer-${service}-${date}-${time}`;
-    const response = await send("/api/waitlist/offers", { service, localTime: `${date}T${time}`, minutes: Number(minutes) }, keyFor(name));
+  async function offer(event: FormEvent) { event.preventDefault(); await inviteAt(time); }
+  async function inviteAt(at: string) {
+    const name = `offer-${service}-${date}-${at}`;
+    const response = await send("/api/waitlist/offers", { service, localTime: `${date}T${at}`, minutes: Number(minutes) }, keyFor(name));
     if (response) { keys.current.delete(name); setMessage(t("The next person in line was invited. Tell them, then record that you did.")); await load(); }
   }
   async function act(entry: Entry, action: "delivered" | "accept" | "decline" | "withdraw") {
@@ -103,6 +107,7 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
     })()}
     {canWrite && <>
       <h3>{t("Offer a released time")}</h3>
+      {released.length > 0 && <p>{t("Cancelled and free again")}: {released.map((at) => <button key={at} className="secondary" onClick={() => void inviteAt(at)}>{t("Invite for")} {at}</button>)}</p>}
       <form onSubmit={offer} className="queue-filters">
         <div className="field"><label htmlFor="wl-time">{t("Time")}</label><input id="wl-time" type="time" step={900} value={time} onChange={(e) => setTime(e.target.value)} required /></div>
         <div className="field"><label htmlFor="wl-min">{t("Minutes to answer")}</label><input id="wl-min" type="number" min={5} max={240} value={minutes} onChange={(e) => setMinutes(e.target.value)} required /></div>
