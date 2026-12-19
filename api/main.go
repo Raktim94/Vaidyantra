@@ -75,7 +75,10 @@ var labRecollectionSchema string
 //go:embed customer_schema.sql
 var customerSchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema
+//go:embed waitlist_schema.sql
+var waitlistSchema string
+
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -270,6 +273,12 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("GET /api/scheduling-providers", a.requireStaff(scheduleRead, a.schedulingProviders))
 		mux.HandleFunc("GET /api/appointments/affected", a.requireStaff(receptionRead, a.affectedAppointments))
 		mux.HandleFunc("POST /api/appointments/{id}/reschedule", a.requireStaff(receptionWrite, a.reschedule))
+		mux.HandleFunc("POST /api/waitlist", a.requireStaff(receptionWrite, a.joinWaitlist))
+		mux.HandleFunc("GET /api/waitlist", a.requireStaff(receptionRead, a.listWaitlist))
+		mux.HandleFunc("POST /api/waitlist/offers", a.requireStaff(receptionWrite, a.offerWaitlist))
+		mux.HandleFunc("POST /api/waitlist/offers/{id}/actions", a.requireStaff(receptionWrite, a.waitlistOfferAction))
+		mux.HandleFunc("POST /api/waitlist/{id}/remove", a.requireStaff(receptionWrite, a.removeWaitlistEntry))
+		mux.HandleFunc("GET /api/waitlist/{id}/events", a.requireStaff(receptionRead, a.waitlistHistory))
 		if a.real {
 			mux.HandleFunc("POST /api/setup", a.completeSetup)
 			mux.HandleFunc("POST /api/setup/verify", a.verifySetupToken)
