@@ -14,6 +14,7 @@ import { Organization } from "./organization";
 import { BookingRequests } from "./booking-requests";
 import { Waitlist } from "./waitlist";
 import { Wristbands } from "./wristbands";
+import { Beds } from "./beds";
 import { DepartmentDashboard } from "./department-dashboard";
 import { PatientRecords } from "./patient-records";
 import { Tasks } from "./tasks";
@@ -64,7 +65,9 @@ export default function StaffWorkspace() {
   ];
   const onlineRequests = Boolean(session) && !demoInstance && !session?.mustChangePassword && ["facility_admin", "receptionist", "identity_steward", "reception_viewer"].includes(session?.role ?? "");
   const bandStaff = session?.role === "receptionist" || session?.role === "facility_admin";
-  const tabs: Tab[] = onlineRequests ? [...baseTabs, { id: "waitlist", label: "Waitlist" }, ...(bandStaff ? [{ id: "wristbands", label: "Wristbands" }] : []), { id: "online", label: "Online requests" }] : baseTabs;
+  const bedStaff = Boolean(session) && !demoInstance && !session?.mustChangePassword && (session?.role === "facility_admin" || session?.role === "nurse");
+  const bedTab: Tab[] = bedStaff ? [{ id: "beds", label: "Beds" }] : [];
+  const tabs: Tab[] = onlineRequests ? [...baseTabs, ...bedTab, { id: "waitlist", label: "Waitlist" }, ...(bandStaff ? [{ id: "wristbands", label: "Wristbands" }] : []), { id: "online", label: "Online requests" }] : [...baseTabs, ...bedTab];
   const active = tabs.some((item) => item.id === tab) ? tab : tabs[0]?.id ?? "";
   function select(id: string) { setTab(id); if (window.location.hash !== `#${id}`) window.location.hash = id; }
   useEffect(() => { const read = () => { const hash = window.location.hash.slice(1); if (hash) setTab(hash); }; read(); window.addEventListener("hashchange", read); return () => window.removeEventListener("hashchange", read); }, []);
@@ -151,6 +154,7 @@ export default function StaffWorkspace() {
     {session && session.role !== "lab_technician" && session.role !== "pharmacist" && session.role !== "nurse" && <TabPanel id="overview" active={active}><Overview role={uiRole} csrf={session.csrfToken} reviews={reviews} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} onOpen={select} /></TabPanel>}
     {session && session.role !== "doctor" && session.role !== "nurse" && session.role !== "lab_technician" && session.role !== "pharmacist" && session.role !== "scheduling_admin" && session.role !== "stores_manager" && session.role !== "stores_viewer" && session.role !== "reception_viewer" && <TabPanel id="intake" active={active}><IntakeAssistant csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} onOpen={select} /></TabPanel>}
     {session?.role === "facility_admin" && !session.mustChangePassword && <TabPanel id="departments" active={active}><DepartmentDashboard onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
+    {session && bedStaff && <TabPanel id="beds" active={active}><Beds csrf={session.csrfToken} manager={session.role === "facility_admin"} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && onlineRequests && <TabPanel id="waitlist" active={active}><Waitlist csrf={session.csrfToken} canWrite={session.role === "receptionist" || session.role === "facility_admin"} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && onlineRequests && bandStaff && <TabPanel id="wristbands" active={active}><Wristbands csrf={session.csrfToken} canWrite onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && onlineRequests && <TabPanel id="online" active={active}><BookingRequests csrf={session.csrfToken} canWrite={session.role !== "reception_viewer"} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}

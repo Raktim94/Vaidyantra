@@ -39,6 +39,9 @@ const (
 	labResult         permission = "lab.result"
 	pharmacyRead      permission = "pharmacy.read"
 	staffManage       permission = "staff.manage"
+	bedRead           permission = "bed.read"
+	bedManage         permission = "bed.manage"      // the bed manager: admit, reserve, restrict beds
+	bedWard           permission = "bed.ward"        // the receiving ward: accept, place, discharge, clean
 	operationsRead    permission = "operations.read" // department figures for managers; held by facility_admin only
 )
 
@@ -64,7 +67,7 @@ func (p staffPrincipal) allows(required permission) bool {
 	switch p.Role {
 	case "facility_admin":
 		// Runs the facility: staff, policy, reception, stores. Clinical notes stay with doctors.
-		return required == receptionRead || required == receptionWrite || required == scheduleRead || required == schedulePublish || required == staffSelf || required == identityResolve || required == inventoryRead || required == inventoryWrite || required == staffManage || required == operationsRead
+		return required == receptionRead || required == receptionWrite || required == scheduleRead || required == schedulePublish || required == staffSelf || required == identityResolve || required == inventoryRead || required == inventoryWrite || required == staffManage || required == operationsRead || required == bedRead || required == bedManage
 	case "receptionist":
 		return required == receptionRead || required == receptionWrite || required == scheduleRead || required == staffSelf
 	case "reception_viewer":
@@ -74,7 +77,7 @@ func (p staffPrincipal) allows(required permission) bool {
 		// Reception cannot read or write those notes.
 		return required == visitProgress || required == scheduleRead || required == staffSelf || required == clinicalRead || required == clinicalWrite || required == labRead || required == labOrder
 	case "nurse":
-		return required == nursingHandoffs || required == facilityClockRead || required == staffSelf
+		return required == nursingHandoffs || required == facilityClockRead || required == staffSelf || required == bedRead || required == bedWard
 	case "pharmacist":
 		return required == staffSelf || required == pharmacyRead
 	case "lab_technician":

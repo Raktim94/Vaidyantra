@@ -81,7 +81,10 @@ var waitlistSchema string
 //go:embed wristband_schema.sql
 var wristbandSchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema
+//go:embed bed_schema.sql
+var bedSchema string
+
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema + "\n" + bedSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -279,6 +282,18 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("POST /api/appointments/{id}/wristbands", a.requireStaff(receptionWrite, a.issueWristband))
 		mux.HandleFunc("GET /api/appointments/{id}/wristbands", a.requireStaff(receptionRead, a.visitWristbands))
 		mux.HandleFunc("POST /api/wristbands/verify", a.requireStaff(nursingHandoffs, a.verifyWristband))
+		mux.HandleFunc("GET /api/beds", a.requireStaff(bedRead, a.bedOverview))
+		mux.HandleFunc("POST /api/wards", a.requireStaff(bedManage, a.createWard))
+		mux.HandleFunc("POST /api/beds", a.requireStaff(bedManage, a.createBed))
+		mux.HandleFunc("PATCH /api/beds/{id}", a.requireStaff(bedManage, a.updateBed))
+		mux.HandleFunc("POST /api/admissions", a.requireStaff(bedManage, a.requestAdmission))
+		mux.HandleFunc("POST /api/admissions/{id}/reserve", a.requireStaff(bedManage, a.reserveBed))
+		mux.HandleFunc("POST /api/admissions/{id}/cancel", a.requireStaff(bedManage, a.cancelAdmission))
+		mux.HandleFunc("POST /api/admissions/{id}/accept", a.requireStaff(bedWard, a.acceptAdmission))
+		mux.HandleFunc("POST /api/admissions/{id}/place", a.requireStaff(bedWard, a.placePatient))
+		mux.HandleFunc("POST /api/admissions/{id}/discharge", a.requireStaff(bedWard, a.dischargePatient))
+		mux.HandleFunc("POST /api/cleaning/{id}/complete", a.requireStaff(bedWard, a.completeCleaning))
+		mux.HandleFunc("GET /api/admissions/{id}/events", a.requireStaff(bedRead, a.admissionHistory))
 		mux.HandleFunc("POST /api/waitlist", a.requireStaff(receptionWrite, a.joinWaitlist))
 		mux.HandleFunc("GET /api/waitlist", a.requireStaff(receptionRead, a.listWaitlist))
 		mux.HandleFunc("GET /api/waitlist/released", a.requireStaff(receptionRead, a.releasedWaitlistTimes))

@@ -405,6 +405,39 @@ test("a new install: set up, add staff, staff sign in with their own password", 
 
     // A signed-out visitor to the front desk is sent to sign in, not shown a demo.
     assert.equal(await page.locator("aside, header, footer").getByText(/demo|synthetic/i).count(), 0, "no demo wording on the front desk");
+    // Beds (administrator = bed manager): add a ward and two beds, admit the patient, and reserve only a bed that fits.
+    await page.context().clearCookies();
+    await page.goto(`${baseURL}/staff/`);
+    await page.getByLabel("Username").fill("asha");
+    await page.getByLabel("Password").fill("a long enough password");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("tab", { name: "Beds", exact: true }).click();
+    const beds = page.getByRole("tabpanel", { name: "Beds", exact: true });
+    await beds.getByLabel("Ward name").fill("Ward A");
+    await beds.getByRole("button", { name: "Add ward" }).click();
+    await beds.getByText("Ward added.").waitFor();
+    for (const [name, oxygen] of [["A1", false], ["A2", true]]) {
+      await beds.getByLabel("Ward", { exact: true }).selectOption({ label: "Ward A" });
+      await beds.getByLabel("Bed label").fill(name);
+      if (oxygen) await beds.getByRole("group", { name: "Capabilities" }).getByLabel("Oxygen").check();
+      await beds.getByRole("button", { name: "Add bed" }).click();
+      await beds.getByText("Bed added.").waitFor();
+    }
+    await beds.getByLabel("Name or four-digit chart code").fill("Meera");
+    await beds.getByRole("group", { name: "Bed must have" }).getByLabel("Oxygen").check();
+    await beds.getByRole("button", { name: "Find patient" }).click();
+    await beds.getByRole("button", { name: "Admit", exact: true }).first().click();
+    const stay = beds.getByRole("listitem").filter({ hasText: "Needs a bed" });
+    await stay.waitFor();
+    await stay.getByLabel("Bed", { exact: true }).selectOption({ label: "Ward A · A1" });
+    await stay.getByRole("button", { name: "Reserve bed" }).click();
+    await beds.getByRole("alert").filter({ hasText: "lacks a required capability" }).waitFor();
+    await stay.getByLabel("Bed", { exact: true }).selectOption({ index: 2 });
+    await stay.getByRole("button", { name: "Reserve bed" }).click();
+    await beds.getByRole("listitem").filter({ hasText: "Bed reserved, waiting for the ward to accept" }).waitFor();
+    await beds.getByRole("listitem").filter({ hasText: "A2" }).getByText(/Reserved/).waitFor();
+
+
     await page.context().clearCookies();
     await page.goto(`${baseURL}/`);
     await page.getByRole("heading", { name: /Sign in to Lakeside Clinic/ }).waitFor();
