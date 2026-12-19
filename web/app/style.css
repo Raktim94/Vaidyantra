@@ -551,3 +551,8 @@ fieldset:not(.plain) > legend { padding: 0 6px; font-weight: 600; }
 .status { font-weight: 650; }
 .status-confirmed { color: var(--success, #1a7f4b); }
 .status-declined, .status-cancelled { color: var(--secondary); }
+
+.band-label { border: 1px dashed var(--line); border-radius: var(--radius-control); padding: 10px 12px; display: grid; gap: 4px; max-width: 320px; }
+.band-label p { margin: 0; }
+.band-code { font-family: ui-monospace, monospace; font-size: 12px; letter-spacing: .04em; overflow-wrap: anywhere; }
+@media print { body.printing-band * { visibility: hidden; } body.printing-band .band-label, body.printing-band .band-label * { visibility: visible; } body.printing-band .band-label { position: absolute; inset: 0 auto auto 0; border: 1px solid #000; } body.printing-band .band-label button { display: none; } }

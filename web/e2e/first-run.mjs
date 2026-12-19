@@ -354,6 +354,29 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await waitlist.getByText("Booked from the waitlist.").waitFor();
     await waitlist.getByText("Nobody is waiting for this day and service.").waitFor();
 
+    // Wristband: issue for the visit just booked, then check it with two identifiers.
+    await page.getByRole("tab", { name: "Wristbands", exact: true }).click();
+    const bands = page.getByRole("tabpanel", { name: "Wristbands", exact: true });
+    await bands.getByLabel("Date", { exact: true }).fill(new Date(Date.now() + 2 * 86400000).toLocaleDateString("en-CA"));
+    const visitRow = bands.getByRole("listitem").filter({ hasText: "Meera Das" });
+    await visitRow.getByRole("button", { name: "Issue band" }).click();
+    const label = visitRow.getByLabel("Wristband label");
+    const bandCode = (await label.locator(".band-code").textContent()).trim();
+    const chart = (await label.getByText(/^Chart \d{4}/).textContent()).match(/\d{4}/)[0];
+    assert.match(bandCode, /^[0-9a-f]{32}$/);
+    await visitRow.getByRole("button", { name: "Issue band" }).click();
+    await bands.getByRole("alert").filter({ hasText: "already has a wristband" }).waitFor();
+    await bands.getByLabel("Band code").fill(bandCode);
+    await bands.getByLabel("Full name").fill("Meera Das");
+    await bands.getByRole("button", { name: "Check", exact: true }).click();
+    await bands.getByRole("alert").filter({ hasText: "Check two identifiers" }).waitFor(); // a barcode and one identifier is not enough
+    await bands.getByLabel("Chart code").fill("0000");
+    await bands.getByRole("button", { name: "Check", exact: true }).click();
+    await bands.getByRole("alert").filter({ hasText: "Do not proceed" }).waitFor(); // a conflicting identifier fails
+    await bands.getByLabel("Chart code").fill(chart);
+    await bands.getByRole("button", { name: "Check", exact: true }).click();
+    await bands.getByRole("status").filter({ hasText: "Verified" }).waitFor();
+
     // Book, check in and hand off at the front desk.
     await page.goto(`${baseURL}/`);
     await page.getByRole("heading", { name: "Front desk" }).waitFor();
