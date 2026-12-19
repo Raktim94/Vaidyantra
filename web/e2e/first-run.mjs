@@ -325,6 +325,35 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await patients.getByRole("button", { name: "Register patient" }).click();
     await patients.getByText(/Registered Patient \d{4}/).waitFor();
 
+    // Waitlist: add the patient, invite them to a released time, record the outcome.
+    await page.getByRole("tab", { name: "Waitlist", exact: true }).click();
+    const waitlist = page.getByRole("tabpanel", { name: "Waitlist", exact: true });
+    await waitlist.getByLabel("Date", { exact: true }).fill(new Date(Date.now() + 2 * 86400000).toLocaleDateString("en-CA"));
+    await waitlist.getByText("Nobody is waiting for this day and service.").waitFor();
+    await waitlist.getByRole("button", { name: "Invite next person" }).click();
+    await waitlist.getByRole("alert").filter({ hasText: "Nobody waiting" }).waitFor();
+    await waitlist.getByLabel("Name or four-digit chart code").fill("Meera");
+    await waitlist.getByRole("button", { name: "Find patient" }).click();
+    await waitlist.getByRole("button", { name: "Add to waitlist" }).first().click(); // newest match first: the patient just registered
+    await waitlist.getByText(/was added to the waitlist/).waitFor();
+    await waitlist.getByRole("listitem").filter({ hasText: "Meera Das" }).getByText("Waiting", { exact: true }).waitFor();
+    await waitlist.getByRole("button", { name: "Invite next person" }).click();
+    const invited = waitlist.getByRole("listitem").filter({ hasText: "Meera Das" });
+    await invited.getByText(/Invited for/).waitFor();
+    await invited.getByRole("button", { name: "Patient told" }).click();
+    await invited.getByText(/patient told/).waitFor();
+    await invited.getByRole("button", { name: "Patient declines" }).click();
+    await invited.getByText("Waiting", { exact: true }).waitFor();
+    // The declined time is never offered to the same person again; a different time is.
+    await waitlist.getByRole("button", { name: "Invite next person" }).click();
+    await waitlist.getByRole("alert").filter({ hasText: "Nobody waiting" }).waitFor();
+    await waitlist.getByLabel("Time", { exact: true }).fill("11:00");
+    await waitlist.getByRole("button", { name: "Invite next person" }).click();
+    await invited.getByText(/Invited for/).waitFor();
+    await invited.getByRole("button", { name: "Patient accepts" }).click();
+    await waitlist.getByText("Booked from the waitlist.").waitFor();
+    await waitlist.getByText("Nobody is waiting for this day and service.").waitFor();
+
     // Book, check in and hand off at the front desk.
     await page.goto(`${baseURL}/`);
     await page.getByRole("heading", { name: "Front desk" }).waitFor();
