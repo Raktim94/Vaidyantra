@@ -41,7 +41,8 @@ const (
 	staffManage       permission = "staff.manage"
 	bedRead           permission = "bed.read"
 	bedManage         permission = "bed.manage"      // the bed manager: admit, reserve, restrict beds
-	bedWard           permission = "bed.ward"        // the receiving ward: accept, place, discharge, clean
+	bedWard           permission = "bed.ward"        // the receiving ward: review, accept, place, discharge
+	bedClean          permission = "bed.clean"       // complete cleaning in the selected ward department
 	operationsRead    permission = "operations.read" // department figures for managers; held by facility_admin only
 )
 
@@ -77,7 +78,11 @@ func (p staffPrincipal) allows(required permission) bool {
 		// Reception cannot read or write those notes.
 		return required == visitProgress || required == scheduleRead || required == staffSelf || required == clinicalRead || required == clinicalWrite || required == labRead || required == labOrder
 	case "nurse":
-		return required == nursingHandoffs || required == facilityClockRead || required == staffSelf || required == bedRead || required == bedWard
+		return required == nursingHandoffs || required == facilityClockRead || required == staffSelf || required == bedRead || required == bedWard || required == bedClean
+	case "bed_manager":
+		return required == staffSelf || required == bedRead || required == bedManage
+	case "housekeeping":
+		return required == staffSelf || required == bedClean
 	case "pharmacist":
 		return required == staffSelf || required == pharmacyRead
 	case "lab_technician":

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -33,12 +35,19 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 		}
 	}
 	const issuer = "https://bed-fixture.invalid"
-	const names = `('Demo Patient 9721','Demo Patient 9722','Demo Patient 9723')`
+	const names = `('Demo Patient 9721','Demo Patient 9722','Demo Patient 9723','Demo Patient 9724')`
 	cleanup := func() {
 		exec("ALTER TABLE bed_events DISABLE TRIGGER bed_events_are_immutable")
 		defer exec("ALTER TABLE bed_events ENABLE TRIGGER bed_events_are_immutable")
+		exec("ALTER TABLE bed_handoff_acknowledgements DISABLE TRIGGER bed_handoff_acknowledgements_immutable")
+		defer exec("ALTER TABLE bed_handoff_acknowledgements ENABLE TRIGGER bed_handoff_acknowledgements_immutable")
+		exec("DELETE FROM bed_handoff_acknowledgements")
+		exec("ALTER TABLE bed_requirement_reviews DISABLE TRIGGER bed_requirement_reviews_immutable")
+		defer exec("ALTER TABLE bed_requirement_reviews ENABLE TRIGGER bed_requirement_reviews_immutable")
 		exec("DELETE FROM bed_events")
+		exec("DELETE FROM bed_requirement_reviews")
 		exec("DELETE FROM cleaning_tasks")
+		exec("DELETE FROM bed_transfers")
 		exec("DELETE FROM admissions")
 		exec("DELETE FROM beds")
 		exec("DELETE FROM wards")
@@ -46,16 +55,26 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 		exec("DELETE FROM staff_reception_audit WHERE staff_id IN (SELECT id FROM staff_accounts WHERE issuer = $1)", issuer)
 		exec("DELETE FROM staff_grants WHERE staff_id IN (SELECT id FROM staff_accounts WHERE issuer = $1)", issuer)
 		exec("DELETE FROM staff_accounts WHERE issuer = $1", issuer)
+		exec("DELETE FROM facility_departments WHERE name IN ('Bed test inpatient','Bed test other')")
 	}
 	exec(schema)
 	cleanup()
 	defer cleanup()
-	exec("INSERT INTO staff_accounts (issuer, subject) VALUES ($1, 'manager'), ($1, 'ward'), ($1, 'front')", issuer)
+	exec("INSERT INTO staff_accounts (issuer, subject) VALUES ($1, 'manager'), ($1, 'ward'), ($1, 'front'), ($1, 'cleaner'), ($1, 'other-cleaner')", issuer)
 	exec(`INSERT INTO staff_grants (staff_id, facility_id, role)
-		SELECT a.id, f.id, CASE a.subject WHEN 'manager' THEN 'facility_admin' WHEN 'ward' THEN 'nurse' ELSE 'receptionist' END
+		SELECT a.id, f.id, CASE a.subject WHEN 'manager' THEN 'bed_manager' WHEN 'ward' THEN 'nurse' WHEN 'cleaner' THEN 'housekeeping' WHEN 'other-cleaner' THEN 'housekeeping' ELSE 'receptionist' END
 		FROM staff_accounts a CROSS JOIN staff_facility f WHERE a.issuer = $1`, issuer)
-	exec("INSERT INTO patients(alias, full_name) VALUES ('Demo Patient 9721','Asha Rao'), ('Demo Patient 9722','Ben Das'), ('Demo Patient 9723','Chitra Sen')")
-	var pid [3]int
+	exec(`INSERT INTO facility_departments(facility_id,name,kind) SELECT id,'Bed test inpatient','inpatient' FROM staff_facility`)
+	exec(`INSERT INTO facility_departments(facility_id,name,kind) SELECT id,'Bed test other','inpatient' FROM staff_facility`)
+	var departmentID int64
+	if err := db.QueryRow(ctx, "SELECT id FROM facility_departments WHERE name='Bed test inpatient'").Scan(&departmentID); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE staff_grants SET department_id=$1 WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$2 AND subject='ward')`, departmentID, issuer)
+	exec(`UPDATE staff_grants SET department_id=$1 WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$2 AND subject='cleaner')`, departmentID, issuer)
+	exec(`UPDATE staff_grants SET department_id=(SELECT id FROM facility_departments WHERE name='Bed test other') WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='other-cleaner')`, issuer)
+	exec("INSERT INTO patients(alias, full_name) VALUES ('Demo Patient 9721','Asha Rao'), ('Demo Patient 9722','Ben Das'), ('Demo Patient 9723','Chitra Sen'), ('Demo Patient 9724','Dina Sen')")
+	var pid [4]int
 	for i := range pid {
 		if err := db.QueryRow(ctx, fmt.Sprintf("SELECT id FROM patients WHERE alias='Demo Patient %d'", 9721+i)).Scan(&pid[i]); err != nil {
 			t.Fatal(err)
@@ -72,7 +91,31 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 		return tok
 	}
 	manager, ward, front := token("manager"), token("ward"), token("front")
+	cleaner, otherCleaner := token("cleaner"), token("other-cleaner")
 	call := func(method, path, body, tok, key string) *httptest.ResponseRecorder {
+		if strings.HasSuffix(path, "/verify-requirements") && strings.Contains(body, `"requiredCapabilities"`) && !strings.Contains(body, `"requirementsRevision"`) {
+			var revision, version int64
+			id := strings.TrimSuffix(strings.TrimPrefix(path, "/api/admissions/"), "/verify-requirements")
+			if err := db.QueryRow(ctx, "SELECT requirements_revision,reservation_version FROM admissions WHERE id=$1::int", id).Scan(&revision, &version); err != nil {
+				t.Fatal(err)
+			}
+			body = fmt.Sprintf(`{"requirementsRevision":%d,"reservationVersion":%d,`, revision, version) + strings.TrimPrefix(body, "{")
+		}
+		if method == "PATCH" && !strings.Contains(body, `"version"`) {
+			var version int64
+			if strings.HasPrefix(path, "/api/beds/") {
+				if err := db.QueryRow(ctx, "SELECT version FROM beds WHERE id=$1::int", strings.TrimPrefix(path, "/api/beds/")).Scan(&version); err != nil {
+					t.Fatal(err)
+				}
+				body = fmt.Sprintf(`{"version":%d,`, version) + strings.TrimPrefix(body, "{")
+			}
+			if strings.HasPrefix(path, "/api/wards/") {
+				if err := db.QueryRow(ctx, "SELECT version FROM wards WHERE id=$1::int", strings.TrimPrefix(path, "/api/wards/")).Scan(&version); err != nil {
+					t.Fatal(err)
+				}
+				body = fmt.Sprintf(`{"version":%d,`, version) + strings.TrimPrefix(body, "{")
+			}
+		}
 		r := httptest.NewRequest(method, path, strings.NewReader(body)).WithContext(ctx)
 		r.Header.Set("Content-Type", "application/json")
 		if key != "" {
@@ -110,6 +153,10 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 
 	// Roles: reception cannot touch beds; only the bed manager reserves; only the ward accepts.
 	want(call("GET", "/api/beds", "", front, ""), 403)
+	want(call("GET", "/api/patients?code=9721", "", manager, ""), 403)
+	want(call("GET", "/api/bed-patients?code=9721", "", manager, ""), 200)
+	want(call("GET", "/api/beds", "", cleaner, ""), 403)
+	want(call("GET", "/api/bed-patients?code=9721", "", cleaner, ""), 403)
 	wardID := id(want(call("POST", "/api/wards", `{"name":"Ward A"}`, manager, ""), 201))
 	want(call("POST", "/api/wards", `{"name":"Ward A"}`, manager, ""), 409)
 	mkBed := func(label, caps string, staffed bool) int {
@@ -119,21 +166,108 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	oxygen := mkBed("A2", `["oxygen","monitored"]`, true)
 	unstaffed := mkBed("A3", `["oxygen"]`, false)
 	adm := func(patient int, key, caps string) int {
-		return id(want(call("POST", "/api/admissions", fmt.Sprintf(`{"patientId":%d,"requiredCapabilities":%s}`, patient, caps), manager, key), 201))
+		admission := id(want(call("POST", "/api/admissions", fmt.Sprintf(`{"patientId":%d,"requiredCapabilities":%s}`, patient, caps), manager, key), 201))
+		exec("UPDATE admissions SET review_department_id=$1 WHERE id=$2", departmentID, admission)
+		if key != "adm-1" {
+			want(call("POST", fmt.Sprintf("/api/admissions/%d/verify-requirements", admission), fmt.Sprintf(`{"requiredCapabilities":%s}`, caps), ward, ""), 204)
+		}
+		return admission
 	}
+	// Unassigned admissions are private until a manager routes review to a department.
+	unassigned := id(want(call("POST", "/api/admissions", fmt.Sprintf(`{"patientId":%d,"requiredCapabilities":[]}`, pid[3]), manager, "adm-scope"), 201))
+	path := fmt.Sprintf("/api/admissions/%d/verify-requirements", unassigned)
+	if strings.Contains(want(call("GET", "/api/beds", "", ward, ""), 200), "Dina Sen") {
+		t.Fatal("unassigned admission visible to nurse")
+	}
+	want(call("POST", path, `{"requiredCapabilities":[]}`, ward, ""), 403)
+	assign := fmt.Sprintf("/api/admissions/%d/review-department", unassigned)
+	want(call("POST", assign, fmt.Sprintf(`{"departmentId":%d,"reservationVersion":0}`, departmentID), ward, ""), 403)
+	want(call("POST", assign, fmt.Sprintf(`{"departmentId":%d,"reservationVersion":0}`, departmentID), manager, ""), 204)
+	want(call("POST", path, `{"requiredCapabilities":[]}`, ward, ""), 204)
+	var other int64
+	if err := db.QueryRow(ctx, "SELECT id FROM facility_departments WHERE name='Bed test other'").Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	want(call("POST", assign, fmt.Sprintf(`{"departmentId":%d,"reservationVersion":0}`, other), manager, ""), 409)
+	want(call("POST", assign, fmt.Sprintf(`{"departmentId":%d,"reservationVersion":1}`, other), manager, ""), 204)
+	want(call("POST", assign, fmt.Sprintf(`{"departmentId":%d,"reservationVersion":2}`, departmentID), manager, ""), 204)
+	want(call("POST", path, `{"requiredCapabilities":[],"requirementsRevision":1,"reservationVersion":1}`, ward, ""), 409)
+	want(call("POST", assign, fmt.Sprintf(`{"departmentId":%d,"reservationVersion":3}`, other), manager, ""), 204)
+	if strings.Contains(want(call("GET", "/api/beds", "", ward, ""), 200), "Dina Sen") {
+		t.Fatal("former review department retained access")
+	}
+	want(call("POST", path, `{"requiredCapabilities":[]}`, ward, ""), 403)
+	var verified bool
+	if err := db.QueryRow(ctx, "SELECT requirements_verified_at IS NOT NULL FROM admissions WHERE id=$1", unassigned).Scan(&verified); err != nil || verified {
+		t.Fatalf("reassignment retained review: %v %v", verified, err)
+	}
+	want(call("POST", fmt.Sprintf("/api/admissions/%d/cancel", unassigned), `{"reservationVersion":4}`, manager, ""), 204)
 	first := adm(pid[0], "adm-1", `["oxygen"]`)
 	// A retried request returns the same admission; a second open admission for a patient is refused.
 	if again := id(want(call("POST", "/api/admissions", fmt.Sprintf(`{"patientId":%d,"requiredCapabilities":["oxygen"]}`, pid[0]), manager, "adm-1"), 200)); again != first {
 		t.Fatal("retry created another admission")
 	}
+	want(call("POST", "/api/admissions", fmt.Sprintf(`{"patientId":%d,"requiredCapabilities":["isolation"]}`, pid[0]), manager, "adm-1"), 409)
+	want(call("POST", "/api/admissions", fmt.Sprintf(`{"patientId":%d,"requiredCapabilities":["oxygen"],"note":"changed"}`, pid[0]), manager, "adm-1"), 409)
 	want(call("POST", "/api/admissions", fmt.Sprintf(`{"patientId":%d}`, pid[0]), manager, "adm-dup"), 409)
 	reserve := func(admission, bed int, code int) {
 		t.Helper()
-		want(call("POST", fmt.Sprintf("/api/admissions/%d/reserve", admission), fmt.Sprintf(`{"bedId":%d}`, bed), manager, ""), code)
+		var version int64
+		if err := db.QueryRow(ctx, "SELECT reservation_version FROM admissions WHERE id=$1", admission).Scan(&version); err != nil {
+			t.Fatal(err)
+		}
+		want(call("POST", fmt.Sprintf("/api/admissions/%d/reserve", admission), fmt.Sprintf(`{"bedId":%d,"reservationVersion":%d}`, bed, version), manager, ""), code)
 	}
 	act := func(admission int, action, tok string, code int) {
 		t.Helper()
-		want(call("POST", fmt.Sprintf("/api/admissions/%d/%s", admission, action), "", tok, ""), code)
+		body := ""
+		if action == "accept" || action == "place" || action == "discharge" || action == "cancel" {
+			var revision int64
+			if err := db.QueryRow(ctx, "SELECT reservation_version FROM admissions WHERE id=$1", admission).Scan(&revision); err != nil {
+				t.Fatal(err)
+			}
+			body = fmt.Sprintf(`{"reservationVersion":%d}`, revision)
+		}
+		want(call("POST", fmt.Sprintf("/api/admissions/%d/%s", admission, action), body, tok, ""), code)
+	}
+	// A manager cannot attest to clinical requirements; a nurse must review the exact set.
+	reserve(first, oxygen, 409)
+	verifyPath := fmt.Sprintf("/api/admissions/%d/verify-requirements", first)
+	want(call("POST", verifyPath, `{"requiredCapabilities":["oxygen"]}`, manager, ""), 403)
+	want(call("POST", verifyPath, `{}`, ward, ""), 400)
+	want(call("POST", verifyPath, `{"requiredCapabilities":[]}`, ward, ""), 409)
+	exec(`UPDATE staff_grants SET department_id=NULL WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='ward')`, issuer)
+	want(call("POST", verifyPath, `{"requiredCapabilities":["oxygen"]}`, ward, ""), 403)
+	want(call("GET", "/api/beds", "", ward, ""), 403)
+	want(call("GET", fmt.Sprintf("/api/admissions/%d/events", first), "", ward, ""), 403)
+	exec(`UPDATE staff_grants SET department_id=$1 WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$2 AND subject='ward')`, departmentID, issuer)
+	exec("UPDATE facility_departments SET active=false WHERE id=$1", departmentID)
+	want(call("GET", "/api/beds", "", ward, ""), 403)
+	want(call("GET", fmt.Sprintf("/api/admissions/%d/events", first), "", ward, ""), 403)
+	want(call("POST", verifyPath, `{"requiredCapabilities":["oxygen"]}`, ward, ""), 403)
+	exec("UPDATE facility_departments SET active=true WHERE id=$1", departmentID)
+	want(call("GET", "/api/beds", "", ward, ""), 200)
+	want(call("GET", fmt.Sprintf("/api/admissions/%d/events", first), "", ward, ""), 200)
+	want(call("POST", verifyPath, `{"requiredCapabilities":["oxygen"]}`, ward, ""), 204)
+	want(call("POST", verifyPath, `{"requiredCapabilities":["oxygen"]}`, ward, ""), 409)
+	revisePath := fmt.Sprintf("/api/admissions/%d/revise-requirements", first)
+	revise := func(caps string, revision, version int64, tok string, code int) {
+		t.Helper()
+		want(call("POST", revisePath, fmt.Sprintf(`{"requiredCapabilities":%s,"requirementsRevision":%d,"reservationVersion":%d,"reason":"Needs changed"}`, caps, revision, version), tok, ""), code)
+	}
+	revise(`["monitored"]`, 1, 0, manager, 403)
+	revise(`["monitored"]`, 0, 0, ward, 409)
+	revise(`["monitored"]`, 1, 0, ward, 204)
+	// Retry still refers to the original request, not the clinician's updated needs.
+	if again := id(want(call("POST", "/api/admissions", fmt.Sprintf(`{"patientId":%d,"requiredCapabilities":["oxygen"]}`, pid[0]), manager, "adm-1"), 200)); again != first {
+		t.Fatal("original admission retry was not preserved after review")
+	}
+	revise(`["oxygen"]`, 2, 1, ward, 204)
+	if _, err := db.Exec(ctx, `UPDATE admissions SET required_capabilities='{}' WHERE id=$1`, first); err == nil {
+		t.Fatal("verified requirements changed without invalidating verification")
+	}
+	if _, err := db.Exec(ctx, `UPDATE bed_requirement_reviews SET reason='changed' WHERE admission_id=$1`, first); err == nil {
+		t.Fatal("review history was mutable")
 	}
 	// Ineligible beds are refused: missing capability, unstaffed, restricted.
 	reserve(first, plain, 409)
@@ -141,6 +275,7 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	want(call("PATCH", fmt.Sprintf("/api/beds/%d", oxygen), `{"blockedReason":"broken rail"}`, manager, ""), 204)
 	reserve(first, oxygen, 409)
 	want(call("PATCH", fmt.Sprintf("/api/beds/%d", oxygen), `{"blockedReason":""}`, manager, ""), 204)
+	want(call("PATCH", fmt.Sprintf("/api/beds/%d", oxygen), `{"version":0,"staffed":false}`, manager, ""), 409)
 	// The ward cannot reserve, and cannot accept before a bed is held.
 	want(call("POST", fmt.Sprintf("/api/admissions/%d/reserve", first), fmt.Sprintf(`{"bedId":%d}`, oxygen), ward, ""), 403)
 	act(first, "accept", ward, 409)
@@ -152,11 +287,78 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	want(call("PATCH", fmt.Sprintf("/api/beds/%d", oxygen), `{"staffed":false}`, manager, ""), 409)
 	second := adm(pid[1], "adm-2", `[]`)
 	reserve(second, oxygen, 409)
+	// A stale handoff cannot act on a newer reservation, including a return to the same bed.
+	var oldRevision int64
+	if err := db.QueryRow(ctx, "SELECT reservation_version FROM admissions WHERE id=$1", first).Scan(&oldRevision); err != nil {
+		t.Fatal(err)
+	}
+	want(call("PATCH", fmt.Sprintf("/api/beds/%d", unstaffed), `{"staffed":true}`, manager, ""), 204)
+	reserve(first, unstaffed, 204)
+	reserve(first, oxygen, 204)
+	want(call("PATCH", fmt.Sprintf("/api/beds/%d", unstaffed), `{"staffed":false}`, manager, ""), 204)
+	want(call("POST", fmt.Sprintf("/api/admissions/%d/accept", first), fmt.Sprintf(`{"reservationVersion":%d}`, oldRevision), ward, ""), 409)
+	want(call("POST", fmt.Sprintf("/api/admissions/%d/reserve", first), fmt.Sprintf(`{"bedId":%d,"reservationVersion":%d}`, unstaffed, oldRevision), manager, ""), 409)
+	want(call("POST", fmt.Sprintf("/api/admissions/%d/cancel", first), fmt.Sprintf(`{"reservationVersion":%d}`, oldRevision), manager, ""), 409)
 	// Reservation is not placement: the patient cannot be placed before the ward accepts.
 	act(first, "place", ward, 409)
 	act(first, "accept", manager, 403)
+	// Existing unmapped wards reject even an otherwise authorized nurse.
+	act(first, "accept", ward, 403)
+	want(call("PATCH", fmt.Sprintf("/api/wards/%d", wardID), fmt.Sprintf(`{"departmentId":%d}`, departmentID), ward, ""), 403)
+	want(call("PATCH", fmt.Sprintf("/api/wards/%d", wardID), fmt.Sprintf(`{"departmentId":%d}`, departmentID), manager, ""), 204)
+	want(call("PATCH", fmt.Sprintf("/api/wards/%d", wardID), fmt.Sprintf(`{"version":0,"departmentId":%d}`, departmentID), manager, ""), 409)
+	exec(`UPDATE staff_grants SET department_id=NULL WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='ward')`, issuer)
+	act(first, "accept", ward, 403)
+	exec(`UPDATE staff_grants SET department_id=$1 WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$2 AND subject='ward')`, departmentID, issuer)
+	exec("UPDATE facility_departments SET active=false WHERE id=$1", departmentID)
+	act(first, "accept", ward, 403)
+	exec("UPDATE facility_departments SET active=true WHERE id=$1", departmentID)
 	act(first, "accept", ward, 204)
 	act(first, "accept", ward, 409)
+	// A changed requirement invalidates a previously accepted admission handoff.
+	var acceptedVersion int64
+	if err := db.QueryRow(ctx, "SELECT reservation_version FROM admissions WHERE id=$1", first).Scan(&acceptedVersion); err != nil {
+		t.Fatal(err)
+	}
+	var wrongDepartment int64
+	if err := db.QueryRow(ctx, "SELECT id FROM facility_departments WHERE name='Bed test other'").Scan(&wrongDepartment); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE staff_grants SET department_id=$1 WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$2 AND subject='ward')`, wrongDepartment, issuer)
+	var scoped struct {
+		Wards []struct {
+			ID int `json:"id"`
+		} `json:"wards"`
+		Admissions []struct {
+			ID int `json:"id"`
+		} `json:"admissions"`
+	}
+	if err := json.Unmarshal([]byte(want(call("GET", "/api/beds", "", ward, ""), 200)), &scoped); err != nil {
+		t.Fatal(err)
+	}
+	for _, wardView := range scoped.Wards {
+		if wardView.ID == wardID {
+			t.Fatal("another department saw ward capacity")
+		}
+	}
+	for _, admission := range scoped.Admissions {
+		if admission.ID == first {
+			t.Fatal("another department saw the assigned admission")
+		}
+	}
+	if events := want(call("GET", fmt.Sprintf("/api/admissions/%d/events", first), "", ward, ""), 200); events != "[]\n" {
+		t.Fatalf("another department saw admission events: %s", events)
+	}
+	revise(`["monitored"]`, 3, acceptedVersion, ward, 403)
+	exec(`UPDATE staff_grants SET department_id=$1 WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$2 AND subject='ward')`, departmentID, issuer)
+	revise(`["monitored"]`, 3, acceptedVersion, ward, 204)
+	if bedStatus(oxygen) != "ready" {
+		t.Fatal("changing requirements did not release the old accepted bed")
+	}
+	want(call("POST", fmt.Sprintf("/api/admissions/%d/place", first), fmt.Sprintf(`{"reservationVersion":%d}`, acceptedVersion), ward, ""), 409)
+	revise(`["oxygen"]`, 4, acceptedVersion+1, ward, 204)
+	reserve(first, oxygen, 204)
+	act(first, "accept", ward, 204)
 
 	// Concurrent reservations of one ready bed: exactly one wins.
 	third := adm(pid[2], "adm-3", `[]`)
@@ -166,7 +368,7 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			codes[i] = call("POST", fmt.Sprintf("/api/admissions/%d/reserve", adm), fmt.Sprintf(`{"bedId":%d}`, plain), manager, "").Code
+			codes[i] = call("POST", fmt.Sprintf("/api/admissions/%d/reserve", adm), fmt.Sprintf(`{"bedId":%d,"reservationVersion":0}`, plain), manager, "").Code
 		}()
 	}
 	wg.Wait()
@@ -181,19 +383,261 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	if codes[0] == 204 {
 		loser, loserPatient = third, pid[2]
 	}
-	want(call("POST", fmt.Sprintf("/api/admissions/%d/cancel", loser), "", manager, ""), 204)
+	act(loser, "cancel", manager, 204)
 
 	// A placement that conflicts with approved capabilities is blocked, even if the bed changed behind the API.
 	exec("UPDATE beds SET capabilities='{}' WHERE id=$1", oxygen)
 	act(first, "place", ward, 409)
 	exec("UPDATE beds SET capabilities='{oxygen,monitored}' WHERE id=$1", oxygen)
 	act(first, "place", ward, 204)
+	var initialArrival time.Time
+	if err := db.QueryRow(ctx, "SELECT placed_at FROM admissions WHERE id=$1", first).Scan(&initialArrival); err != nil {
+		t.Fatal(err)
+	}
+	handoffPath := fmt.Sprintf("/api/admissions/%d/acknowledge-handoff", first)
+	initialHandoff := fmt.Sprintf(`{"bedId":%d,"placedAt":%q}`, oxygen, initialArrival.Format(time.RFC3339Nano))
+	want(call("POST", handoffPath, initialHandoff, manager, ""), 403)
+	want(call("POST", handoffPath, initialHandoff, ward, ""), 204)
+	want(call("POST", handoffPath, initialHandoff, ward, ""), 409)
+	if _, err := db.Exec(ctx, "UPDATE bed_handoff_acknowledgements SET bed_id=$1 WHERE admission_id=$2", oxygen, first); err == nil {
+		t.Fatal("handoff acknowledgement was mutable")
+	}
 	if bedStatus(oxygen) != "occupied" {
 		t.Fatal("bed not occupied after placement")
 	}
 	// An occupied bed cannot be reserved as ready, and a placed admission cannot be cancelled.
-	reserve(adm(loserPatient, "adm-4", `[]`), oxygen, 409)
-	want(call("POST", fmt.Sprintf("/api/admissions/%d/cancel", first), "", manager, ""), 409)
+	candidate := adm(loserPatient, "adm-4", `[]`)
+	reserve(candidate, oxygen, 409)
+	act(first, "cancel", manager, 409)
+
+	// Concurrent admission and transfer reservations serialize on the destination.
+	destination := mkBed("A4", `["oxygen"]`, true)
+	var locationVersion int64
+	if err := db.QueryRow(ctx, "SELECT reservation_version FROM admissions WHERE id=$1", first).Scan(&locationVersion); err != nil {
+		t.Fatal(err)
+	}
+	transferBody := fmt.Sprintf(`{"bedId":%d,"reservationVersion":%d}`, destination, locationVersion)
+	transferPath := fmt.Sprintf("/api/admissions/%d/transfers", first)
+	var transferID int
+	actionPath := ""
+	var race sync.WaitGroup
+	results := make([]int, 2)
+	race.Add(2)
+	go func() {
+		defer race.Done()
+		results[0] = call("POST", transferPath, transferBody, manager, "").Code
+	}()
+	go func() {
+		defer race.Done()
+		results[1] = call("POST", fmt.Sprintf("/api/admissions/%d/reserve", candidate), fmt.Sprintf(`{"bedId":%d,"reservationVersion":0}`, destination), manager, "").Code
+	}()
+	race.Wait()
+	if !((results[0] == 204 && results[1] == 409) || (results[0] == 409 && results[1] == 204)) {
+		t.Fatalf("transfer race: %v", results)
+	}
+	if results[1] == 204 {
+		act(candidate, "cancel", manager, 204)
+		want(call("POST", transferPath, transferBody, manager, ""), 204)
+	}
+	if err := db.QueryRow(ctx, "SELECT id FROM bed_transfers WHERE admission_id=$1 AND status='reserved'", first).Scan(&transferID); err != nil {
+		t.Fatal(err)
+	}
+	actionPath = fmt.Sprintf("/api/admissions/%d/transfers/%d/", first, transferID)
+	// Rebuild claims as an upgrade would, without losing the current location; reapplying is safe.
+	func() {
+		upgradeTx, err := db.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer upgradeTx.Rollback(ctx)
+		if _, err = upgradeTx.Exec(ctx, "DELETE FROM bed_claims"); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 2; i++ {
+			if _, err = upgradeTx.Exec(ctx, schema); err != nil {
+				t.Fatalf("upgrade pass %d: %v", i, err)
+			}
+		}
+		var location int
+		if err = upgradeTx.QueryRow(ctx, "SELECT bed_id FROM admissions WHERE id=$1", first).Scan(&location); err != nil || location != oxygen {
+			t.Fatalf("upgrade changed location: %d %v", location, err)
+		}
+		var claims int
+		if err = upgradeTx.QueryRow(ctx, "SELECT count(*) FROM bed_claims WHERE admission_id=$1", first).Scan(&claims); err != nil || claims != 2 {
+			t.Fatalf("upgrade failed to backfill both claims: %d %v", claims, err)
+		}
+		// Legacy records cannot be presented as reviewed merely because the schema upgraded.
+		if _, err = upgradeTx.Exec(ctx, "ALTER TABLE bed_requirement_reviews DISABLE TRIGGER bed_requirement_reviews_immutable"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = upgradeTx.Exec(ctx, "DELETE FROM bed_requirement_reviews WHERE admission_id=$1", first); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = upgradeTx.Exec(ctx, "ALTER TABLE bed_requirement_reviews ENABLE TRIGGER bed_requirement_reviews_immutable"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = upgradeTx.Exec(ctx, "UPDATE admissions SET requirements_verified_at=NULL,requirements_verified_by=NULL,requirements_verified_assignment=NULL,verified_capabilities=NULL WHERE id=$1", first); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = upgradeTx.Exec(ctx, schema); err != nil {
+			t.Fatalf("unverified upgrade failed: %v", err)
+		}
+		var verified bool
+		if err = upgradeTx.QueryRow(ctx, "SELECT requirements_verified_at IS NOT NULL FROM admissions WHERE id=$1", first).Scan(&verified); err != nil || verified {
+			t.Fatalf("upgrade invented a review: %v %v", verified, err)
+		}
+	}()
+	// Simulate legacy cross-table conflict without claim enforcement. Startup must fail closed.
+	func() {
+		upgradeTx, err := db.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer upgradeTx.Rollback(ctx)
+		if _, err = upgradeTx.Exec(ctx, "ALTER TABLE admissions DISABLE TRIGGER admission_bed_claim"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = upgradeTx.Exec(ctx, "UPDATE admissions SET status='bed_reserved',bed_id=$1 WHERE id=$2", destination, candidate); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = upgradeTx.Exec(ctx, schema); err == nil || !strings.Contains(err.Error(), "Bed claim migration found conflicting") {
+			t.Fatalf("upgrade did not fail closed: %v", err)
+		}
+	}()
+	// The shared database claim rejects cross-table conflicts even outside API handlers.
+	_, claimErr := db.Exec(ctx, "UPDATE admissions SET status='bed_reserved',bed_id=$1 WHERE id=$2", destination, candidate)
+	var claimPG *pgconn.PgError
+	if !errors.As(claimErr, &claimPG) || claimPG.Code != "23505" || claimPG.ConstraintName != "bed_claims_pkey" {
+		t.Fatalf("admission claimed transfer destination: %v", claimErr)
+	}
+	_, claimErr = db.Exec(ctx, "INSERT INTO bed_transfers(admission_id,destination_bed_id) VALUES($1,$2)", candidate, oxygen)
+	claimPG = nil
+	if !errors.As(claimErr, &claimPG) || claimPG.Code != "23505" || claimPG.ConstraintName != "bed_claims_pkey" {
+		t.Fatalf("transfer claimed occupied admission bed: %v", claimErr)
+	}
+	var current int
+	if err := db.QueryRow(ctx, "SELECT bed_id FROM admissions WHERE id=$1", first).Scan(&current); err != nil || current != oxygen {
+		t.Fatalf("physical location changed before transfer: %d %v", current, err)
+	}
+	var overviewTransfer struct {
+		Admissions []struct {
+			ID           int
+			PatientAlias string
+			Transfer     *struct {
+				BedID  int
+				Status string
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(want(call("GET", "/api/beds", "", ward, ""), 200)), &overviewTransfer); err != nil {
+		t.Fatal(err)
+	}
+	foundTransfer := false
+	for _, entry := range overviewTransfer.Admissions {
+		if entry.ID == first && entry.PatientAlias == "Demo Patient 9721" && entry.Transfer != nil && entry.Transfer.BedID == destination && entry.Transfer.Status == "reserved" {
+			foundTransfer = true
+		}
+	}
+	if !foundTransfer {
+		t.Fatal("reserved transfer missing from overview")
+	}
+	// An incoming transfer must remain visible to the destination department.
+	var receivingWard int
+	if err := db.QueryRow(ctx, "INSERT INTO wards(name,department_id) VALUES ('Bed test receiving ward',$1) RETURNING id", wrongDepartment).Scan(&receivingWard); err != nil {
+		t.Fatal(err)
+	}
+	exec("UPDATE beds SET ward_id=$1 WHERE id=$2", receivingWard, destination)
+	exec(`UPDATE staff_grants SET department_id=$1 WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$2 AND subject='ward')`, wrongDepartment, issuer)
+	var incoming struct {
+		Admissions []struct {
+			ID int `json:"id"`
+		} `json:"admissions"`
+	}
+	if err := json.Unmarshal([]byte(want(call("GET", "/api/beds", "", ward, ""), 200)), &incoming); err != nil {
+		t.Fatal(err)
+	}
+	visible := false
+	for _, admission := range incoming.Admissions {
+		if admission.ID == first {
+			visible = true
+		}
+	}
+	if !visible {
+		t.Fatal("receiving department cannot see incoming transfer")
+	}
+	exec(`UPDATE staff_grants SET department_id=$1 WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$2 AND subject='ward')`, departmentID, issuer)
+	exec("UPDATE beds SET ward_id=$1 WHERE id=$2", wardID, destination)
+	exec("DELETE FROM wards WHERE id=$1", receivingWard)
+	want(call("POST", actionPath+"cancel", "", ward, ""), 403)
+	want(call("POST", actionPath+"cancel", "", manager, ""), 204)
+	if bedStatus(destination) != "ready" || bedStatus(oxygen) != "occupied" {
+		t.Fatal("cancellation changed occupancy or failed to release destination")
+	}
+	want(call("POST", transferPath, transferBody, manager, ""), 204)
+	stalePath := actionPath
+	if err := db.QueryRow(ctx, "SELECT id FROM bed_transfers WHERE admission_id=$1 AND status='reserved'", first).Scan(&transferID); err != nil {
+		t.Fatal(err)
+	}
+	actionPath = fmt.Sprintf("/api/admissions/%d/transfers/%d/", first, transferID)
+	for _, action := range []string{"accept", "place"} {
+		want(call("POST", stalePath+action, "", ward, ""), 409)
+	}
+	want(call("POST", stalePath+"cancel", "", manager, ""), 409)
+	want(call("POST", actionPath+"place", "", ward, ""), 409)
+	act(first, "discharge", ward, 409)
+	want(call("POST", actionPath+"accept", "", manager, ""), 403)
+	want(call("POST", actionPath+"accept", "", ward, ""), 204)
+	// A new clinical review cancels an accepted transfer without moving the patient.
+	revise(`["oxygen","monitored"]`, 5, locationVersion, ward, 204)
+	if bedStatus(oxygen) != "occupied" || bedStatus(destination) != "ready" {
+		t.Fatal("changing needs did not preserve location and release the destination")
+	}
+	want(call("POST", actionPath+"place", "", ward, ""), 409)
+	want(call("POST", transferPath, transferBody, manager, ""), 409)
+	revise(`["oxygen"]`, 6, locationVersion+1, ward, 204)
+	if err := db.QueryRow(ctx, "SELECT reservation_version FROM admissions WHERE id=$1", first).Scan(&locationVersion); err != nil {
+		t.Fatal(err)
+	}
+	transferBody = fmt.Sprintf(`{"bedId":%d,"reservationVersion":%d}`, destination, locationVersion)
+	want(call("POST", transferPath, transferBody, manager, ""), 204)
+	if err := db.QueryRow(ctx, "SELECT id FROM bed_transfers WHERE admission_id=$1 AND status='reserved'", first).Scan(&transferID); err != nil {
+		t.Fatal(err)
+	}
+	actionPath = fmt.Sprintf("/api/admissions/%d/transfers/%d/", first, transferID)
+	want(call("POST", actionPath+"accept", "", ward, ""), 204)
+	var otherDept int64
+	if err := db.QueryRow(ctx, "SELECT id FROM facility_departments WHERE name='Bed test other'").Scan(&otherDept); err != nil {
+		t.Fatal(err)
+	}
+	want(call("PATCH", fmt.Sprintf("/api/wards/%d", wardID), fmt.Sprintf(`{"departmentId":%d}`, otherDept), manager, ""), 409)
+	want(call("POST", actionPath+"place", "", ward, ""), 204)
+	want(call("POST", handoffPath, initialHandoff, ward, ""), 409)
+	var nextArrival time.Time
+	if err := db.QueryRow(ctx, "SELECT placed_at FROM admissions WHERE id=$1", first).Scan(&nextArrival); err != nil {
+		t.Fatal(err)
+	}
+	newHandoff := fmt.Sprintf(`{"bedId":%d,"placedAt":%q}`, destination, nextArrival.Format(time.RFC3339Nano))
+	want(call("POST", handoffPath, newHandoff, ward, ""), 204)
+	want(call("POST", fmt.Sprintf("/api/admissions/%d/discharge", first), fmt.Sprintf(`{"reservationVersion":%d}`, locationVersion), ward, ""), 409)
+	want(call("POST", transferPath, transferBody, manager, ""), 409)
+	if bedStatus(oxygen) != "cleaning" || bedStatus(destination) != "occupied" {
+		t.Fatal("transfer did not preserve cleaning and destination occupancy")
+	}
+	var sourceTask int
+	if err := db.QueryRow(ctx, "SELECT id FROM cleaning_tasks WHERE bed_id=$1 AND status='open'", oxygen).Scan(&sourceTask); err != nil {
+		t.Fatal(err)
+	}
+	cleaningList := want(call("GET", "/api/cleaning", "", cleaner, ""), 200)
+	if !strings.Contains(cleaningList, `"bedLabel":"A2"`) || strings.Contains(cleaningList, "Asha Rao") || strings.Contains(cleaningList, "admission") {
+		t.Fatalf("cleaning worklist contains unexpected details: %s", cleaningList)
+	}
+	if otherList := want(call("GET", "/api/cleaning", "", otherCleaner, ""), 200); otherList != "[]\n" {
+		t.Fatalf("another department saw cleaning work: %s", otherList)
+	}
+	want(call("POST", fmt.Sprintf("/api/cleaning/%d/complete", sourceTask), "", otherCleaner, ""), 403)
+	want(call("POST", fmt.Sprintf("/api/cleaning/%d/complete", sourceTask), "", manager, ""), 403)
+	want(call("POST", fmt.Sprintf("/api/cleaning/%d/complete", sourceTask), "", cleaner, ""), 204)
+	oxygen = destination
 
 	// Physical discharge opens a cleaning task; the bed is not ready until it is done.
 	act(first, "discharge", ward, 204)
@@ -227,7 +671,7 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	var overview struct {
 		Wards []struct{ Beds []struct{ Status string } }
 	}
-	if err := json.Unmarshal([]byte(want(call("GET", "/api/beds", "", ward, ""), 200)), &overview); err != nil || len(overview.Wards) != 1 || len(overview.Wards[0].Beds) != 3 {
+	if err := json.Unmarshal([]byte(want(call("GET", "/api/beds", "", ward, ""), 200)), &overview); err != nil || len(overview.Wards) != 1 || len(overview.Wards[0].Beds) != 4 {
 		t.Fatalf("overview: %v %+v", err, overview)
 	}
 }

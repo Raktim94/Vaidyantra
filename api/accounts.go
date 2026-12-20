@@ -47,6 +47,8 @@ var assignableRoles = map[string]string{
 	"pharmacist":       "Pharmacist",
 	"stores_manager":   "Stores manager",
 	"stores_viewer":    "Stores viewer",
+	"bed_manager":      "Bed manager",
+	"housekeeping":     "Housekeeping",
 }
 
 func hashPassword(password string) (string, error) {

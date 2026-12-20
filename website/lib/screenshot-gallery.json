@@ -1,0 +1,351 @@
+{
+  "candidateDiffSha256": "26a605df63433bbee90b0c2ea00b6b00d76010b1713e360c4dd21e35cbc11ce2",
+  "baseCommit": "890f26aa97d9ffe82939e3c884f5ad1a91e00bf2",
+  "date": "2026-12-19",
+  "provenance": "Synthetic data on a disposable test installation",
+  "images": [
+    {
+      "file": "account.png",
+      "label": "Account",
+      "alt": "Account screen in the Vaidyantra prototype",
+      "width": 1280,
+      "height": 1695
+    },
+    {
+      "file": "admin-beds.png",
+      "label": "Admin beds",
+      "alt": "Admin beds screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 1761
+    },
+    {
+      "file": "admin-cancellation-reviews.png",
+      "label": "Admin cancellation reviews",
+      "alt": "Admin cancellation reviews screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "admin-departments.png",
+      "label": "Admin departments",
+      "alt": "Admin departments screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 998
+    },
+    {
+      "file": "admin-follow-up.png",
+      "label": "Admin follow up",
+      "alt": "Admin follow up screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "admin-inventory.png",
+      "label": "Admin inventory",
+      "alt": "Admin inventory screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 1908
+    },
+    {
+      "file": "admin-online-requests.png",
+      "label": "Admin online requests",
+      "alt": "Admin online requests screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "admin-organization.png",
+      "label": "Admin organization",
+      "alt": "Admin organization screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 2173
+    },
+    {
+      "file": "admin-overview.png",
+      "label": "Admin overview",
+      "alt": "Admin overview screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 2726
+    },
+    {
+      "file": "admin-patients.png",
+      "label": "Admin patients",
+      "alt": "Admin patients screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 979
+    },
+    {
+      "file": "admin-policy-and-absences.png",
+      "label": "Admin policy and absences",
+      "alt": "Admin policy and absences screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 1681
+    },
+    {
+      "file": "admin-queue.png",
+      "label": "Admin queue",
+      "alt": "Admin queue screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "admin-tasks.png",
+      "label": "Admin tasks",
+      "alt": "Admin tasks screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "admin-team.png",
+      "label": "Admin team",
+      "alt": "Admin team screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 2140
+    },
+    {
+      "file": "admin-waitlist.png",
+      "label": "Admin waitlist",
+      "alt": "Admin waitlist screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 932
+    },
+    {
+      "file": "admin-wristbands.png",
+      "label": "Admin wristbands",
+      "alt": "Admin wristbands screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "demo-doctor-doctor-view.png",
+      "label": "Demo doctor doctor view",
+      "alt": "Demo doctor doctor view screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 1245
+    },
+    {
+      "file": "demo-doctor-overview.png",
+      "label": "Demo doctor overview",
+      "alt": "Demo doctor overview screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "demo-identity-steward-ai-intake.png",
+      "label": "Demo identity steward ai intake",
+      "alt": "Demo identity steward ai intake screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "demo-identity-steward-cancellation-reviews.png",
+      "label": "Demo identity steward cancellation reviews",
+      "alt": "Demo identity steward cancellation reviews screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "demo-identity-steward-follow-up.png",
+      "label": "Demo identity steward follow up",
+      "alt": "Demo identity steward follow up screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "demo-identity-steward-overview.png",
+      "label": "Demo identity steward overview",
+      "alt": "Demo identity steward overview screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 2229
+    },
+    {
+      "file": "demo-identity-steward-patients.png",
+      "label": "Demo identity steward patients",
+      "alt": "Demo identity steward patients screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 1049
+    },
+    {
+      "file": "demo-identity-steward-queue.png",
+      "label": "Demo identity steward queue",
+      "alt": "Demo identity steward queue screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "demo-identity-steward-tasks.png",
+      "label": "Demo identity steward tasks",
+      "alt": "Demo identity steward tasks screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "demo-laboratory-technician-laboratory.png",
+      "label": "Demo laboratory technician laboratory",
+      "alt": "Demo laboratory technician laboratory screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 972
+    },
+    {
+      "file": "demo-nurse-nursing-worklist.png",
+      "label": "Demo nurse nursing worklist",
+      "alt": "Demo nurse nursing worklist screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "demo-pharmacist-pharmacy.png",
+      "label": "Demo pharmacist pharmacy",
+      "alt": "Demo pharmacist pharmacy screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 919
+    },
+    {
+      "file": "demo-reception-viewer-cancellation-reviews.png",
+      "label": "Demo reception viewer cancellation reviews",
+      "alt": "Demo reception viewer cancellation reviews screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "demo-reception-viewer-follow-up.png",
+      "label": "Demo reception viewer follow up",
+      "alt": "Demo reception viewer follow up screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "demo-reception-viewer-overview.png",
+      "label": "Demo reception viewer overview",
+      "alt": "Demo reception viewer overview screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 2229
+    },
+    {
+      "file": "demo-reception-viewer-patients.png",
+      "label": "Demo reception viewer patients",
+      "alt": "Demo reception viewer patients screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "demo-reception-viewer-queue.png",
+      "label": "Demo reception viewer queue",
+      "alt": "Demo reception viewer queue screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "demo-receptionist-ai-intake.png",
+      "label": "Demo receptionist ai intake",
+      "alt": "Demo receptionist ai intake screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "demo-receptionist-cancellation-reviews.png",
+      "label": "Demo receptionist cancellation reviews",
+      "alt": "Demo receptionist cancellation reviews screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "demo-receptionist-follow-up.png",
+      "label": "Demo receptionist follow up",
+      "alt": "Demo receptionist follow up screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "demo-receptionist-overview.png",
+      "label": "Demo receptionist overview",
+      "alt": "Demo receptionist overview screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 2229
+    },
+    {
+      "file": "demo-receptionist-patients.png",
+      "label": "Demo receptionist patients",
+      "alt": "Demo receptionist patients screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 1049
+    },
+    {
+      "file": "demo-receptionist-queue.png",
+      "label": "Demo receptionist queue",
+      "alt": "Demo receptionist queue screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "demo-receptionist-tasks.png",
+      "label": "Demo receptionist tasks",
+      "alt": "Demo receptionist tasks screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "demo-scheduling-administrator-overview.png",
+      "label": "Demo scheduling administrator overview",
+      "alt": "Demo scheduling administrator overview screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 981
+    },
+    {
+      "file": "demo-scheduling-administrator-policy-and-absences.png",
+      "label": "Demo scheduling administrator policy and absences",
+      "alt": "Demo scheduling administrator policy and absences screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 1681
+    },
+    {
+      "file": "demo-stores-manager-inventory.png",
+      "label": "Demo stores manager inventory",
+      "alt": "Demo stores manager inventory screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 1908
+    },
+    {
+      "file": "demo-stores-manager-overview.png",
+      "label": "Demo stores manager overview",
+      "alt": "Demo stores manager overview screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "demo-stores-viewer-inventory.png",
+      "label": "Demo stores viewer inventory",
+      "alt": "Demo stores viewer inventory screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 1343
+    },
+    {
+      "file": "demo-stores-viewer-overview.png",
+      "label": "Demo stores viewer overview",
+      "alt": "Demo stores viewer overview screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "find.png",
+      "label": "Find",
+      "alt": "Find screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "front-desk.png",
+      "label": "Front desk",
+      "alt": "Front desk screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 1411
+    },
+    {
+      "file": "staff-sign-in.png",
+      "label": "Staff sign in",
+      "alt": "Staff sign in screen in the Vaidyantra prototype",
+      "width": 1440,
+      "height": 900
+    }
+  ]
+}

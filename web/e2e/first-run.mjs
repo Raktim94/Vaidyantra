@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 const baseURL = process.env.BASE_URL ?? "http://127.0.0.1:8080";
 const token = process.env.FRONT_DESK_SETUP_TOKEN ?? "first-run-test-token-0001";
 
-test("a new install: set up, add staff, staff sign in with their own password", { timeout: 90_000 }, async () => {
+test("a new install: set up, add staff, staff sign in with their own password", { timeout: 120_000 }, async () => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -287,6 +287,18 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await assignments.getByLabel("Assignment department").selectOption({ label: "Outpatient" });
     await assignments.getByRole("button", { name: "Add assignment" }).click();
     await team.getByRole("cell", { name: "ravi", exact: true }).waitFor();
+    await assignments.getByLabel("Additional role").selectOption("nurse");
+    await assignments.getByLabel("Assignment department").selectOption({ label: "Day Care" });
+    await assignments.getByRole("button", { name: "Add assignment" }).click();
+    await assignments.getByText("Nurse · Day Care").waitFor();
+    await assignments.getByLabel("Additional role").selectOption("bed_manager");
+    await assignments.getByLabel("Assignment department").selectOption("");
+    await assignments.getByRole("button", { name: "Add assignment" }).click();
+    await assignments.getByText("Bed manager · No department").waitFor();
+    await assignments.getByLabel("Additional role").selectOption("housekeeping");
+    await assignments.getByLabel("Assignment department").selectOption({ label: "Day Care" });
+    await assignments.getByRole("button", { name: "Add assignment" }).click();
+    await assignments.getByText("Housekeeping · Day Care").waitFor();
     await assignments.getByRole("button", { name: "Close", exact: true }).click();
 
     // Setup is closed; the next visitor sees sign-in.
@@ -414,6 +426,7 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await page.getByRole("tab", { name: "Beds", exact: true }).click();
     const beds = page.getByRole("tabpanel", { name: "Beds", exact: true });
     await beds.getByLabel("Ward name").fill("Ward A");
+    await beds.getByLabel("Inpatient department", { exact: true }).selectOption({ label: "Day Care" });
     await beds.getByRole("button", { name: "Add ward" }).click();
     await beds.getByText("Ward added.").waitFor();
     for (const [name, oxygen] of [["A1", false], ["A2", true]]) {
@@ -423,20 +436,164 @@ test("a new install: set up, add staff, staff sign in with their own password", 
       await beds.getByRole("button", { name: "Add bed" }).click();
       await beds.getByText("Bed added.").waitFor();
     }
+    const [wardUpdate] = await Promise.all([
+      page.waitForRequest((request) => /\/api\/wards\/\d+$/.test(new URL(request.url()).pathname) && request.method() === 'PATCH'),
+      beds.getByRole('button', { name: 'Save ward department' }).click(),
+    ]);
+    assert.equal(wardUpdate.postDataJSON().version, 0);
+    const bedRow = beds.getByRole('listitem').filter({ hasText: 'A1' });
+    const [bedUpdate] = await Promise.all([
+      page.waitForRequest((request) => /\/api\/beds\/\d+$/.test(new URL(request.url()).pathname) && request.method() === 'PATCH'),
+      bedRow.getByRole('button', { name: 'Mark not staffed' }).click(),
+    ]);
+    assert.equal(bedUpdate.postDataJSON().version, 0);
+    await bedRow.getByRole('button', { name: 'Mark staffed' }).click();
+    await bedRow.getByRole('button', { name: 'Mark not staffed' }).waitFor();
     await beds.getByLabel("Name or four-digit chart code").fill("Meera");
     await beds.getByRole("group", { name: "Bed must have" }).getByLabel("Oxygen").check();
     await beds.getByRole("button", { name: "Find patient" }).click();
     await beds.getByRole("button", { name: "Admit", exact: true }).first().click();
     const stay = beds.getByRole("listitem").filter({ hasText: "Needs a bed" });
     await stay.waitFor();
+    await stay.getByText(/awaiting inpatient nurse review/).waitFor();
+    await stay.getByLabel("Department to review requirements").selectOption({ label: "Day Care" });
+    await stay.getByRole("button", { name: "Assign review department" }).click();
+    assert.equal(await stay.getByRole("button", { name: "Reserve bed" }).isDisabled(), true);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("heading", { name: "Sign in to Lakeside Clinic" }).waitFor();
+    await page.getByLabel("Username", { exact: true }).fill("ravi");
+    await page.getByLabel("Password").fill("ravis own password");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByLabel("Switch assignment").selectOption({ label: "Housekeeping · Day Care" });
+    await page.getByRole("heading", { name: "Cleaning tasks" }).waitFor();
+    assert.equal(await page.getByRole("tab", { name: "Beds", exact: true }).count(), 0);
+    assert.equal(await page.getByText("Meera Das", { exact: true }).count(), 0);
+    await page.getByLabel("Switch assignment").selectOption({ label: "Bed manager · No department" });
+    await page.getByRole("tab", { name: "Beds", exact: true }).click();
+    await beds.getByText("Meera Das", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("tab", { name: "Patients", exact: true }).count(), 0);
+    await page.getByLabel("Switch assignment").selectOption({ label: "Nurse · Day Care" });
+    await page.getByRole("tab", { name: "Beds", exact: true }).click();
+    await beds.getByRole("listitem").filter({ hasText: "Needs a bed" }).getByRole("button", { name: "I reviewed these bed requirements" }).click();
+    await beds.getByText(/awaiting inpatient nurse review/).waitFor({ state: "detached" });
+    const reviewedStay = beds.getByRole("listitem").filter({ hasText: "Needs a bed" });
+    await reviewedStay.getByText("Update bed requirements", { exact: true }).click();
+    await reviewedStay.getByRole("group", { name: "Updated capabilities" }).getByLabel("Monitored").check();
+    await reviewedStay.getByLabel("Reason for changing requirements").fill("Requires monitoring");
+    await reviewedStay.getByRole("button", { name: "Save reviewed requirements" }).click();
+    await reviewedStay.locator("details:not([open])").waitFor();
+    assert.match(await reviewedStay.innerText(), /Needs: Monitored, Oxygen/);
+    await reviewedStay.getByText("Update bed requirements", { exact: true }).click();
+    await reviewedStay.getByRole("group", { name: "Updated capabilities" }).getByLabel("Monitored").uncheck();
+    await reviewedStay.getByLabel("Reason for changing requirements").fill("Monitoring no longer required");
+    await reviewedStay.getByRole("button", { name: "Save reviewed requirements" }).click();
+    await reviewedStay.locator("details:not([open])").waitFor();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("heading", { name: "Sign in to Lakeside Clinic" }).waitFor();
+    await page.getByLabel("Username", { exact: true }).fill("asha");
+    await page.getByLabel("Password").fill("a long enough password");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("tab", { name: "Beds", exact: true }).click();
     await stay.getByLabel("Bed", { exact: true }).selectOption({ label: "Ward A · A1" });
     await stay.getByRole("button", { name: "Reserve bed" }).click();
     await beds.getByRole("alert").filter({ hasText: "lacks a required capability" }).waitFor();
     await stay.getByLabel("Bed", { exact: true }).selectOption({ index: 2 });
-    await stay.getByRole("button", { name: "Reserve bed" }).click();
+    const [reservationRequest] = await Promise.all([
+      page.waitForRequest((request) => request.url().endsWith('/reserve') && request.method() === 'POST'),
+      stay.getByRole("button", { name: "Reserve bed" }).click(),
+    ]);
+    assert.equal(reservationRequest.postDataJSON().reservationVersion, 3);
     await beds.getByRole("listitem").filter({ hasText: "Bed reserved, waiting for the ward to accept" }).waitFor();
     await beds.getByRole("listitem").filter({ hasText: "A2" }).getByText(/Reserved/).waitFor();
 
+    // Exercise transfer controls with a synthetic API fixture. The current bed must
+    // remain visible while the destination is reserved and accepted.
+    const bedFixture = await page.evaluate(async () => (await fetch('/api/beds')).json());
+    const admission = bedFixture.admissions.find((item) => item.status === 'bed_reserved');
+    assert.ok(admission);
+    assert.ok(admission.reservationVersion > 0);
+    let transferAction = '';
+    await page.route('**/api/beds', async (route) => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: bedFixture });
+      return route.continue();
+    });
+    await page.route(`**/api/admissions/${admission.id}/cancel`, async (route) => {
+      assert.equal(route.request().postDataJSON().reservationVersion, admission.reservationVersion);
+      return route.fulfill({ status: 409, json: { error: 'Synthetic cancellation rejected' } });
+    });
+    await page.reload();
+    await page.getByRole('tab', { name: 'Beds', exact: true }).click();
+    await beds.getByRole('listitem').filter({ hasText: admission.patientName }).getByRole('button', { name: 'Cancel admission' }).click();
+    await beds.getByRole('alert').filter({ hasText: 'Synthetic cancellation rejected' }).waitFor();
+    await page.route(`**/api/admissions/${admission.id}/{accept,place,discharge}`, async (route) => {
+      assert.equal(route.request().postDataJSON().reservationVersion, admission.reservationVersion);
+      const action = new URL(route.request().url()).pathname.split('/').pop();
+      admission.status = action === 'accept' ? 'accepted' : action === 'discharge' ? 'discharged' : 'placed';
+      if (action === 'place') { admission.placedAt = '2031-03-03T10:00:00Z'; admission.handoffAcknowledged = false; }
+      return route.fulfill({ status: 204 });
+    });
+    const session = await page.evaluate(async () => (await fetch('/api/staff/session')).json());
+    await page.route('**/api/staff/session', (route) => route.fulfill({ json: { ...session, role: 'nurse' } }));
+    await page.reload();
+    await page.getByRole('tab', { name: 'Beds', exact: true }).click();
+    const current = beds.getByRole('listitem').filter({ hasText: admission.patientName });
+    await current.getByRole('button', { name: 'Accept patient' }).click();
+    await current.getByRole('button', { name: 'Patient is in the bed' }).click();
+    await current.getByText(/In the bed/).waitFor();
+    await page.route(`**/api/admissions/${admission.id}/acknowledge-handoff`, async route => {
+      assert.equal(route.request().postDataJSON().bedId, admission.bedId);
+      assert.equal(route.request().postDataJSON().placedAt, admission.placedAt);
+      admission.handoffAcknowledged = true;
+      return route.fulfill({ status: 204 });
+    });
+    await current.getByRole('button', { name: 'Acknowledge clinical handoff' }).click();
+    await current.getByText(/acknowledged responsibility/).waitFor();
+    await page.unroute('**/api/staff/session');
+    for (const ward of bedFixture.wards) for (const bed of ward.beds) bed.status = bed.id === admission.bedId ? 'occupied' : 'ready';
+    await page.route(`**/api/admissions/${admission.id}/transfer**`, async (route) => {
+      const request = route.request();
+      const action = new URL(request.url()).pathname.split('/').pop();
+      transferAction = action;
+      if (action !== 'transfers') assert.match(new URL(request.url()).pathname, /\/transfers\/101\/(accept|place|cancel)$/);
+      if (action === 'transfers') {
+        assert.equal(request.postDataJSON().reservationVersion, admission.reservationVersion);
+        const target = bedFixture.wards.flatMap((ward) => ward.beds.map((bed) => ({ ...bed, wardName: ward.name }))).find((bed) => bed.id === request.postDataJSON().bedId);
+        assert.ok(target);
+        admission.transfer = { id: 101, bedId: target.id, bedLabel: target.label, wardName: target.wardName, status: 'reserved' };
+      } else if (action === 'accept') admission.transfer.status = 'accepted';
+      else if (action === 'place') {
+        admission.bedId = admission.transfer.bedId;
+        admission.bedLabel = admission.transfer.bedLabel;
+        admission.wardName = admission.transfer.wardName;
+        admission.reservationVersion += 1;
+        admission.handoffAcknowledged = false;
+        admission.placedAt = '2031-03-03T11:00:00Z';
+        delete admission.transfer;
+      }
+      return route.fulfill({ status: 204 });
+    });
+    await page.reload();
+    await page.getByRole('tab', { name: 'Beds', exact: true }).click();
+    await current.getByLabel('Transfer destination').selectOption({ index: 1 });
+    await current.getByRole('button', { name: 'Reserve transfer bed' }).click();
+    await current.getByText(/Reserved, awaiting receiving ward acceptance/).waitFor();
+    assert.equal(transferAction, 'transfers');
+    assert.match(await current.innerText(), /patient remains in the current bed/i);
+
+    await page.route('**/api/staff/session', (route) => route.fulfill({ json: { ...session, role: 'nurse' } }));
+    await page.reload();
+    await page.getByRole('tab', { name: 'Beds', exact: true }).click();
+    await current.getByRole('button', { name: 'Accept transfer' }).click();
+    await current.getByText(/Accepted, awaiting physical arrival/).waitFor();
+    assert.equal(transferAction, 'accept');
+    await current.getByRole('button', { name: 'Confirm arrival in transfer bed' }).click();
+    await current.getByText(/Transfer destination:/).waitFor({ state: 'hidden' });
+    assert.equal(transferAction, 'place');
+    assert.equal(await current.getByText(/Transfer destination:/).count(), 0);
+    await current.getByRole('button', { name: 'Patient has left the bed' }).click();
+    await current.getByText(/Discharged, bed to be cleaned/).waitFor();
+
+    await page.unroute('**/api/staff/session');
 
     await page.context().clearCookies();
     await page.goto(`${baseURL}/`);

@@ -40,13 +40,315 @@ It is built on a Go API, PostgreSQL and a Next.js frontend, and is designed to g
 - **Patient accounts and appointment requests.** Off until an administrator publishes the public profile. Patients create an account at `/account/`, add family members and ask for a visit; reception sees the request in the Online requests tab and replies with a confirmed time or a reason. A request is not an appointment: the visit is still booked in the Queue tab, so capacity rules apply. Patients see only their own data, and no clinical records are involved. Not tested: email or SMS delivery, password reset, and any provider other than this installation.
 - **Waitlist (issue #39, first slice).** Reception queues a patient for a full day and service (Waitlist tab). When a place is released, "Invite next person" offers one exact time to the next person in arrival order, with an answer-by time (5–240 minutes, never later than the visit). An invitation holds nothing: accepting books through the same database capacity check as any booking, so an ordinary booking and an acceptance racing for the last place give one confirmation, and an expired, declined or already-used invitation cannot take a place. Declined, expired, withdrawn and "patient told" outcomes are kept in an append-only history. Not built: automatic messaging (reception tells the patient and records it), automatic offers when a visit is cancelled, and patient self-service acceptance. Verified by a Go race test and a browser flow on a fresh database.
 - **Wristbands (issue #31, first slice).** Reception issues one band per visit (Wristbands tab). A band holds only a random 32-character code, never a name or an ID number, and it cannot sign anyone in. A lost, damaged, misprinted or wrong-patient band is replaced by a *new* instance and the old one is flagged invalid in the same step; a cancelled or missed visit invalidates its band. Checking a band (scan, or a manual fallback with a recorded reason when the scanner is down) always needs two identifiers read from the patient or chart (name, date of birth, chart code): the barcode alone is refused, and any conflicting identifier fails the check even on a valid band, including two patients with the same name. Every attempt, successful or not, is kept in an append-only history. Not done: a qualified printer, scanner or camera (the label is returned as data and printed from the browser), checks inside nursing and pharmacy workflows, and inpatient encounters; this covers outpatient visits only.
-- **Admission and bed assignment (issue #41, first slice).** A Beds tab for the administrator (acting as bed manager) and nurses. The bed manager defines wards and beds (capabilities: oxygen, monitored, isolation, bariatric; staffed or not; restricted with a reason), records an admission with the capabilities the bed must have, and reserves a bed. A bed that is occupied, being cleaned, already reserved, unstaffed, restricted or lacking a required capability is refused, and the database allows only one holder per bed, so two simultaneous reservations cannot both win. Reservation is only a plan: the receiving ward (nurse) must accept the handoff, then confirm the patient is physically in the bed; placement rechecks the bed against the approved capabilities. Choosing another bed releases the old one and needs acceptance again. Physical discharge opens a cleaning task and the bed stays unavailable until a nurse marks it done; the database refuses to mark a bed ready while that task is open. Every step is kept in an append-only history. Not done: transfers between beds after placement, a dedicated bed-manager or housekeeping role, matching the accepting nurse to the receiving ward, patient-sex or isolation-cohort rules, and escalation (conflicts are blocked, not escalated).
+- **Admission, beds and transfers (issue #41, in progress).** A bed manager or administrator defines wards and staffed beds, records an admission and reserves a compatible bed. An inpatient nurse reviews the listed capabilities before reservation; the receiving ward accepts the planned handoff and confirms physical arrival separately. A ward nurse can record a separate responsibility acknowledgement for each arrival; this does not itself transfer a clinical record. For a transfer, the original bed remains the patient's recorded location until arrival in the accepted destination, then becomes a cleaning task. Changes to reviewed requirements release pending plans and require a new handoff; an occupied bed remains the recorded location. Discharge also creates a cleaning task, and a department-scoped housekeeping assignment or ward nurse can complete it before the bed becomes ready. The database protects the shared bed claims, and review history records the assignment and reason for changes. Existing admissions start without an inferred clinical review. This is synthetic role enforcement, not credential verification or clinical validation. Patient-sex and isolation-cohort policies and linkage to an inpatient clinical record remain open; conflicts are blocked rather than escalated. A manager routes an unplaced admission to an inpatient review department; reassignment invalidates the previous review. Legacy unassigned admissions require routing. The broader read scope and concurrent permission changes still need review.
 - **Printable queue ticket.** Prints the service and facility date for an admitted visit, without patient details.
 - **AI intake assistant.** Suggests service, urgency, warning signs and a handoff note from a typed reason. The note can be copied or printed (no patient details). Deterministic safety rules always run and a model can never lower their urgency. It is advisory and never changes a record. Without a configured provider, the rules answer on their own.
 - **English and Bengali.** Core reception, Overview and intake screens follow the browser language or the saved language choice.
 - **Accessible, responsive interface.** Light and dark themes, visible recovery states and a layout checked at 375, 768 and 1440 pixels.
 
 ## Screenshots
+
+<!-- BEGIN SYNTHETIC SCREENSHOT GALLERY -->
+### Earlier candidate application gallery
+
+Captured 2026-12-19 from an uncommitted candidate based on `890f26a` (diff SHA-256 `26a605df63433bbee90b0c2ea00b6b00d76010b1713e360c4dd21e35cbc11ce2`) on a disposable test installation with synthetic data. These images show an earlier prototype candidate and do not reflect subsequent changes.
+
+<details><summary>Account</summary>
+
+![Account screen in the Vaidyantra prototype](website/public/screenshots/account.png)
+
+</details>
+
+<details><summary>Admin beds</summary>
+
+![Admin beds screen in the Vaidyantra prototype](website/public/screenshots/admin-beds.png)
+
+</details>
+
+<details><summary>Admin cancellation reviews</summary>
+
+![Admin cancellation reviews screen in the Vaidyantra prototype](website/public/screenshots/admin-cancellation-reviews.png)
+
+</details>
+
+<details><summary>Admin departments</summary>
+
+![Admin departments screen in the Vaidyantra prototype](website/public/screenshots/admin-departments.png)
+
+</details>
+
+<details><summary>Admin follow up</summary>
+
+![Admin follow up screen in the Vaidyantra prototype](website/public/screenshots/admin-follow-up.png)
+
+</details>
+
+<details><summary>Admin inventory</summary>
+
+![Admin inventory screen in the Vaidyantra prototype](website/public/screenshots/admin-inventory.png)
+
+</details>
+
+<details><summary>Admin online requests</summary>
+
+![Admin online requests screen in the Vaidyantra prototype](website/public/screenshots/admin-online-requests.png)
+
+</details>
+
+<details><summary>Admin organization</summary>
+
+![Admin organization screen in the Vaidyantra prototype](website/public/screenshots/admin-organization.png)
+
+</details>
+
+<details><summary>Admin overview</summary>
+
+![Admin overview screen in the Vaidyantra prototype](website/public/screenshots/admin-overview.png)
+
+</details>
+
+<details><summary>Admin patients</summary>
+
+![Admin patients screen in the Vaidyantra prototype](website/public/screenshots/admin-patients.png)
+
+</details>
+
+<details><summary>Admin policy and absences</summary>
+
+![Admin policy and absences screen in the Vaidyantra prototype](website/public/screenshots/admin-policy-and-absences.png)
+
+</details>
+
+<details><summary>Admin queue</summary>
+
+![Admin queue screen in the Vaidyantra prototype](website/public/screenshots/admin-queue.png)
+
+</details>
+
+<details><summary>Admin tasks</summary>
+
+![Admin tasks screen in the Vaidyantra prototype](website/public/screenshots/admin-tasks.png)
+
+</details>
+
+<details><summary>Admin team</summary>
+
+![Admin team screen in the Vaidyantra prototype](website/public/screenshots/admin-team.png)
+
+</details>
+
+<details><summary>Admin waitlist</summary>
+
+![Admin waitlist screen in the Vaidyantra prototype](website/public/screenshots/admin-waitlist.png)
+
+</details>
+
+<details><summary>Admin wristbands</summary>
+
+![Admin wristbands screen in the Vaidyantra prototype](website/public/screenshots/admin-wristbands.png)
+
+</details>
+
+<details><summary>Demo doctor doctor view</summary>
+
+![Demo doctor doctor view screen in the Vaidyantra prototype](website/public/screenshots/demo-doctor-doctor-view.png)
+
+</details>
+
+<details><summary>Demo doctor overview</summary>
+
+![Demo doctor overview screen in the Vaidyantra prototype](website/public/screenshots/demo-doctor-overview.png)
+
+</details>
+
+<details><summary>Demo identity steward ai intake</summary>
+
+![Demo identity steward ai intake screen in the Vaidyantra prototype](website/public/screenshots/demo-identity-steward-ai-intake.png)
+
+</details>
+
+<details><summary>Demo identity steward cancellation reviews</summary>
+
+![Demo identity steward cancellation reviews screen in the Vaidyantra prototype](website/public/screenshots/demo-identity-steward-cancellation-reviews.png)
+
+</details>
+
+<details><summary>Demo identity steward follow up</summary>
+
+![Demo identity steward follow up screen in the Vaidyantra prototype](website/public/screenshots/demo-identity-steward-follow-up.png)
+
+</details>
+
+<details><summary>Demo identity steward overview</summary>
+
+![Demo identity steward overview screen in the Vaidyantra prototype](website/public/screenshots/demo-identity-steward-overview.png)
+
+</details>
+
+<details><summary>Demo identity steward patients</summary>
+
+![Demo identity steward patients screen in the Vaidyantra prototype](website/public/screenshots/demo-identity-steward-patients.png)
+
+</details>
+
+<details><summary>Demo identity steward queue</summary>
+
+![Demo identity steward queue screen in the Vaidyantra prototype](website/public/screenshots/demo-identity-steward-queue.png)
+
+</details>
+
+<details><summary>Demo identity steward tasks</summary>
+
+![Demo identity steward tasks screen in the Vaidyantra prototype](website/public/screenshots/demo-identity-steward-tasks.png)
+
+</details>
+
+<details><summary>Demo laboratory technician laboratory</summary>
+
+![Demo laboratory technician laboratory screen in the Vaidyantra prototype](website/public/screenshots/demo-laboratory-technician-laboratory.png)
+
+</details>
+
+<details><summary>Demo nurse nursing worklist</summary>
+
+![Demo nurse nursing worklist screen in the Vaidyantra prototype](website/public/screenshots/demo-nurse-nursing-worklist.png)
+
+</details>
+
+<details><summary>Demo pharmacist pharmacy</summary>
+
+![Demo pharmacist pharmacy screen in the Vaidyantra prototype](website/public/screenshots/demo-pharmacist-pharmacy.png)
+
+</details>
+
+<details><summary>Demo reception viewer cancellation reviews</summary>
+
+![Demo reception viewer cancellation reviews screen in the Vaidyantra prototype](website/public/screenshots/demo-reception-viewer-cancellation-reviews.png)
+
+</details>
+
+<details><summary>Demo reception viewer follow up</summary>
+
+![Demo reception viewer follow up screen in the Vaidyantra prototype](website/public/screenshots/demo-reception-viewer-follow-up.png)
+
+</details>
+
+<details><summary>Demo reception viewer overview</summary>
+
+![Demo reception viewer overview screen in the Vaidyantra prototype](website/public/screenshots/demo-reception-viewer-overview.png)
+
+</details>
+
+<details><summary>Demo reception viewer patients</summary>
+
+![Demo reception viewer patients screen in the Vaidyantra prototype](website/public/screenshots/demo-reception-viewer-patients.png)
+
+</details>
+
+<details><summary>Demo reception viewer queue</summary>
+
+![Demo reception viewer queue screen in the Vaidyantra prototype](website/public/screenshots/demo-reception-viewer-queue.png)
+
+</details>
+
+<details><summary>Demo receptionist ai intake</summary>
+
+![Demo receptionist ai intake screen in the Vaidyantra prototype](website/public/screenshots/demo-receptionist-ai-intake.png)
+
+</details>
+
+<details><summary>Demo receptionist cancellation reviews</summary>
+
+![Demo receptionist cancellation reviews screen in the Vaidyantra prototype](website/public/screenshots/demo-receptionist-cancellation-reviews.png)
+
+</details>
+
+<details><summary>Demo receptionist follow up</summary>
+
+![Demo receptionist follow up screen in the Vaidyantra prototype](website/public/screenshots/demo-receptionist-follow-up.png)
+
+</details>
+
+<details><summary>Demo receptionist overview</summary>
+
+![Demo receptionist overview screen in the Vaidyantra prototype](website/public/screenshots/demo-receptionist-overview.png)
+
+</details>
+
+<details><summary>Demo receptionist patients</summary>
+
+![Demo receptionist patients screen in the Vaidyantra prototype](website/public/screenshots/demo-receptionist-patients.png)
+
+</details>
+
+<details><summary>Demo receptionist queue</summary>
+
+![Demo receptionist queue screen in the Vaidyantra prototype](website/public/screenshots/demo-receptionist-queue.png)
+
+</details>
+
+<details><summary>Demo receptionist tasks</summary>
+
+![Demo receptionist tasks screen in the Vaidyantra prototype](website/public/screenshots/demo-receptionist-tasks.png)
+
+</details>
+
+<details><summary>Demo scheduling administrator overview</summary>
+
+![Demo scheduling administrator overview screen in the Vaidyantra prototype](website/public/screenshots/demo-scheduling-administrator-overview.png)
+
+</details>
+
+<details><summary>Demo scheduling administrator policy and absences</summary>
+
+![Demo scheduling administrator policy and absences screen in the Vaidyantra prototype](website/public/screenshots/demo-scheduling-administrator-policy-and-absences.png)
+
+</details>
+
+<details><summary>Demo stores manager inventory</summary>
+
+![Demo stores manager inventory screen in the Vaidyantra prototype](website/public/screenshots/demo-stores-manager-inventory.png)
+
+</details>
+
+<details><summary>Demo stores manager overview</summary>
+
+![Demo stores manager overview screen in the Vaidyantra prototype](website/public/screenshots/demo-stores-manager-overview.png)
+
+</details>
+
+<details><summary>Demo stores viewer inventory</summary>
+
+![Demo stores viewer inventory screen in the Vaidyantra prototype](website/public/screenshots/demo-stores-viewer-inventory.png)
+
+</details>
+
+<details><summary>Demo stores viewer overview</summary>
+
+![Demo stores viewer overview screen in the Vaidyantra prototype](website/public/screenshots/demo-stores-viewer-overview.png)
+
+</details>
+
+<details><summary>Find</summary>
+
+![Find screen in the Vaidyantra prototype](website/public/screenshots/find.png)
+
+</details>
+
+<details><summary>Front desk</summary>
+
+![Front desk screen in the Vaidyantra prototype](website/public/screenshots/front-desk.png)
+
+</details>
+
+<details><summary>Staff sign in</summary>
+
+![Staff sign in screen in the Vaidyantra prototype](website/public/screenshots/staff-sign-in.png)
+
+</details>
+
+<!-- END SYNTHETIC SCREENSHOT GALLERY -->
+
 
 ### Reception front desk
 
@@ -84,7 +386,7 @@ The full set is in the [tutorial gallery](TUTORIAL.md#workflow-screenshot-galler
 
 </details>
 
-Reception and staff captures come from the project's Chromium browser tests; staff screens use mocked sessions and API responses, so they illustrate the interface and do not show live authentication or message delivery. The Overview and AI intake screens, and the Bengali interface, are not yet shown here. Capture dates and provenance are in [docs/assets/README.md](docs/assets/README.md).
+Reception and staff captures come from the project's Chromium browser tests; staff screens use mocked sessions and API responses, so they illustrate the interface and do not show live authentication or message delivery. The earlier gallery below does not include Overview, AI intake, or Bengali screens. Capture dates and provenance are in [docs/assets/README.md](docs/assets/README.md).
 
 ## Quick start
 
