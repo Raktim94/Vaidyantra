@@ -1251,11 +1251,11 @@ func (a app) completeCleaning(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	if status != "open" {
-		problem(w, 409, "This cleaning task is already finished.")
+	if !authorizeCleaningWard(w, r, tx, bed) {
 		return
 	}
-	if !authorizeCleaningWard(w, r, tx, bed) {
+	if status != "open" {
+		problem(w, 409, "This cleaning task is already finished.")
 		return
 	}
 	if _, err := tx.Exec(ctx, "SELECT 1 FROM beds WHERE id=$1 FOR UPDATE", bed); err != nil {

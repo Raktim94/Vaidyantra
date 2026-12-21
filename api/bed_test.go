@@ -1294,6 +1294,9 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	want(call("POST", fmt.Sprintf("/api/cleaning/%d/complete", sourceTask), "", otherCleaner, ""), 403)
 	want(call("POST", fmt.Sprintf("/api/cleaning/%d/complete", sourceTask), "", manager, ""), 403)
 	want(call("POST", fmt.Sprintf("/api/cleaning/%d/complete", sourceTask), "", cleaner, ""), 204)
+	// A different ward must not learn whether this task is still open or done.
+	want(call("POST", fmt.Sprintf("/api/cleaning/%d/complete", sourceTask), "", otherCleaner, ""), 403)
+	want(call("POST", fmt.Sprintf("/api/cleaning/%d/complete", sourceTask), "", cleaner, ""), 409)
 	oxygen = destination
 
 	// Physical discharge opens a cleaning task; the bed is not ready until it is done.
