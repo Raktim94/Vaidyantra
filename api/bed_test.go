@@ -587,6 +587,70 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 		exec(`UPDATE staff_sessions SET grant_id=$2::uuid WHERE token_hash=$1`, digest[:], primaryGrant)
 		exec("DELETE FROM staff_grants WHERE id=$1::uuid", otherGrant)
 	}()
+	// Ward mapping and department activity are checked under row locks. Change
+	// each while acceptance is waiting, then verify no transfer state moved.
+	for _, change := range []struct {
+		name string
+		update string
+		restore string
+		id int64
+	}{
+		{"ward mapping", "UPDATE wards SET department_id=$2 WHERE id=$1", "UPDATE wards SET department_id=$2 WHERE id=$1", int64(wardID)},
+		{"department activity", "UPDATE facility_departments SET active=false WHERE id=$1", "UPDATE facility_departments SET active=true WHERE id=$1", departmentID},
+	} {
+		t.Run(change.name, func(t *testing.T) {
+			tx, err := db.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(ctx)
+			if change.name == "ward mapping" {
+				_, err = tx.Exec(ctx, change.update, change.id, wrongDepartment)
+			} else {
+				_, err = tx.Exec(ctx, change.update, change.id)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			result := make(chan int, 1)
+			go func() { result <- call("POST", actionPath+"accept", "", ward, "").Code }()
+			deadline := time.Now().Add(5 * time.Second)
+			waiting := false
+			for time.Now().Before(deadline) {
+				if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND position($1 in query)>0)`, "FOR SHARE OF w,d").Scan(&waiting); err != nil {
+					t.Fatal(err)
+				}
+				if waiting {
+					break
+				}
+				select {
+				case code := <-result:
+					t.Fatalf("acceptance finished before %s committed: %d", change.name, code)
+				case <-time.After(10 * time.Millisecond):
+				}
+			}
+			if !waiting {
+				t.Fatalf("acceptance did not wait for %s", change.name)
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case code := <-result:
+				if code != 403 {
+					t.Fatalf("concurrent %s: got %d, want 403", change.name, code)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("acceptance did not finish after %s committed", change.name)
+			}
+			assertTransferLocation("reserved")
+			if change.name == "ward mapping" {
+				exec(change.restore, change.id, departmentID)
+			} else {
+				exec(change.restore, change.id)
+			}
+		})
+	}
 	// Disable the account after the initial lookup but before transactional authorization.
 	// The acceptance must wait for the account update and leave the transfer reserved.
 	func() {
