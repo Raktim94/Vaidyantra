@@ -1081,11 +1081,11 @@ func (a app) acknowledgeBedHandoff(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if ad.Status != "placed" || ad.BedID == nil || *ad.BedID != input.BedID {
-		problem(w, 409, "The patient location changed; refresh before acknowledging the handoff.")
+	if ad.BedID != nil && !authorizeBedWard(w, r, tx, *ad.BedID) {
 		return
 	}
-	if !authorizeBedWard(w, r, tx, *ad.BedID) {
+	if ad.Status != "placed" || ad.BedID == nil || *ad.BedID != input.BedID {
+		problem(w, 409, "The patient location changed; refresh before acknowledging the handoff.")
 		return
 	}
 	var placed time.Time
@@ -1137,15 +1137,15 @@ func (a app) dischargePatient(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if ad.BedID != nil && !authorizeBedWard(w, r, tx, *ad.BedID) {
+		return
+	}
 	if ad.ReservationVersion != *input.ReservationVersion {
 		problem(w, 409, "The patient location changed; refresh before acting.")
 		return
 	}
 	if ad.Status != "placed" || ad.BedID == nil {
 		problem(w, 409, "Only a placed patient can be discharged.")
-		return
-	}
-	if !authorizeBedWard(w, r, tx, *ad.BedID) {
 		return
 	}
 	var activeTransfer bool

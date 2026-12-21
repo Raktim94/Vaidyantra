@@ -424,7 +424,22 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	want(call("POST", handoffPath, fmt.Sprintf(`{"bedId":%d,"placedAt":%q}`, plain, initialArrival.Format(time.RFC3339Nano)), ward, ""), 409)
 	// A nurse with a valid session in another inpatient department cannot acknowledge this ward.
 	exec(`UPDATE staff_grants SET department_id=$1 WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$2 AND subject='ward')`, wrongDepartment, issuer)
-	want(call("POST", handoffPath, initialHandoff, ward, ""), 403)
+	unauthorizedHandoff := want(call("POST", handoffPath, initialHandoff, ward, ""), 403)
+	wrongBedHandoff := fmt.Sprintf(`{"bedId":%d,"placedAt":%q}`, plain, initialArrival.Format(time.RFC3339Nano))
+	if got := want(call("POST", handoffPath, wrongBedHandoff, ward, ""), 403); got != unauthorizedHandoff {
+		t.Fatalf("unauthorized handoff responses differ: %q != %q", got, unauthorizedHandoff)
+	}
+	var dischargeVersion int64
+	if err := db.QueryRow(ctx, "SELECT reservation_version FROM admissions WHERE id=$1", first).Scan(&dischargeVersion); err != nil {
+		t.Fatal(err)
+	}
+	dischargePath := fmt.Sprintf("/api/admissions/%d/discharge", first)
+	currentDischarge := fmt.Sprintf(`{"reservationVersion":%d}`, dischargeVersion)
+	staleDischarge := fmt.Sprintf(`{"reservationVersion":%d}`, dischargeVersion-1)
+	unauthorizedDischarge := want(call("POST", dischargePath, currentDischarge, ward, ""), 403)
+	if got := want(call("POST", dischargePath, staleDischarge, ward, ""), 403); got != unauthorizedDischarge {
+		t.Fatalf("unauthorized discharge responses differ: %q != %q", got, unauthorizedDischarge)
+	}
 	exec(`UPDATE staff_grants SET department_id=$1 WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$2 AND subject='ward')`, departmentID, issuer)
 	want(call("POST", handoffPath, initialHandoff, ward, ""), 204)
 	want(call("POST", handoffPath, initialHandoff, ward, ""), 409)
