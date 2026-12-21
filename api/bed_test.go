@@ -29,8 +29,8 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	}
 	// Concurrent lock tests need connections for the blocker, action, two
 	// permission changes, and an independent lock observer.
-	if config.MaxConns < 6 {
-		config.MaxConns = 6
+	if config.MaxConns < 8 {
+		config.MaxConns = 8
 	}
 	db, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
@@ -909,15 +909,15 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	want(call("POST", actionPath+"place", "", ward, ""), 409)
 	act(first, "discharge", ward, 409)
 	want(call("POST", actionPath+"accept", "", manager, ""), 403)
-	// Reverse ordering: the acceptance has already locked its authorization rows
-	// before revocation begins. Hold its admission row to observe both waits.
+	// Reverse ordering: block the event insert after authorization has locked the
+	// session, grant, ward and department, then observe each conflicting update.
 	func() {
 		blocker, err := db.Begin(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer blocker.Rollback(ctx)
-		if _, err := blocker.Exec(ctx, "SELECT id FROM admissions WHERE id=$1 FOR UPDATE", first); err != nil {
+		if _, err := blocker.Exec(ctx, "LOCK TABLE bed_events IN SHARE MODE"); err != nil {
 			t.Fatal(err)
 		}
 		accepted := make(chan int, 1)
@@ -935,13 +935,13 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 				}
 				select {
 				case code := <-accepted:
-					t.Fatalf("acceptance finished before the admission lock was released: %d", code)
+					t.Fatalf("acceptance finished before the event lock was released: %d", code)
 				case <-time.After(10 * time.Millisecond):
 				}
 			}
 			t.Fatalf("timed out waiting for lock: %s", queryFragment)
 		}
-		waitForLock("SELECT id, status, bed_id, required_capabilities,reservation_version")
+		waitForLock("INSERT INTO bed_events(admission_id, bed_id, kind, staff_id)")
 		revoked := make(chan error, 1)
 		go func() {
 			_, err := db.Exec(ctx, `UPDATE staff_grants SET active=false,is_primary=false WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='ward') /* reverse-order revocation */`, issuer)
@@ -954,6 +954,18 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 			disabled <- err
 		}()
 		waitForLock("/* reverse-order disablement */")
+		remapped := make(chan error, 1)
+		go func() {
+			_, err := db.Exec(ctx, `UPDATE wards SET department_id=$2 WHERE id=$1 /* reverse-order ward mapping */`, wardID, wrongDepartment)
+			remapped <- err
+		}()
+		waitForLock("/* reverse-order ward mapping */")
+		deactivated := make(chan error, 1)
+		go func() {
+			_, err := db.Exec(ctx, `UPDATE facility_departments SET active=false WHERE id=$1 /* reverse-order department deactivation */`, departmentID)
+			deactivated <- err
+		}()
+		waitForLock("/* reverse-order department deactivation */")
 		if err := blocker.Commit(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -963,7 +975,7 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 				t.Fatalf("acceptance holding authorization locks: got %d, want 204", code)
 			}
 		case <-time.After(5 * time.Second):
-			t.Fatal("acceptance did not finish after admission lock was released")
+			t.Fatal("acceptance did not finish after the event lock was released")
 		}
 		select {
 		case err := <-revoked:
@@ -981,6 +993,18 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("account disablement did not finish after acceptance committed")
 		}
+		for name, ch := range map[string]<-chan error{"ward mapping": remapped, "department deactivation": deactivated} {
+			select {
+			case err := <-ch:
+				if err != nil {
+					t.Fatalf("%s after acceptance: %v", name, err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("%s did not finish after acceptance committed", name)
+			}
+		}
+		exec("UPDATE facility_departments SET active=true WHERE id=$1", departmentID)
+		exec("UPDATE wards SET department_id=$2 WHERE id=$1", wardID, departmentID)
 		var state string
 		if err := db.QueryRow(ctx, "SELECT status FROM bed_transfers WHERE id=$1", transferID).Scan(&state); err != nil || state != "accepted" {
 			t.Fatalf("accepted transfer was not retained: status=%q error=%v", state, err)
