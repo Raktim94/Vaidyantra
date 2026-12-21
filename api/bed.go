@@ -714,15 +714,15 @@ func (a app) reviseBedRequirements(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if ad.Status == "cancelled" || ad.Status == "discharged" || ad.RequirementsRevision != *input.RequirementsRevision || ad.ReservationVersion != *input.ReservationVersion {
-		problem(w, 409, "The admission or requirements changed; refresh before reviewing.")
-		return
-	}
 	if ad.BedID != nil {
 		if !authorizeBedWard(w, r, tx, *ad.BedID) {
 			return
 		}
 	} else if !authorizeAdmissionReview(w, r, tx, ad.ID) {
+		return
+	}
+	if ad.Status == "cancelled" || ad.Status == "discharged" || ad.RequirementsRevision != *input.RequirementsRevision || ad.ReservationVersion != *input.ReservationVersion {
+		problem(w, 409, "The admission or requirements changed; refresh before reviewing.")
 		return
 	}
 	if slices.Equal(caps, ad.Required) {
