@@ -205,7 +205,11 @@ func (a app) bedOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	rows.Close()
 	transferByAdmission := map[int]*transferView{}
-	rows, err = tx.Query(ctx, `SELECT t.admission_id,t.id,b.id,b.label,w.name,t.status FROM bed_transfers t JOIN beds b ON b.id=t.destination_bed_id JOIN wards w ON w.id=b.ward_id WHERE t.status IN ('reserved','accepted')`)
+	visibleAdmissionIDs := make([]int, 0, len(admissions))
+	for _, admission := range admissions {
+		visibleAdmissionIDs = append(visibleAdmissionIDs, admission.ID)
+	}
+	rows, err = tx.Query(ctx, `SELECT t.admission_id,t.id,b.id,b.label,w.name,t.status FROM bed_transfers t JOIN beds b ON b.id=t.destination_bed_id JOIN wards w ON w.id=b.ward_id WHERE t.status IN ('reserved','accepted') AND t.admission_id = ANY($1::int[])`, visibleAdmissionIDs)
 	if err != nil {
 		databaseError(w, err)
 		return

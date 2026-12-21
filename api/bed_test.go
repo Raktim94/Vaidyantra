@@ -397,6 +397,14 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	handoffPath := fmt.Sprintf("/api/admissions/%d/acknowledge-handoff", first)
 	initialHandoff := fmt.Sprintf(`{"bedId":%d,"placedAt":%q}`, oxygen, initialArrival.Format(time.RFC3339Nano))
 	want(call("POST", handoffPath, initialHandoff, manager, ""), 403)
+	want(call("POST", handoffPath, `{}`, ward, ""), 400)
+	staleHandoff := fmt.Sprintf(`{"bedId":%d,"placedAt":%q}`, oxygen, initialArrival.Add(-time.Second).Format(time.RFC3339Nano))
+	want(call("POST", handoffPath, staleHandoff, ward, ""), 409)
+	want(call("POST", handoffPath, fmt.Sprintf(`{"bedId":%d,"placedAt":%q}`, plain, initialArrival.Format(time.RFC3339Nano)), ward, ""), 409)
+	// A nurse with a valid session in another inpatient department cannot acknowledge this ward.
+	exec(`UPDATE staff_grants SET department_id=$1 WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$2 AND subject='ward')`, wrongDepartment, issuer)
+	want(call("POST", handoffPath, initialHandoff, ward, ""), 403)
+	exec(`UPDATE staff_grants SET department_id=$1 WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$2 AND subject='ward')`, departmentID, issuer)
 	want(call("POST", handoffPath, initialHandoff, ward, ""), 204)
 	want(call("POST", handoffPath, initialHandoff, ward, ""), 409)
 	if _, err := db.Exec(ctx, "UPDATE bed_handoff_acknowledgements SET bed_id=$1 WHERE admission_id=$2", oxygen, first); err == nil {
