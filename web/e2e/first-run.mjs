@@ -328,6 +328,27 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     // Waitlist: add the patient, invite them to a released time, record the outcome.
     await page.getByRole("tab", { name: "Waitlist", exact: true }).click();
     const waitlist = page.getByRole("tabpanel", { name: "Waitlist", exact: true });
+    // A slow response for an older date must not replace the current list.
+    let releaseOld, oldStarted;
+    const oldResponse = new Promise(resolve => { releaseOld = resolve; });
+    const oldRequest = new Promise(resolve => { oldStarted = resolve; });
+    await page.route("**/api/waitlist?*", async route => {
+      const date = new URL(route.request().url()).searchParams.get("date");
+      if (date === "2090-01-01") { oldStarted(); await oldResponse; }
+      const alias = date === "2090-01-01" ? "Old synthetic patient" : "Current synthetic patient";
+      await route.fulfill({ json: [{ id: 1, patientId: 1, alias, service: "general", date, status: "waiting", position: 1 }] });
+    });
+    await page.route("**/api/waitlist/released?*", route => route.fulfill({ json: [] }));
+    await waitlist.getByLabel("Date", { exact: true }).fill("2090-01-01");
+    await oldRequest;
+    await waitlist.getByLabel("Date", { exact: true }).fill("2090-01-02");
+    await waitlist.getByText("Current synthetic patient").waitFor();
+    releaseOld();
+    await page.waitForTimeout(300);
+    assert.equal(await waitlist.getByText("Old synthetic patient").count(), 0);
+    assert.equal(await waitlist.getByText("Current synthetic patient").count(), 1);
+    await page.unroute("**/api/waitlist?*");
+    await page.unroute("**/api/waitlist/released?*");
     await waitlist.getByLabel("Date", { exact: true }).fill(new Date(Date.now() + 2 * 86400000).toLocaleDateString("en-CA"));
     await waitlist.getByText("Nobody is waiting for this day and service.").waitFor();
     await waitlist.getByRole("button", { name: "Invite next person" }).click();

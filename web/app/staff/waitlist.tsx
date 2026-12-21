@@ -28,18 +28,36 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
   const [error, setError] = useState("");
   // A retried submit reuses its key, so it cannot add a person or an invitation twice.
   const keys = useRef(new Map<string, string>());
+  const loadVersion = useRef(0);
+  const callbacks = useRef({ onExpired, t });
+  callbacks.current = { onExpired, t };
   const keyFor = (name: string) => { if (!keys.current.has(name)) keys.current.set(name, newKey()); return keys.current.get(name)!; };
 
   const load = useCallback(async () => {
-    const response = await fetch(`/api/waitlist?date=${date}`, { cache: "no-store" });
-    if (response.status === 401) { onExpired(); return; }
-    if (!response.ok) { setError(t("The waitlist could not be loaded.")); return; }
-    setEntries(await response.json());
-    // Cancelled times that are free again; advice only, the offer rechecks capacity.
-    const free = await fetch(`/api/waitlist/released?date=${date}&service=${service}`, { cache: "no-store" });
-    setReleased(free.ok ? await free.json() : []);
-  }, [date, service, onExpired, t]);
-  useEffect(() => { void load(); }, [load]);
+    const version = ++loadVersion.current;
+    setEntries(null); setReleased([]);
+    try {
+      const response = await fetch(`/api/waitlist?date=${date}`, { cache: "no-store" });
+      if (version !== loadVersion.current) return;
+      if (response.status === 401) { callbacks.current.onExpired(); return; }
+      if (!response.ok) throw new Error();
+      const rows = await response.json();
+      if (version !== loadVersion.current) return;
+      setEntries(rows);
+      // Cancelled times are advisory; the offer rechecks capacity.
+      const free = await fetch(`/api/waitlist/released?date=${date}&service=${service}`, { cache: "no-store" });
+      if (version !== loadVersion.current) return;
+      if (free.status === 401) { callbacks.current.onExpired(); return; }
+      const times = free.ok ? await free.json() : [];
+      if (version === loadVersion.current) setReleased(times);
+    } catch {
+      if (version === loadVersion.current) { setEntries([]); setError(callbacks.current.t("The waitlist could not be loaded.")); }
+    }
+  }, [date, service]);
+  useEffect(() => { void load(); return () => { loadVersion.current++; }; }, [load]);
+  function clearFilterResults() {
+    loadVersion.current++; setEntries(null); setReleased([]); setError(""); setMessage("");
+  }
 
   async function send(path: string, body: unknown, key?: string): Promise<Response | null> {
     setError(""); setMessage("");
@@ -85,8 +103,8 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
     <h2 id="waitlist-h">{t("Waitlist")}</h2>
     <p className="help">{t("People waiting for a full day, in arrival order. Offer a released time to the next person; an invitation holds nothing and ends when it expires.")}</p>
     <div className="queue-filters">
-      <div className="field"><label htmlFor="wl-date">{t("Date")}</label><input id="wl-date" type="date" value={date} min={today()} onChange={(e) => setDate(e.target.value)} /></div>
-      <div className="field"><label htmlFor="wl-service">{t("Service")}</label><select id="wl-service" value={service} onChange={(e) => setService(e.target.value as Service)}>{Object.entries(services).map(([id, name]) => <option key={id} value={id}>{t(name)}</option>)}</select></div>
+      <div className="field"><label htmlFor="wl-date">{t("Date")}</label><input id="wl-date" type="date" value={date} min={today()} onChange={(e) => { clearFilterResults(); setDate(e.target.value); }} /></div>
+      <div className="field"><label htmlFor="wl-service">{t("Service")}</label><select id="wl-service" value={service} onChange={(e) => { clearFilterResults(); setService(e.target.value as Service); }}>{Object.entries(services).map(([id, name]) => <option key={id} value={id}>{t(name)}</option>)}</select></div>
     </div>
     {error && <p role="alert" className="error">{error}</p>}
     {message && <p role="status" className="help">{message}</p>}
