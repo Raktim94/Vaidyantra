@@ -39,3 +39,105 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: web
       - run: bash scripts/check.sh
+      - name: Verify bed state survives application and PostgreSQL restarts
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          DATABASE_URL: postgres://demo:demo_ci_only@127.0.0.1:5432/bed_restart_test?sslmode=disable
+          FRONT_DESK_DEMO: "1"
+          FRONT_DESK_LISTEN: 127.0.0.1:18080
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d)"
+          server_pid=
+          cleanup() {
+            if [[ -n "$server_pid" ]]; then
+              kill "$server_pid" 2>/dev/null || true
+              wait "$server_pid" 2>/dev/null || true
+            fi
+            rm -rf -- "$scratch"
+          }
+          trap cleanup EXIT
+          docker exec "$POSTGRES_CONTAINER" createdb -U demo bed_restart_test
+          (cd api && go build -o "$scratch/front-desk" .)
+          start_server() {
+            "$scratch/front-desk" > "$scratch/server.log" 2>&1 &
+            server_pid=$!
+            for attempt in {1..80}; do
+              if curl -fsS http://127.0.0.1:18080/healthz >/dev/null 2>&1; then return; fi
+              if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
+              sleep .25
+            done
+            cat "$scratch/server.log" >&2
+            return 1
+          }
+          stop_server() {
+            kill "$server_pid"
+            wait "$server_pid" 2>/dev/null || true
+            server_pid=
+          }
+          sql() {
+            docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U demo -d bed_restart_test "$@"
+          }
+          start_server
+          sql <<'SQL'
+          BEGIN;
+          INSERT INTO wards(name) VALUES ('Synthetic restart ward');
+          INSERT INTO beds(ward_id,label,staffed,status)
+            SELECT id, labels.label, true, labels.status
+            FROM wards CROSS JOIN (VALUES ('Restart occupied','occupied'),('Restart destination','reserved'),('Restart cleaning','cleaning')) AS labels(label,status)
+            WHERE name='Synthetic restart ward';
+          INSERT INTO patients(alias,full_name) VALUES ('Demo Patient 9871','Synthetic Restart One'),('Demo Patient 9872','Synthetic Restart Two');
+          INSERT INTO admissions(patient_id,status,bed_id,request_key,requested_capabilities,accepted_at,placed_at)
+            SELECT p.id,'placed',b.id,'restart-placed',ARRAY[]::text[],clock_timestamp(),clock_timestamp()
+            FROM patients p, beds b WHERE p.alias='Demo Patient 9871' AND b.label='Restart occupied';
+          INSERT INTO admissions(patient_id,status,bed_id,request_key,requested_capabilities,discharged_at)
+            SELECT p.id,'discharged',b.id,'restart-discharged',ARRAY[]::text[],clock_timestamp()
+            FROM patients p, beds b WHERE p.alias='Demo Patient 9872' AND b.label='Restart cleaning';
+          INSERT INTO bed_transfers(admission_id,destination_bed_id,status)
+            SELECT a.id,b.id,'reserved' FROM admissions a, beds b WHERE a.request_key='restart-placed' AND b.label='Restart destination';
+          INSERT INTO cleaning_tasks(admission_id,bed_id)
+            SELECT a.id,b.id FROM admissions a, beds b WHERE a.request_key='restart-discharged' AND b.label='Restart cleaning';
+          INSERT INTO bed_events(admission_id,bed_id,kind)
+            SELECT id,bed_id,'placed' FROM admissions WHERE request_key='restart-placed';
+          INSERT INTO bed_events(admission_id,bed_id,kind)
+            SELECT id,bed_id,'discharged' FROM admissions WHERE request_key='restart-discharged';
+          COMMIT;
+          SQL
+          snapshot() {
+            sql -At <<'SQL'
+          SELECT jsonb_build_object(
+            'beds', (SELECT jsonb_agg(to_jsonb(b) ORDER BY b.id) FROM beds b JOIN wards w ON w.id=b.ward_id WHERE w.name='Synthetic restart ward'),
+            'admissions', (SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM admissions a WHERE request_key IN ('restart-placed','restart-discharged')),
+            'transfers', (SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id) FROM bed_transfers t JOIN admissions a ON a.id=t.admission_id WHERE a.request_key='restart-placed'),
+            'claims', (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.bed_id) FROM bed_claims c JOIN admissions a ON a.id=c.admission_id WHERE a.request_key='restart-placed'),
+            'cleaning', (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.id) FROM cleaning_tasks c JOIN admissions a ON a.id=c.admission_id WHERE a.request_key='restart-discharged'),
+            'history', (SELECT jsonb_agg(to_jsonb(e) ORDER BY e.id) FROM bed_events e JOIN admissions a ON a.id=e.admission_id WHERE a.request_key IN ('restart-placed','restart-discharged'))
+          );
+          SQL
+          }
+          sql <<'SQL'
+          DO $$
+          BEGIN
+            IF (SELECT count(*) FROM bed_claims c JOIN admissions a ON a.id=c.admission_id WHERE a.request_key='restart-placed') <> 2
+              OR NOT EXISTS (SELECT 1 FROM admissions a JOIN beds b ON b.id=a.bed_id WHERE a.request_key='restart-placed' AND a.status='placed' AND b.label='Restart occupied' AND b.status='occupied')
+              OR NOT EXISTS (SELECT 1 FROM bed_transfers t JOIN admissions a ON a.id=t.admission_id JOIN beds b ON b.id=t.destination_bed_id WHERE a.request_key='restart-placed' AND t.status='reserved' AND b.label='Restart destination' AND b.status='reserved')
+              OR NOT EXISTS (SELECT 1 FROM cleaning_tasks c JOIN admissions a ON a.id=c.admission_id JOIN beds b ON b.id=c.bed_id WHERE a.request_key='restart-discharged' AND c.status='open' AND b.label='Restart cleaning' AND b.status='cleaning')
+              OR (SELECT count(*) FROM bed_events e JOIN admissions a ON a.id=e.admission_id WHERE a.request_key IN ('restart-placed','restart-discharged')) <> 2
+            THEN RAISE EXCEPTION 'Synthetic restart fixture is incomplete'; END IF;
+          END $$;
+          SQL
+          before="$(snapshot)"
+          stop_server
+          start_server
+          [[ "$(snapshot)" == "$before" ]] || { echo "Bed state changed after application restart" >&2; exit 1; }
+          stop_server
+          docker restart "$POSTGRES_CONTAINER" >/dev/null
+          for attempt in {1..80}; do
+            if docker exec "$POSTGRES_CONTAINER" pg_isready -U demo -d bed_restart_test >/dev/null 2>&1; then break; fi
+            sleep .25
+          done
+          docker exec "$POSTGRES_CONTAINER" pg_isready -U demo -d bed_restart_test
+          start_server
+          [[ "$(snapshot)" == "$before" ]] || { echo "Bed state changed after PostgreSQL and application restart" >&2; exit 1; }
+          echo "Synthetic bed state survived both restarts"
