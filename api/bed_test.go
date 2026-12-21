@@ -795,6 +795,12 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 			revoked <- err
 		}()
 		waitForLock("/* reverse-order revocation */")
+		disabled := make(chan error, 1)
+		go func() {
+			_, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=false WHERE issuer=$1 AND subject='ward' /* reverse-order disablement */`, issuer)
+			disabled <- err
+		}()
+		waitForLock("/* reverse-order disablement */")
 		if err := blocker.Commit(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -814,12 +820,22 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("revocation did not finish after acceptance committed")
 		}
+		select {
+		case err := <-disabled:
+			if err != nil {
+				t.Fatalf("account disablement after acceptance: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("account disablement did not finish after acceptance committed")
+		}
 		var state string
 		if err := db.QueryRow(ctx, "SELECT status FROM bed_transfers WHERE id=$1", transferID).Scan(&state); err != nil || state != "accepted" {
 			t.Fatalf("accepted transfer was not retained: status=%q error=%v", state, err)
 		}
 		want(call("POST", actionPath+"place", "", ward, ""), 401)
 		exec(`UPDATE staff_grants SET active=true,is_primary=true WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='ward')`, issuer)
+		exec(`UPDATE staff_accounts SET enabled=true WHERE issuer=$1 AND subject='ward'`, issuer)
+		ward = token("ward")
 	}()
 	// A new clinical review cancels an accepted transfer without moving the patient.
 	revise(`["oxygen","monitored"]`, 5, locationVersion, ward, 204)
