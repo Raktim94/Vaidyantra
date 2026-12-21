@@ -320,13 +320,15 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	want(call("POST", fmt.Sprintf("/api/admissions/%d/accept", first), fmt.Sprintf(`{"reservationVersion":%d}`, oldRevision), ward, ""), 409)
 	want(call("POST", fmt.Sprintf("/api/admissions/%d/reserve", first), fmt.Sprintf(`{"bedId":%d,"reservationVersion":%d}`, unstaffed, oldRevision), manager, ""), 409)
 	want(call("POST", fmt.Sprintf("/api/admissions/%d/cancel", first), fmt.Sprintf(`{"reservationVersion":%d}`, oldRevision), manager, ""), 409)
-	// Reservation is not placement: the patient cannot be placed before the ward accepts.
-	act(first, "place", ward, 409)
+	// The ward must be mapped before it can act on this reservation.
+	act(first, "place", ward, 403)
 	act(first, "accept", manager, 403)
 	// Existing unmapped wards reject even an otherwise authorized nurse.
 	act(first, "accept", ward, 403)
 	want(call("PATCH", fmt.Sprintf("/api/wards/%d", wardID), fmt.Sprintf(`{"departmentId":%d}`, departmentID), ward, ""), 403)
 	want(call("PATCH", fmt.Sprintf("/api/wards/%d", wardID), fmt.Sprintf(`{"departmentId":%d}`, departmentID), manager, ""), 204)
+	// The receiving nurse still cannot place before acceptance.
+	act(first, "place", ward, 409)
 	want(call("PATCH", fmt.Sprintf("/api/wards/%d", wardID), fmt.Sprintf(`{"version":0,"departmentId":%d}`, departmentID), manager, ""), 409)
 	exec(`UPDATE staff_grants SET department_id=NULL WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='ward')`, issuer)
 	act(first, "accept", ward, 403)
@@ -369,6 +371,16 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	}
 	if events := want(call("GET", fmt.Sprintf("/api/admissions/%d/events", first), "", ward, ""), 200); events != "[]\n" {
 		t.Fatalf("another department saw admission events: %s", events)
+	}
+	// Another ward cannot distinguish stale from current reservation versions.
+	for _, action := range []string{"accept", "place"} {
+		path := fmt.Sprintf("/api/admissions/%d/%s", first, action)
+		currentBody := fmt.Sprintf(`{"reservationVersion":%d}`, acceptedVersion)
+		staleBody := fmt.Sprintf(`{"reservationVersion":%d}`, acceptedVersion-1)
+		currentResponse := want(call("POST", path, currentBody, ward, ""), 403)
+		if got := want(call("POST", path, staleBody, ward, ""), 403); got != currentResponse {
+			t.Fatalf("unauthorized %s responses differ: %q != %q", action, got, currentResponse)
+		}
 	}
 	revise(`["monitored"]`, 3, acceptedVersion, ward, 403)
 	exec(`UPDATE staff_grants SET department_id=$1 WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$2 AND subject='ward')`, departmentID, issuer)

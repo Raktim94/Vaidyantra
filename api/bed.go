@@ -960,6 +960,9 @@ func (a app) acceptAdmission(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if ad.BedID != nil && !authorizeBedWard(w, r, tx, *ad.BedID) {
+		return
+	}
 	if !ad.RequirementsVerified {
 		problem(w, 409, "Bed requirements must be verified by an inpatient nurse before acceptance.")
 		return
@@ -972,7 +975,8 @@ func (a app) acceptAdmission(w http.ResponseWriter, r *http.Request) {
 		problem(w, 409, "The receiving ward can accept only an admission with a reserved bed that it has not accepted yet.")
 		return
 	}
-	if ad.BedID == nil || !authorizeBedWard(w, r, tx, *ad.BedID) {
+	if ad.BedID == nil {
+		problem(w, 409, "The receiving ward can accept only an admission with a reserved bed that it has not accepted yet.")
 		return
 	}
 	if _, err := tx.Exec(ctx, "UPDATE admissions SET status='accepted', accepted_by=NULLIF($2,'')::uuid, accepted_at=clock_timestamp() WHERE id=$1", ad.ID, staffUUID(r)); err != nil {
@@ -1013,6 +1017,9 @@ func (a app) placePatient(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if ad.BedID != nil && !authorizeBedWard(w, r, tx, *ad.BedID) {
+		return
+	}
 	if !ad.RequirementsVerified {
 		problem(w, 409, "Bed requirements must be verified by an inpatient nurse before placement.")
 		return
@@ -1023,9 +1030,6 @@ func (a app) placePatient(w http.ResponseWriter, r *http.Request) {
 	}
 	if ad.Status != "accepted" || ad.BedID == nil {
 		problem(w, 409, "The patient can be placed only after the receiving ward accepts the handoff.")
-		return
-	}
-	if !authorizeBedWard(w, r, tx, *ad.BedID) {
 		return
 	}
 	var status, blocked string
