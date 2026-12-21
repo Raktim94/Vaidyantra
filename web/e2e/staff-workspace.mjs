@@ -610,6 +610,9 @@ test("AI intake assistant suggests urgency and never lowers a red flag", { timeo
     await result.waitFor();
     assert.match(await result.textContent(), /Chest pain/);
     assert.match(await result.textContent(), /not a diagnosis/);
+    await page.getByLabel("Reason for visit").fill("Mild cough and sore throat for two days");
+    assert.equal(await page.locator(".ai-result").count(), 0, "editing the reason must clear the previous suggestion");
+    assert.equal(await page.locator(".handoff-print").count(), 0, "editing must also clear the printable handoff");
     await page.getByRole("button", { name: "Mild cough and sore throat for two days" }).click();
     await page.getByText("No warning signs found").waitFor();
     assert.equal(await page.getByText("Possible emergency").count(), 0);
@@ -692,7 +695,9 @@ test("AI intake shows a loading state while the suggestion is pending", { timeou
     await page.getByLabel("Reason for visit").fill("Mild cough and sore throat for two days");
     await page.getByRole("button", { name: "Suggest", exact: true }).click();
     await page.getByText("Checking safety rules and reading the reason…").waitFor();
+    assert.equal(await page.getByLabel("Reason for visit").isDisabled(), true, "the reason cannot change during a pending suggestion");
     await page.locator(".ai-result").waitFor();
+    assert.equal(await page.getByLabel("Reason for visit").isEnabled(), true);
     assert.equal(await page.getByText("Checking safety rules and reading the reason…").count(), 0);
   } finally {
     await browser.close();
