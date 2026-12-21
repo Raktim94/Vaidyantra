@@ -214,9 +214,9 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	reviseOther := fmt.Sprintf("/api/admissions/%d/revise-requirements", unassigned)
 	stale := want(call("POST", reviseOther, `{"requiredCapabilities":["oxygen"],"requirementsRevision":-1,"reservationVersion":-1,"reason":"Review"}`, ward, ""), 403)
 	currentBody := fmt.Sprintf(`{"requiredCapabilities":["oxygen"],"requirementsRevision":%d,"reservationVersion":%d,"reason":"Review"}`, requirementsRevision, reservationVersion)
-	current := want(call("POST", reviseOther, currentBody, ward, ""), 403)
-	if stale != current {
-		t.Fatalf("unauthorized revision responses differ: %q != %q", stale, current)
+	currentRevisionResponse := want(call("POST", reviseOther, currentBody, ward, ""), 403)
+	if stale != currentRevisionResponse {
+		t.Fatalf("unauthorized revision responses differ: %q != %q", stale, currentRevisionResponse)
 	}
 	var verified bool
 	if err := db.QueryRow(ctx, "SELECT requirements_verified_at IS NOT NULL FROM admissions WHERE id=$1", unassigned).Scan(&verified); err != nil || verified {
