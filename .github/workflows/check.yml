@@ -164,7 +164,7 @@ jobs:
             "http://127.0.0.1:18080/api/cleaning/$task/complete")"
           [[ "$status" == 204 ]] || { cat "$scratch/complete.json" >&2; echo "Cleaning completion returned $status" >&2; exit 1; }
           sql <<'SQL'
-          DO $
+          DO $$
           BEGIN
             IF NOT EXISTS (SELECT 1 FROM cleaning_tasks c JOIN admissions a ON a.id=c.admission_id JOIN beds b ON b.id=c.bed_id
               WHERE a.request_key='restart-discharged' AND c.status='done' AND b.status='ready')
@@ -173,6 +173,6 @@ jobs:
                 WHERE a.request_key='restart-placed' AND a.status='placed' AND b.status='occupied' AND t.status='reserved')
               OR (SELECT count(*) FROM bed_claims c JOIN admissions a ON a.id=c.admission_id WHERE a.request_key='restart-placed') <> 2
             THEN RAISE EXCEPTION 'Post-restart cleaning action left inconsistent state'; END IF;
-          END $;
+          END $$;
           SQL
           echo "Synthetic bed state survived both restarts and cleaning completion worked after restart"
