@@ -1145,6 +1145,108 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	if otherList := want(call("GET", "/api/cleaning", "", otherCleaner, ""), 200); otherList != "[]\n" {
 		t.Fatalf("another department saw cleaning work: %s", otherList)
 	}
+	// A read that has begun using the old assignment must keep the session
+	// selection stable until the worklist query has finished.
+	func() {
+		var alternate, primary string
+		if err := db.QueryRow(ctx, `INSERT INTO staff_grants(staff_id,facility_id,role,department_id,is_primary)
+			SELECT staff_id,facility_id,role,$1,false FROM staff_grants
+			WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$2 AND subject='cleaner') AND is_primary RETURNING id::text`, wrongDepartment, issuer).Scan(&alternate); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow(ctx, `SELECT id::text FROM staff_grants WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='cleaner') AND is_primary`, issuer).Scan(&primary); err != nil {
+			t.Fatal(err)
+		}
+		blocker, err := db.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer blocker.Rollback(ctx)
+		if _, err := blocker.Exec(ctx, "LOCK TABLE cleaning_tasks IN ACCESS EXCLUSIVE MODE"); err != nil {
+			t.Fatal(err)
+		}
+		result := make(chan *httptest.ResponseRecorder, 1)
+		go func() { result <- call("GET", "/api/cleaning", "", cleaner, "") }()
+		waitForLock := func(fragment string) {
+			t.Helper()
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				var waiting bool
+				if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND position($1 in query)>0)`, fragment).Scan(&waiting); err != nil {
+					t.Fatal(err)
+				}
+				if waiting {
+					return
+				}
+				select {
+				case response := <-result:
+					t.Fatalf("worklist returned before table lock release: %d", response.Code)
+				case <-time.After(10 * time.Millisecond):
+				}
+			}
+			t.Fatalf("timed out waiting for %s", fragment)
+		}
+		waitForLock("FROM cleaning_tasks c JOIN beds b ON b.id=c.bed_id")
+		digest := sessionDigest(cleaner)
+		switched := make(chan error, 1)
+		go func() {
+			_, err := db.Exec(ctx, `UPDATE staff_sessions SET grant_id=$2::uuid WHERE token_hash=$1 /* cleaning assignment switch */`, digest[:], alternate)
+			switched <- err
+		}()
+		deadline := time.Now().Add(5 * time.Second)
+		waiting := false
+		for time.Now().Before(deadline) {
+			if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND position($1 in query)>0)`, "/* cleaning assignment switch */").Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting {
+				break
+			}
+			select {
+			case err := <-switched:
+				if err != nil {
+					t.Fatalf("assignment switch failed: %v", err)
+				}
+				if err := blocker.Commit(ctx); err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case response := <-result:
+					t.Fatalf("assignment switch committed first; stale worklist status=%d old ward disclosed=%v", response.Code, strings.Contains(response.Body.String(), "A2"))
+				case <-time.After(5 * time.Second):
+					t.Fatal("worklist did not finish after assignment switch and lock release")
+				}
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+		if !waiting {
+			t.Fatal("assignment switch did not wait for worklist read")
+		}
+		if err := blocker.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case response := <-result:
+			if response.Code != 200 || !strings.Contains(response.Body.String(), "A2") {
+				t.Fatalf("authorized old-ward worklist returned %d: %s", response.Code, response.Body)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("worklist did not finish after table lock release")
+		}
+		select {
+		case err := <-switched:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("assignment switch did not finish after read")
+		}
+		if response := want(call("GET", "/api/cleaning", "", cleaner, ""), 200); response != "[]\n" {
+			t.Fatalf("new assignment saw old ward worklist: %s", response)
+		}
+		exec(`UPDATE staff_sessions SET grant_id=$2::uuid WHERE token_hash=$1`, digest[:], primary)
+		exec("DELETE FROM staff_grants WHERE id=$1::uuid", alternate)
+	}()
 	want(call("POST", fmt.Sprintf("/api/cleaning/%d/complete", sourceTask), "", otherCleaner, ""), 403)
 	want(call("POST", fmt.Sprintf("/api/cleaning/%d/complete", sourceTask), "", manager, ""), 403)
 	want(call("POST", fmt.Sprintf("/api/cleaning/%d/complete", sourceTask), "", cleaner, ""), 204)
