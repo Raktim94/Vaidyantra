@@ -1286,7 +1286,7 @@ func authorizeCleaningWard(w http.ResponseWriter, r *http.Request, tx pgx.Tx, be
 	var locked int
 	err := tx.QueryRow(r.Context(), `SELECT 1 FROM beds b JOIN wards w ON w.id=b.ward_id JOIN facility_departments d ON d.id=w.department_id JOIN staff_grants g ON g.department_id=d.id WHERE b.id=$1 AND g.id=$2::uuid AND g.staff_id=$3::uuid AND g.facility_id=$4::uuid AND g.role IN ('nurse','housekeeping') AND g.active AND d.facility_id=$4::uuid AND d.kind='inpatient' AND d.active FOR SHARE OF w,d`, bedID, p.AssignmentID, p.StaffID, p.FacilityID).Scan(&locked)
 	if errors.Is(err, pgx.ErrNoRows) {
-		problem(w, 403, "Your selected assignment is not authorized to clean this ward.")
+		problem(w, 404, "Cleaning task not found.")
 		return false
 	}
 	if err != nil {

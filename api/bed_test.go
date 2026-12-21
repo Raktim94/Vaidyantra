@@ -1291,11 +1291,23 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 		exec(`UPDATE staff_sessions SET grant_id=$2::uuid WHERE token_hash=$1`, digest[:], primary)
 		exec("DELETE FROM staff_grants WHERE id=$1::uuid", alternate)
 	}()
-	want(call("POST", fmt.Sprintf("/api/cleaning/%d/complete", sourceTask), "", otherCleaner, ""), 403)
+	var missingTask int
+	if err := db.QueryRow(ctx, "SELECT coalesce(max(id),0)+1 FROM cleaning_tasks").Scan(&missingTask); err != nil {
+		t.Fatal(err)
+	}
+	missing := want(call("POST", fmt.Sprintf("/api/cleaning/%d/complete", missingTask), "", otherCleaner, ""), 404)
+	otherWard := func() string {
+		return want(call("POST", fmt.Sprintf("/api/cleaning/%d/complete", sourceTask), "", otherCleaner, ""), 404)
+	}
+	if got := otherWard(); got != missing {
+		t.Fatalf("other ward response differs from missing task: %q != %q", got, missing)
+	}
 	want(call("POST", fmt.Sprintf("/api/cleaning/%d/complete", sourceTask), "", manager, ""), 403)
 	want(call("POST", fmt.Sprintf("/api/cleaning/%d/complete", sourceTask), "", cleaner, ""), 204)
-	// A different ward must not learn whether this task is still open or done.
-	want(call("POST", fmt.Sprintf("/api/cleaning/%d/complete", sourceTask), "", otherCleaner, ""), 403)
+	// Task existence and completion status remain concealed from another ward.
+	if got := otherWard(); got != missing {
+		t.Fatalf("completed task response differs from missing task: %q != %q", got, missing)
+	}
 	want(call("POST", fmt.Sprintf("/api/cleaning/%d/complete", sourceTask), "", cleaner, ""), 409)
 	oxygen = destination
 
