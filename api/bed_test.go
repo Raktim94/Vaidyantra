@@ -587,6 +587,87 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 		exec(`UPDATE staff_sessions SET grant_id=$2::uuid WHERE token_hash=$1`, digest[:], primaryGrant)
 		exec("DELETE FROM staff_grants WHERE id=$1::uuid", otherGrant)
 	}()
+	// Reverse assignment ordering: acceptance has locked the selected session
+	// before another transaction changes its grant.
+	func() {
+		var otherGrant, primaryGrant string
+		if err := db.QueryRow(ctx, `INSERT INTO staff_grants(staff_id,facility_id,role,department_id,is_primary)
+			SELECT staff_id,facility_id,role,$1,false FROM staff_grants
+			WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$2 AND subject='ward') AND is_primary RETURNING id::text`, wrongDepartment, issuer).Scan(&otherGrant); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow(ctx, `SELECT id::text FROM staff_grants WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='ward') AND is_primary`, issuer).Scan(&primaryGrant); err != nil {
+			t.Fatal(err)
+		}
+		blocker, err := db.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer blocker.Rollback(ctx)
+		if _, err := blocker.Exec(ctx, "LOCK TABLE bed_events IN SHARE MODE"); err != nil {
+			t.Fatal(err)
+		}
+		accepted := make(chan int, 1)
+		go func() { accepted <- call("POST", actionPath+"accept", "", ward, "").Code }()
+		waitForLock := func(fragment string) {
+			t.Helper()
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				var waiting bool
+				if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND position($1 in query)>0)`, fragment).Scan(&waiting); err != nil {
+					t.Fatal(err)
+				}
+				if waiting {
+					return
+				}
+				select {
+				case code := <-accepted:
+					t.Fatalf("acceptance finished before event lock release: %d", code)
+				case <-time.After(10 * time.Millisecond):
+				}
+			}
+			t.Fatalf("timed out waiting for %s", fragment)
+		}
+		waitForLock("INSERT INTO bed_events(admission_id, bed_id, kind, staff_id)")
+		digest := sessionDigest(ward)
+		switched := make(chan error, 1)
+		go func() {
+			_, err := db.Exec(ctx, `UPDATE staff_sessions SET grant_id=$2::uuid WHERE token_hash=$1 /* reverse-order assignment selection */`, digest[:], otherGrant)
+			switched <- err
+		}()
+		waitForLock("/* reverse-order assignment selection */")
+		if err := blocker.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case code := <-accepted:
+			if code != 204 {
+				t.Fatalf("acceptance before assignment selection: got %d, want 204", code)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("acceptance did not finish after event lock release")
+		}
+		select {
+		case err := <-switched:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("assignment selection did not finish after acceptance")
+		}
+		assertTransferLocation("accepted")
+		want(call("POST", actionPath+"place", "", ward, ""), 403)
+		assertTransferLocation("accepted")
+		exec(`UPDATE staff_sessions SET grant_id=$2::uuid WHERE token_hash=$1`, digest[:], primaryGrant)
+		exec("DELETE FROM staff_grants WHERE id=$1::uuid", otherGrant)
+		want(call("POST", actionPath+"cancel", "", manager, ""), 204)
+		want(call("POST", transferPath, transferBody, manager, ""), 204)
+		if err := db.QueryRow(ctx, "SELECT id FROM bed_transfers WHERE admission_id=$1 AND status='reserved'", first).Scan(&transferID); err != nil {
+			t.Fatal(err)
+		}
+		actionPath = fmt.Sprintf("/api/admissions/%d/transfers/%d/", first, transferID)
+		assertTransferLocation("reserved")
+	}()
 	// Ward mapping and department activity are checked under row locks. Change
 	// each while acceptance is waiting, then verify no transfer state moved.
 	for _, change := range []struct {
