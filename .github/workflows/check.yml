@@ -199,4 +199,41 @@ jobs:
           [[ "$reconnected" == true ]] || { echo "Application did not reconnect after PostgreSQL restart" >&2; cat "$scratch/server.log" >&2; exit 1; }
           cmp "$scratch/before-reconnect.json" "$scratch/after-reconnect.json"
           [[ "$(snapshot)" == "$before_live_db_restart" ]] || { echo "Bed state changed after live PostgreSQL restart" >&2; exit 1; }
-          echo "Synthetic cleaning action and eventual PostgreSQL reconnection passed"
+          # Continue the retained transfer through review, acceptance and placement.
+          admission="$(sql -Atc "SELECT id FROM admissions WHERE request_key='restart-placed'")"
+          transfer="$(sql -Atc "SELECT id FROM bed_transfers WHERE admission_id=$admission AND status='reserved'")"
+          post_action() {
+            local path="$1" body="$2" code
+            code="$(curl -sS -o "$scratch/action.json" -w '%{http_code}' -X POST \
+              -H "Cookie: $cookie" -H "X-CSRF-Token: $csrf" -H "Demo-Instance: $instance" \
+              -H 'Content-Type: application/json' -d "$body" "http://127.0.0.1:18080$path")"
+            [[ "$code" == 204 ]] || { cat "$scratch/action.json" >&2; echo "$path returned $code" >&2; return 1; }
+          }
+          post_action "/api/admissions/$admission/verify-requirements" '{"requiredCapabilities":[],"requirementsRevision":0,"reservationVersion":0}'
+          post_action "/api/admissions/$admission/transfers/$transfer/accept" '{}'
+          sql <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM admissions a JOIN beds b ON b.id=a.bed_id
+              JOIN bed_transfers t ON t.admission_id=a.id JOIN beds dest ON dest.id=t.destination_bed_id
+              WHERE a.request_key='restart-placed' AND a.status='placed' AND b.label='Restart occupied'
+              AND b.status='occupied' AND t.status='accepted' AND dest.label='Restart destination' AND dest.status='reserved')
+              OR (SELECT count(*) FROM bed_claims c JOIN admissions a ON a.id=c.admission_id WHERE a.request_key='restart-placed') <> 2
+            THEN RAISE EXCEPTION 'Post-restart acceptance did not preserve location and claims'; END IF;
+          END $$;
+          SQL
+          post_action "/api/admissions/$admission/transfers/$transfer/place" '{}'
+          sql <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM admissions a JOIN beds dest ON dest.id=a.bed_id JOIN bed_transfers t ON t.admission_id=a.id
+              WHERE a.request_key='restart-placed' AND a.status='placed' AND dest.label='Restart destination'
+              AND dest.status='occupied' AND t.status='completed')
+              OR NOT EXISTS (SELECT 1 FROM cleaning_tasks c JOIN beds b ON b.id=c.bed_id JOIN admissions a ON a.id=c.admission_id
+                WHERE a.request_key='restart-placed' AND b.label='Restart occupied' AND b.status='cleaning' AND c.status='open')
+              OR (SELECT count(*) FROM bed_claims c JOIN admissions a ON a.id=c.admission_id WHERE a.request_key='restart-placed') <> 1
+              OR NOT EXISTS (SELECT 1 FROM bed_events e JOIN admissions a ON a.id=e.admission_id WHERE a.request_key='restart-placed' AND e.kind='placed' AND e.bed_id=a.bed_id)
+            THEN RAISE EXCEPTION 'Post-restart placement left inconsistent state'; END IF;
+          END $$;
+          SQL
+          echo "Synthetic restart, reconnection, cleaning and transfer actions passed"
