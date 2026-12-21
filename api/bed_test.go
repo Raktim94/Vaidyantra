@@ -774,7 +774,7 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 			deadline := time.Now().Add(5 * time.Second)
 			for time.Now().Before(deadline) {
 				var waiting bool
-				if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND position($1 in query)>0)`, queryFragment).Scan(&waiting); err != nil {
+				if err := blocker.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND position($1 in query)>0)`, queryFragment).Scan(&waiting); err != nil {
 					t.Fatal(err)
 				}
 				if waiting {
