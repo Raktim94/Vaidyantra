@@ -657,7 +657,71 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	want(call("POST", actionPath+"place", "", ward, ""), 409)
 	act(first, "discharge", ward, 409)
 	want(call("POST", actionPath+"accept", "", manager, ""), 403)
-	want(call("POST", actionPath+"accept", "", ward, ""), 204)
+	// Reverse ordering: the acceptance has already locked its authorization rows
+	// before revocation begins. Hold its admission row to observe both waits.
+	func() {
+		blocker, err := db.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer blocker.Rollback(ctx)
+		if _, err := blocker.Exec(ctx, "SELECT id FROM admissions WHERE id=$1 FOR UPDATE", first); err != nil {
+			t.Fatal(err)
+		}
+		accepted := make(chan int, 1)
+		go func() { accepted <- call("POST", actionPath+"accept", "", ward, "").Code }()
+		waitForLock := func(queryFragment string) {
+			t.Helper()
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				var waiting bool
+				if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND position($1 in query)>0)`, queryFragment).Scan(&waiting); err != nil {
+					t.Fatal(err)
+				}
+				if waiting {
+					return
+				}
+				select {
+				case code := <-accepted:
+					t.Fatalf("acceptance finished before the admission lock was released: %d", code)
+				case <-time.After(10 * time.Millisecond):
+				}
+			}
+			t.Fatalf("timed out waiting for lock: %s", queryFragment)
+		}
+		waitForLock("SELECT id, status, bed_id, required_capabilities,reservation_version")
+		revoked := make(chan error, 1)
+		go func() {
+			_, err := db.Exec(ctx, `UPDATE staff_grants SET active=false,is_primary=false WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='ward') /* reverse-order revocation */`, issuer)
+			revoked <- err
+		}()
+		waitForLock("/* reverse-order revocation */")
+		if err := blocker.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case code := <-accepted:
+			if code != 204 {
+				t.Fatalf("acceptance holding authorization locks: got %d, want 204", code)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("acceptance did not finish after admission lock was released")
+		}
+		select {
+		case err := <-revoked:
+			if err != nil {
+				t.Fatalf("revocation after acceptance: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("revocation did not finish after acceptance committed")
+		}
+		var state string
+		if err := db.QueryRow(ctx, "SELECT status FROM bed_transfers WHERE id=$1", transferID).Scan(&state); err != nil || state != "accepted" {
+			t.Fatalf("accepted transfer was not retained: status=%q error=%v", state, err)
+		}
+		want(call("POST", actionPath+"place", "", ward, ""), 401)
+		exec(`UPDATE staff_grants SET active=true,is_primary=true WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='ward')`, issuer)
+	}()
 	// A new clinical review cancels an accepted transfer without moving the patient.
 	revise(`["oxygen","monitored"]`, 5, locationVersion, ward, 204)
 	if bedStatus(oxygen) != "occupied" || bedStatus(destination) != "ready" {
