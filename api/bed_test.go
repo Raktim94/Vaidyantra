@@ -460,6 +460,25 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	actionPath = fmt.Sprintf("/api/admissions/%d/transfers/%d/", first, transferID)
+	assertTransferLocation := func(expectedState string) {
+		t.Helper()
+		var consistent bool
+		err := db.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM admissions a
+			JOIN bed_transfers tr ON tr.admission_id=a.id
+			JOIN beds source ON source.id=a.bed_id
+			JOIN beds dest ON dest.id=tr.destination_bed_id
+			WHERE a.id=$1 AND a.status='placed' AND a.bed_id=$2
+			  AND source.status='occupied' AND tr.id=$3 AND tr.status=$4
+			  AND dest.id=$5 AND dest.status='reserved'
+			  AND (SELECT count(*) FROM bed_claims c WHERE c.admission_id=a.id)=2
+			  AND EXISTS (SELECT 1 FROM bed_claims c WHERE c.admission_id=a.id AND c.bed_id=source.id AND c.transfer_id IS NULL)
+			  AND EXISTS (SELECT 1 FROM bed_claims c WHERE c.admission_id=a.id AND c.bed_id=dest.id AND c.transfer_id=tr.id)
+		)`, first, oxygen, transferID, expectedState, destination).Scan(&consistent)
+		if err != nil || !consistent {
+			t.Fatalf("transfer %s did not preserve location, bed states and claims: consistent=%v error=%v", expectedState, consistent, err)
+		}
+	}
 	// Hold an uncommitted revocation while acceptance passes its initial session
 	// lookup. The transactional authorization must wait and then reject it.
 	func() {
@@ -506,6 +525,7 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 		if err := db.QueryRow(ctx, "SELECT status FROM bed_transfers WHERE id=$1", transferID).Scan(&status); err != nil || status != "reserved" {
 			t.Fatalf("concurrent revocation changed transfer: status=%q error=%v", status, err)
 		}
+		assertTransferLocation("reserved")
 		exec(`UPDATE staff_grants SET active=true,is_primary=true WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='ward')`, issuer)
 	}()
 	// Disable the account after the initial lookup but before transactional authorization.
@@ -554,6 +574,7 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 		if err := db.QueryRow(ctx, "SELECT status FROM bed_transfers WHERE id=$1", transferID).Scan(&status); err != nil || status != "reserved" {
 			t.Fatalf("concurrent account disablement changed transfer: status=%q error=%v", status, err)
 		}
+		assertTransferLocation("reserved")
 		exec(`UPDATE staff_accounts SET enabled=true WHERE issuer=$1 AND subject='ward'`, issuer)
 		// Disabling rotates the session generation; re-enabling does not revive it.
 		ward = token("ward")
@@ -841,8 +862,11 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 		if err := db.QueryRow(ctx, "SELECT status FROM bed_transfers WHERE id=$1", transferID).Scan(&state); err != nil || state != "accepted" {
 			t.Fatalf("accepted transfer was not retained: status=%q error=%v", state, err)
 		}
-		want(call("POST", actionPath+"place", "", ward, ""), 401)
+		assertTransferLocation("accepted")
 		exec(`UPDATE staff_grants SET active=true,is_primary=true WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='ward')`, issuer)
+		// The assignment is active again, but disablement also rotated the session.
+		want(call("POST", actionPath+"place", "", ward, ""), 401)
+		assertTransferLocation("accepted")
 		exec(`UPDATE staff_accounts SET enabled=true WHERE issuer=$1 AND subject='ward'`, issuer)
 		ward = token("ward")
 	}()
