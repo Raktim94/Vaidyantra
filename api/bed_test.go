@@ -317,7 +317,7 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	reserve(first, unstaffed, 204)
 	reserve(first, oxygen, 204)
 	want(call("PATCH", fmt.Sprintf("/api/beds/%d", unstaffed), `{"staffed":false}`, manager, ""), 204)
-	want(call("POST", fmt.Sprintf("/api/admissions/%d/accept", first), fmt.Sprintf(`{"reservationVersion":%d}`, oldRevision), ward, ""), 409)
+	want(call("POST", fmt.Sprintf("/api/admissions/%d/accept", first), fmt.Sprintf(`{"reservationVersion":%d}`, oldRevision), ward, ""), 403)
 	want(call("POST", fmt.Sprintf("/api/admissions/%d/reserve", first), fmt.Sprintf(`{"bedId":%d,"reservationVersion":%d}`, unstaffed, oldRevision), manager, ""), 409)
 	want(call("POST", fmt.Sprintf("/api/admissions/%d/cancel", first), fmt.Sprintf(`{"reservationVersion":%d}`, oldRevision), manager, ""), 409)
 	// The ward must be mapped before it can act on this reservation.
@@ -327,6 +327,8 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	act(first, "accept", ward, 403)
 	want(call("PATCH", fmt.Sprintf("/api/wards/%d", wardID), fmt.Sprintf(`{"departmentId":%d}`, departmentID), ward, ""), 403)
 	want(call("PATCH", fmt.Sprintf("/api/wards/%d", wardID), fmt.Sprintf(`{"departmentId":%d}`, departmentID), manager, ""), 204)
+	// A mapped receiving ward sees a stale reservation conflict.
+	want(call("POST", fmt.Sprintf("/api/admissions/%d/accept", first), fmt.Sprintf(`{"reservationVersion":%d}`, oldRevision), ward, ""), 409)
 	// The receiving nurse still cannot place before acceptance.
 	act(first, "place", ward, 409)
 	want(call("PATCH", fmt.Sprintf("/api/wards/%d", wardID), fmt.Sprintf(`{"version":0,"departmentId":%d}`, departmentID), manager, ""), 409)
