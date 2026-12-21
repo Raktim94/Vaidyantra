@@ -1145,6 +1145,50 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	if otherList := want(call("GET", "/api/cleaning", "", otherCleaner, ""), 200); otherList != "[]\n" {
 		t.Fatalf("another department saw cleaning work: %s", otherList)
 	}
+	// A session revoked after middleware authentication must not receive a worklist.
+	func() {
+		tx, err := db.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		digest := sessionDigest(cleaner)
+		if _, err := tx.Exec(ctx, `UPDATE staff_sessions SET revoked_at=clock_timestamp() WHERE token_hash=$1`, digest[:]); err != nil {
+			t.Fatal(err)
+		}
+		result := make(chan *httptest.ResponseRecorder, 1)
+		go func() { result <- call("GET", "/api/cleaning", "", cleaner, "") }()
+		deadline := time.Now().Add(5 * time.Second)
+		waiting := false
+		for time.Now().Before(deadline) {
+			if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FOR SHARE OF a, g, s%')`).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting {
+				break
+			}
+			select {
+			case response := <-result:
+				t.Fatalf("worklist returned before revocation committed: %d", response.Code)
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+		if !waiting {
+			t.Fatal("worklist did not reach the locked authorization check")
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case response := <-result:
+			if response.Code != 401 || strings.Contains(response.Body.String(), "A2") {
+				t.Fatalf("revoked session received worklist: status=%d body=%s", response.Code, response.Body)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("worklist did not finish after session revocation committed")
+		}
+		cleaner = token("cleaner")
+	}()
 	// A read that has begun using the old assignment must keep the session
 	// selection stable until the worklist query has finished.
 	func() {
