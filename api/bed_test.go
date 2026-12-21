@@ -558,7 +558,11 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	exec(`UPDATE staff_grants SET department_id=$1 WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$2 AND subject='ward')`, wrongDepartment, issuer)
 	var incoming struct {
 		Admissions []struct {
-			ID int `json:"id"`
+			ID       int `json:"id"`
+			Transfer *struct {
+				BedID  int    `json:"bedId"`
+				Status string `json:"status"`
+			} `json:"transfer"`
 		} `json:"admissions"`
 	}
 	if err := json.Unmarshal([]byte(want(call("GET", "/api/beds", "", ward, ""), 200)), &incoming); err != nil {
@@ -567,6 +571,9 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	visible := false
 	for _, admission := range incoming.Admissions {
 		if admission.ID == first {
+			if admission.Transfer == nil || admission.Transfer.BedID != destination || admission.Transfer.Status != "reserved" {
+				t.Fatalf("receiving department saw incorrect transfer: %+v", admission.Transfer)
+			}
 			visible = true
 		}
 	}
