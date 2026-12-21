@@ -528,6 +528,65 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 		assertTransferLocation("reserved")
 		exec(`UPDATE staff_grants SET active=true,is_primary=true WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='ward')`, issuer)
 	}()
+	// Switch the selected session assignment after the initial lookup, but before
+	// transactional authorization. The action must reject its stale principal.
+	func() {
+		var otherGrant, primaryGrant string
+		err := db.QueryRow(ctx, `INSERT INTO staff_grants(staff_id,facility_id,role,department_id,is_primary)
+			SELECT staff_id,facility_id,role,$1,false FROM staff_grants
+			WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$2 AND subject='ward') AND is_primary
+			RETURNING id::text`, wrongDepartment, issuer).Scan(&otherGrant)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow(ctx, `SELECT id::text FROM staff_grants
+			WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='ward') AND is_primary`, issuer).Scan(&primaryGrant); err != nil {
+			t.Fatal(err)
+		}
+		tx, err := db.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		digest := sessionDigest(ward)
+		if _, err := tx.Exec(ctx, `UPDATE staff_sessions SET grant_id=$2::uuid WHERE token_hash=$1`, digest[:], otherGrant); err != nil {
+			t.Fatal(err)
+		}
+		result := make(chan int, 1)
+		go func() { result <- call("POST", actionPath+"accept", "", ward, "").Code }()
+		deadline := time.Now().Add(5 * time.Second)
+		waiting := false
+		for time.Now().Before(deadline) {
+			if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FOR SHARE OF a, g, s%')`).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting {
+				break
+			}
+			select {
+			case code := <-result:
+				t.Fatalf("acceptance finished before assignment selection committed: %d", code)
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+		if !waiting {
+			t.Fatal("acceptance did not reach the locked assignment check")
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case code := <-result:
+			if code != 401 && code != 403 {
+				t.Fatalf("concurrent assignment selection: got %d, want 401 or 403", code)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("acceptance did not finish after assignment selection committed")
+		}
+		assertTransferLocation("reserved")
+		exec(`UPDATE staff_sessions SET grant_id=$2::uuid WHERE token_hash=$1`, digest[:], primaryGrant)
+		exec("DELETE FROM staff_grants WHERE id=$1::uuid", otherGrant)
+	}()
 	// Disable the account after the initial lookup but before transactional authorization.
 	// The acceptance must wait for the account update and leave the transfer reserved.
 	func() {
