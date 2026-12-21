@@ -546,6 +546,8 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 			t.Fatalf("concurrent account disablement changed transfer: status=%q error=%v", status, err)
 		}
 		exec(`UPDATE staff_accounts SET enabled=true WHERE issuer=$1 AND subject='ward'`, issuer)
+		// Disabling rotates the session generation; re-enabling does not revive it.
+		ward = token("ward")
 	}()
 	// A session revoked after the initial lookup must also be rechecked under lock.
 	func() {
