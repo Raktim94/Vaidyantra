@@ -23,7 +23,16 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	db, err := pgxpool.New(ctx, url)
+	config, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Concurrent lock tests need connections for the blocker, action, two
+	// permission changes, and an independent lock observer.
+	if config.MaxConns < 6 {
+		config.MaxConns = 6
+	}
+	db, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -774,7 +783,7 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 			deadline := time.Now().Add(5 * time.Second)
 			for time.Now().Before(deadline) {
 				var waiting bool
-				if err := blocker.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND position($1 in query)>0)`, queryFragment).Scan(&waiting); err != nil {
+				if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND position($1 in query)>0)`, queryFragment).Scan(&waiting); err != nil {
 					t.Fatal(err)
 				}
 				if waiting {
