@@ -175,4 +175,28 @@ jobs:
             THEN RAISE EXCEPTION 'Post-restart cleaning action left inconsistent state'; END IF;
           END $$;
           SQL
-          echo "Synthetic bed state survived both restarts and cleaning completion worked after restart"
+          # Restart PostgreSQL once more without stopping the application process.
+          # Allow bounded retries after database readiness; this measures eventual
+          # reconnection, not uninterrupted service during the database outage.
+          before_live_db_restart="$(snapshot)"
+          curl -fsS -H "Cookie: $cookie" http://127.0.0.1:18080/api/cleaning > "$scratch/before-reconnect.json"
+          kill -0 "$server_pid"
+          docker restart "$POSTGRES_CONTAINER" >/dev/null
+          for attempt in {1..80}; do
+            if docker exec "$POSTGRES_CONTAINER" pg_isready -U demo -d bed_restart_test >/dev/null 2>&1; then break; fi
+            sleep .25
+          done
+          docker exec "$POSTGRES_CONTAINER" pg_isready -U demo -d bed_restart_test
+          reconnected=false
+          for attempt in {1..40}; do
+            kill -0 "$server_pid"
+            if curl -fsS -H "Cookie: $cookie" http://127.0.0.1:18080/api/cleaning > "$scratch/after-reconnect.json"; then
+              reconnected=true
+              break
+            fi
+            sleep .25
+          done
+          [[ "$reconnected" == true ]] || { echo "Application did not reconnect after PostgreSQL restart" >&2; cat "$scratch/server.log" >&2; exit 1; }
+          cmp "$scratch/before-reconnect.json" "$scratch/after-reconnect.json"
+          [[ "$(snapshot)" == "$before_live_db_restart" ]] || { echo "Bed state changed after live PostgreSQL restart" >&2; exit 1; }
+          echo "Synthetic cleaning action and eventual PostgreSQL reconnection passed"
