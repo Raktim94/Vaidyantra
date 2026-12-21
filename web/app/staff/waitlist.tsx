@@ -19,6 +19,7 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
   const [date, setDate] = useState(today());
   const [service, setService] = useState<Service>("general");
   const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [released, setReleased] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Patient[]>([]);
@@ -35,7 +36,8 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
 
   const load = useCallback(async () => {
     const version = ++loadVersion.current;
-    setEntries(null); setReleased([]);
+    setEntries(null); setReleased([]); setLoadFailed(false);
+    let rowsLoaded = false;
     try {
       const response = await fetch(`/api/waitlist?date=${date}`, { cache: "no-store" });
       if (version !== loadVersion.current) return;
@@ -44,6 +46,7 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
       const rows = await response.json();
       if (version !== loadVersion.current) return;
       setEntries(rows);
+      rowsLoaded = true;
       // Cancelled times are advisory; the offer rechecks capacity.
       const free = await fetch(`/api/waitlist/released?date=${date}&service=${service}`, { cache: "no-store" });
       if (version !== loadVersion.current) return;
@@ -51,7 +54,7 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
       const times = free.ok ? await free.json() : [];
       if (version === loadVersion.current) setReleased(times);
     } catch {
-      if (version === loadVersion.current) { setEntries([]); setError(callbacks.current.t("The waitlist could not be loaded.")); }
+      if (version === loadVersion.current) { if (!rowsLoaded) setLoadFailed(true); setError(callbacks.current.t("The waitlist could not be loaded.")); }
     }
   }, [date, service]);
   useEffect(() => { void load(); return () => { loadVersion.current++; }; }, [load]);
@@ -108,7 +111,7 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
     </div>
     {error && <p role="alert" className="error">{error}</p>}
     {message && <p role="status" className="help">{message}</p>}
-    {entries === null ? <p role="status">{t("Loading")}…</p> : (() => {
+    {entries === null ? !loadFailed && <p role="status">{t("Loading")}…</p> : (() => {
       const mine = entries.filter((e) => e.service === service);
       return mine.length === 0 ? <p className="help">{t("Nobody is waiting for this day and service.")}</p> :
         <ol className="request-list">{mine.map((e) => <li key={e.id}>
