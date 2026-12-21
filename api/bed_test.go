@@ -451,6 +451,14 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	actionPath = fmt.Sprintf("/api/admissions/%d/transfers/%d/", first, transferID)
+	// Revoking the receiving nurse's assignment must prevent accepting a pending transfer.
+	exec(`UPDATE staff_grants SET active=false WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='ward')`, issuer)
+	want(call("POST", actionPath+"accept", "", ward, ""), 401)
+	var pendingStatus string
+	if err := db.QueryRow(ctx, "SELECT status FROM bed_transfers WHERE id=$1", transferID).Scan(&pendingStatus); err != nil || pendingStatus != "reserved" {
+		t.Fatalf("revoked nurse changed pending transfer: status=%q error=%v", pendingStatus, err)
+	}
+	exec(`UPDATE staff_grants SET active=true WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='ward')`, issuer)
 	// Rebuild claims as an upgrade would, without losing the current location; reapplying is safe.
 	func() {
 		upgradeTx, err := db.Begin(ctx)
