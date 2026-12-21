@@ -499,6 +499,55 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 		}
 		exec(`UPDATE staff_grants SET active=true,is_primary=true WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='ward')`, issuer)
 	}()
+	// A session revoked after the initial lookup must also be rechecked under lock.
+	func() {
+		tx, err := db.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		digest := sessionDigest(ward)
+		if _, err := tx.Exec(ctx, `UPDATE staff_sessions SET revoked_at=clock_timestamp() WHERE token_hash=$1`, digest[:]); err != nil {
+			t.Fatal(err)
+		}
+		result := make(chan int, 1)
+		go func() { result <- call("POST", actionPath+"accept", "", ward, "").Code }()
+		deadline := time.Now().Add(5 * time.Second)
+		waiting := false
+		for time.Now().Before(deadline) {
+			if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FOR SHARE OF a, g, s%')`).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting {
+				break
+			}
+			select {
+			case code := <-result:
+				t.Fatalf("acceptance finished before session revocation committed: %d", code)
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+		if !waiting {
+			t.Fatal("acceptance did not reach the locked session authorization check")
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case code := <-result:
+			if code != 401 {
+				t.Fatalf("concurrent session revocation: got %d, want 401", code)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("acceptance did not finish after session revocation committed")
+		}
+		var state string
+		if err := db.QueryRow(ctx, "SELECT status FROM bed_transfers WHERE id=$1", transferID).Scan(&state); err != nil || state != "reserved" {
+			t.Fatalf("session revocation changed transfer: status=%q error=%v", state, err)
+		}
+		// Issue a fresh session; do not un-revoke a real session.
+		ward = token("ward")
+	}()
 	// Revoking the receiving nurse's assignment must prevent accepting a pending transfer.
 	exec(`UPDATE staff_grants SET active=false,is_primary=false WHERE staff_id=(SELECT id FROM staff_accounts WHERE issuer=$1 AND subject='ward')`, issuer)
 	want(call("POST", actionPath+"accept", "", ward, ""), 401)
