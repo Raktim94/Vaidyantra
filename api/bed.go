@@ -1186,8 +1186,17 @@ func (a app) dischargePatient(w http.ResponseWriter, r *http.Request) {
 
 // cleaningWorklist exposes bed labels and tasks only; it does not disclose admissions.
 func (a app) cleaningWorklist(w http.ResponseWriter, r *http.Request) {
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	defer tx.Rollback(r.Context())
+	if !a.authorizeStaffWrite(w, r, tx, bedClean) {
+		return
+	}
 	p := requestStaffPrincipal(r)
-	rows, err := a.db.Query(r.Context(), `SELECT c.id,c.bed_id,b.label,w.name,c.created_at
+	rows, err := tx.Query(r.Context(), `SELECT c.id,c.bed_id,b.label,w.name,c.created_at
  FROM cleaning_tasks c JOIN beds b ON b.id=c.bed_id JOIN wards w ON w.id=b.ward_id
  JOIN facility_departments d ON d.id=w.department_id
  JOIN staff_grants g ON g.department_id=d.id
@@ -1208,6 +1217,11 @@ func (a app) cleaningWorklist(w http.ResponseWriter, r *http.Request) {
 		items = append(items, item)
 	}
 	if err = rows.Err(); err != nil {
+		databaseError(w, err)
+		return
+	}
+	rows.Close()
+	if err := tx.Commit(r.Context()); err != nil {
 		databaseError(w, err)
 		return
 	}
