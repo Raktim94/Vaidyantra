@@ -150,6 +150,7 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	task := parse(first)
 	// Evidence is immutable and retry-safe, and does not change ownership or status.
 	evidencePath := fmt.Sprintf("/api/tasks/%d/evidence", task.ID)
+	call("GET", "/api/tasks/9223372036854775807/evidence", "", reception, "", 404)
 	upload := func(token, key, title, content string, want int) string {
 		t.Helper()
 		r := httptest.NewRequest("POST", evidencePath, strings.NewReader(content)).WithContext(ctx)

@@ -111,6 +111,15 @@ func (a app) listTaskEvidence(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Select a task.")
 		return
 	}
+	var exists bool
+	if err = a.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM work_tasks t JOIN demo_instance d ON d.id=t.instance_id WHERE t.id=$1)`, id).Scan(&exists); err != nil {
+		databaseError(w, err)
+		return
+	}
+	if !exists {
+		problem(w, 404, "Task not found.")
+		return
+	}
 	rows, err := a.db.Query(r.Context(), `SELECT e.id,e.title,e.content_type,octet_length(e.content),e.actor_staff_id::text,e.created_at FROM task_evidence_attachments e JOIN work_tasks t ON t.id=e.task_id AND t.instance_id=e.instance_id JOIN demo_instance d ON d.id=e.instance_id WHERE e.task_id=$1 ORDER BY e.id`, id)
 	if err != nil {
 		databaseError(w, err)
