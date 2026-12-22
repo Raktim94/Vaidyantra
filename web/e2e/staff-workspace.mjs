@@ -22,6 +22,25 @@ async function signOut(page) {
   await page.getByRole("heading", { name: "Sign in with a synthetic staff account" }).waitFor();
 }
 
+test("unreadable absence recovery stays visible after loading a list", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.addInitScript(() => sessionStorage.setItem("vaidyantra.staff.absence-resolution.pending.v1", "{"));
+    await signIn(page, "Demo scheduling administrator", "Policy and absences");
+    const list = page.getByRole("region", { name: "Declared absences" });
+    const warning = list.getByRole("alert").filter({ hasText: "Saved absence recovery is unreadable" });
+    await warning.waitFor();
+    await page.route("**/api/provider-absences?date=2031-05-05", route => route.fulfill({ json: [], headers: { "X-Facility-Date": "2031-05-05" } }));
+    await list.getByLabel("Show absences on").fill("2031-05-05");
+    await list.getByRole("button", { name: "Show absences" }).click();
+    await list.getByText("No absences declared for 2031-05-05.").waitFor();
+    assert.equal(await warning.count(), 1);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("absence worklist rejects invalid and wrong-date responses", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch();
   try {
