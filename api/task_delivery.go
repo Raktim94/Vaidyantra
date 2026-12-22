@@ -51,6 +51,8 @@ func (a app) escalateDueTask(ctx context.Context) (bool, error) {
 // deliverTaskInbox performs one transactional in-app delivery. Locking the
 // task before its intent matches task mutations, so a withdrawn offer cannot
 // be delivered after the withdrawal commits. Multiple workers may run safely.
+// Prefer the oldest eligible intent to prevent a busy low-ID task from
+// indefinitely delaying notifications for other tasks.
 func (a app) deliverTaskInbox(ctx context.Context) (bool, error) {
 	tx, err := a.db.Begin(ctx)
 	if err != nil {
@@ -61,7 +63,10 @@ func (a app) deliverTaskInbox(ctx context.Context) (bool, error) {
 	err = tx.QueryRow(ctx, `SELECT t.id FROM work_tasks t JOIN demo_instance d ON d.id=t.instance_id
 	 WHERE t.status='open' AND EXISTS (SELECT 1 FROM task_notifications n WHERE n.task_id=t.id AND n.state IN ('queued','sent')
  AND (n.attempts=0 OR n.updated_at <= clock_timestamp()-interval '30 seconds'))
- ORDER BY t.id FOR UPDATE OF t SKIP LOCKED LIMIT 1`).Scan(&taskID)
+	 ORDER BY (SELECT min(n.updated_at) FROM task_notifications n
+	   WHERE n.task_id=t.id AND n.state IN ('queued','sent')
+	   AND (n.attempts=0 OR n.updated_at <= clock_timestamp()-interval '30 seconds')), t.id
+	 FOR UPDATE OF t SKIP LOCKED LIMIT 1`).Scan(&taskID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -73,7 +78,7 @@ func (a app) deliverTaskInbox(ctx context.Context) (bool, error) {
 	var attempts, cycle int
 	err = tx.QueryRow(ctx, `SELECT id,recipient_staff_id::text,attempts,review_cycle,state FROM task_notifications
 	 WHERE task_id=$1 AND state IN ('queued','sent') AND (attempts=0 OR updated_at <= clock_timestamp()-interval '30 seconds')
-	 ORDER BY id FOR UPDATE LIMIT 1`, taskID).Scan(&id, &recipient, &attempts, &cycle, &previousState)
+	 ORDER BY updated_at,id FOR UPDATE LIMIT 1`, taskID).Scan(&id, &recipient, &attempts, &cycle, &previousState)
 	if err != nil {
 		return false, err
 	}
