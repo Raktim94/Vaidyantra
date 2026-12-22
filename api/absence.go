@@ -114,6 +114,7 @@ func (a app) declareAbsence(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a app) providerAbsences(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	day, err := parseFacilityDate(r.URL.Query().Get("date"), a.zone)
 	if err != nil {
 		problem(w, 400, "Choose a facility date.")
@@ -137,6 +138,7 @@ func (a app) providerAbsences(w http.ResponseWriter, r *http.Request) {
 // Filter by the provider assigned to the original booking, even if its
 // service has a different provider in a newer schedule.
 func (a app) affectedAppointments(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	day, err := parseFacilityDate(r.URL.Query().Get("date"), a.zone)
 	provider := r.URL.Query().Get("provider")
 	if err != nil || !requestKey.MatchString(provider) {
