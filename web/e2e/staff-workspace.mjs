@@ -339,6 +339,10 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     assert.equal(afterFailure[0].escalationStaffId, currentTask.escalationStaffId);
     const failureIntents = await (await api.get(baseURL + `/api/tasks/${currentTask.id}/notifications`)).json();
     assert.equal(failureIntents.filter(item => item.purpose === "handoff_offered").length, 1);
+    await page.getByRole("button", { name: "Load tasks" }).click();
+    await task.getByText("owner you").waitFor();
+    await task.getByText(/offered to Second demo receptionist/).waitFor();
+    await task.getByText(/escalation contact Second demo receptionist/).waitFor();
     const report = { headers: { ...headers, "Idempotency-Key": `browser-delivery-${currentTask.id}` }, data: { outcome: "delivered", reviewCycle: handoff.reviewCycle } };
     const firstReport = await api.post(baseURL + `/api/task-notifications/${handoff.id}/attempts`, report);
     assert.equal(firstReport.status(), 201);
