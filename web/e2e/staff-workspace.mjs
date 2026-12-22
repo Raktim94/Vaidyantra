@@ -154,8 +154,24 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByLabel("Absence message template").selectOption({ index: 1 });
     const all = page.getByRole("button", { name: "Draft absence notices for all 2 affected visits" });
+    // A network failure must leave the affected visit actionable, and retrying
+    // the batch must not duplicate the draft that did succeed.
+    let interrupted = false;
+    const interruptDraft = async route => {
+      if (!interrupted && route.request().method() === "POST") {
+        interrupted = true;
+        await route.abort("connectionfailed");
+      } else {
+        await route.continue();
+      }
+    };
+    await page.route("**/api/appointments/*/message-drafts", interruptDraft);
     await all.click();
-    await page.getByText("2 drafted, 0 already drafted, 0 failed. Nothing has been sent.").waitFor();
+    await page.getByText("1 drafted, 0 already drafted, 1 failed. Nothing has been sent.").waitFor();
+    await page.getByText(/result unknown; run the batch again to confirm/).waitFor();
+    await page.unroute("**/api/appointments/*/message-drafts", interruptDraft);
+    await all.click();
+    await page.getByText("1 drafted, 1 already drafted, 0 failed. Nothing has been sent.").waitFor();
     const prepared = page.getByRole("list", { name: "Prepared absence notices" });
     await prepared.getByRole("listitem").filter({ hasText: "Demo Patient 7731" }).waitFor();
     await prepared.getByRole("listitem").filter({ hasText: "Demo Patient 7732" }).waitFor();
