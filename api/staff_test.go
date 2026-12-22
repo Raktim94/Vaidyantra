@@ -279,6 +279,33 @@ func TestReceptionStaffSessions(t *testing.T) {
 		})
 	}
 
+	t.Run("transition after account disabled", func(t *testing.T) {
+		token := issue("demo-viewer")
+		r := httptest.NewRequest("PATCH", appointmentPath, strings.NewReader(`{"status":"handed_off"}`)).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-CSRF-Token", csrfToken(token))
+		r.SetPathValue("id", fmt.Sprint(appointment.ID))
+		r.AddCookie(staffSessionCookie(token))
+		guardPassed := false
+		checked := a.requireStaff(receptionWrite, func(w http.ResponseWriter, r *http.Request) {
+			guardPassed = true
+			if _, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=false WHERE issuer=$1 AND subject='demo-viewer'`, issuer); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if _, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=true WHERE issuer=$1 AND subject='demo-viewer'`, issuer); err != nil {
+					t.Error(err)
+				}
+			}()
+			a.transition(w, r)
+		})
+		w := httptest.NewRecorder()
+		checked.ServeHTTP(w, r)
+		if !guardPassed || w.Code != http.StatusUnauthorized {
+			t.Fatalf("route guard passed = %t, got %d, want 401: %s", guardPassed, w.Code, w.Body.String())
+		}
+	})
+
 	expired := issue("demo-viewer")
 	hash := sessionDigest(expired)
 	exec("UPDATE staff_sessions SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour' WHERE token_hash = $1", hash[:])
