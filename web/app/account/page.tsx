@@ -25,10 +25,14 @@ async function call(method: string, path: string, body?: unknown) {
 // answered by reception; nothing is booked until the clinic confirms it.
 export default function Account() {
   const { t } = useT();
-  const [me, setMe] = useState<Me | null | "loading" | "closed">("loading");
+  const [me, setMe] = useState<Me | null | "loading" | "closed" | "error">("loading");
   const load = useCallback(async () => {
+    setMe("loading");
     try { setMe(await call("GET", "/api/customer/me")); }
-    catch (e) { setMe((e as { status?: number }).status === 404 ? "closed" : null); }
+    catch (e) {
+      const status = (e as { status?: number }).status;
+      setMe(status === 404 ? "closed" : status === 401 ? null : "error");
+    }
   }, []);
   useEffect(() => { void load(); }, [load]);
   return <div className="public-page">
@@ -36,6 +40,7 @@ export default function Account() {
     <main id="main" className="public-main">
       {me === "loading" && <div className="skeleton" role="status" aria-label={t("Loading")}><span className="skeleton-line" style={{ width: "60%" }} /><span className="skeleton-line" style={{ width: "40%" }} /></div>}
       {me === "closed" && <section className="empty-state"><h1>{t("Accounts are not available")}</h1><p>{t("This facility has not opened online accounts.")}</p></section>}
+      {me === "error" && <section className="empty-state"><h1>{t("Account unavailable")}</h1><p role="alert">{t("We could not check your account. Please try again.")}</p><button type="button" onClick={() => void load()}>{t("Retry")}</button></section>}
       {me === null && <SignIn onDone={load} />}
       {me && typeof me === "object" && <Signed me={me} onOut={() => setMe(null)} />}
     </main>
