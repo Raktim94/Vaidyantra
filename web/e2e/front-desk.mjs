@@ -1301,6 +1301,7 @@ test("staff queue admission retries with the same policy and instance", { timeou
     await page.route("**/api/appointments/51/queue", async route => { calls.push({ headers: route.request().headers(), body: route.request().postData() }); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { id: 1 } }); });
     await page.goto(baseURL + "/staff/#queue"); await page.getByRole("button", { name: "Load outpatient queue" }).click();
     await page.getByText("Queue priority follows the published staff policy. Payment does not determine priority.").waitFor();
+    await page.getByText("Admitting a scheduled visit also checks the patient in.").waitFor();
     await page.getByLabel("Queue action reason").fill("é".repeat(101));
     assert.equal(await page.getByRole("button", { name: /Admit .* to queue/ }).isDisabled(), true);
     await page.getByText("Reason is too long. Use at most 200 UTF-8 bytes.").waitFor();
