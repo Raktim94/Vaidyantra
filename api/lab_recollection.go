@@ -118,7 +118,7 @@ func (a app) labRecollection(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !commitWorkflow(w, r, tx, "lab."+in.Action, id) {
+	if !a.commitWorkflow(w, r, tx, "lab."+in.Action, id) {
 		return
 	}
 	respond(w, 201, map[string]int64{"rejectionId": savedID})

@@ -80,7 +80,7 @@ func (a app) createInventoryReceipt(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	if !commitWorkflow(w, r, tx, "inventory.receipt.create", saved.ID) {
+	if !a.commitWorkflow(w, r, tx, "inventory.receipt.create", saved.ID) {
 		return
 	}
 	respond(w, 201, saved)

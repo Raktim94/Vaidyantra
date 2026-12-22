@@ -196,7 +196,7 @@ func (a app) createTask(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	if !commitWorkflow(w, r, tx, "task.create", created.ID) {
+	if !a.commitWorkflow(w, r, tx, "task.create", created.ID) {
 		return
 	}
 	respond(w, 201, created)

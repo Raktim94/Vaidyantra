@@ -79,7 +79,7 @@ func (a app) dispatchInventory(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	if !commitWorkflow(w, r, tx, "inventory.transfer.dispatch", saved.ID) {
+	if !a.commitWorkflow(w, r, tx, "inventory.transfer.dispatch", saved.ID) {
 		return
 	}
 	respond(w, 201, saved)
@@ -162,7 +162,7 @@ func (a app) receiveInventoryTransfer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !commitWorkflow(w, r, tx, "inventory.transfer.receive", saved.ID) {
+	if !a.commitWorkflow(w, r, tx, "inventory.transfer.receive", saved.ID) {
 		return
 	}
 	respond(w, 201, saved)

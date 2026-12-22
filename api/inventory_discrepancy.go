@@ -96,7 +96,7 @@ func (a app) recordInventoryDiscrepancyEvent(w http.ResponseWriter, r *http.Requ
 		databaseError(w, err)
 		return
 	}
-	if !commitWorkflow(w, r, tx, "inventory.discrepancy."+in.Action, saved.ID) {
+	if !a.commitWorkflow(w, r, tx, "inventory.discrepancy."+in.Action, saved.ID) {
 		return
 	}
 	respond(w, 201, saved)

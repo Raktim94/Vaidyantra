@@ -11,7 +11,7 @@ import (
 func TestBeginWorkflowRejectsMissingStaffPrincipal(t *testing.T) {
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "/api/test", nil)
-	tx, ok := (app{}).beginWorkflow(w, r, "", receptionWrite)
+	tx, ok := (app{staffAccess: true}).beginWorkflow(w, r, "", receptionWrite)
 	if ok || tx != nil {
 		t.Fatal("unauthenticated workflow was started")
 	}
@@ -25,7 +25,7 @@ func TestBeginWorkflowRejectsMissingStaffPrincipal(t *testing.T) {
 func TestCommitWorkflowRejectsMissingStaffPrincipal(t *testing.T) {
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "/api/test", nil)
-	if commitWorkflow(w, r, nil, "test.write", 1) {
+	if (app{staffAccess: true}).commitWorkflow(w, r, nil, "test.write", 1) {
 		t.Fatal("unattributed workflow write was committed")
 	}
 	if w.Code != http.StatusUnauthorized {
