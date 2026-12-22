@@ -35,16 +35,19 @@ func TestLabOrderPermissionsAndTransitions(t *testing.T) {
 	exec(schema)
 	const issuer = "https://lab-fixture.invalid"
 	defer func() {
+		exec(`ALTER TABLE patient_reconciliations DISABLE TRIGGER immutable_patient_reconciliations`)
+		exec(`DELETE FROM patient_reconciliations WHERE temporary_patient_id IN (SELECT id FROM patients WHERE alias='Demo Patient 9972')`)
+		exec(`ALTER TABLE patient_reconciliations ENABLE TRIGGER immutable_patient_reconciliations`)
 		exec(`DELETE FROM lab_orders WHERE appointment_id IN (SELECT id FROM appointments WHERE patient_id IN (SELECT id FROM patients WHERE alias='Demo Patient 9972'))`)
 		exec(`DELETE FROM staff_reception_audit WHERE staff_id IN (SELECT id FROM staff_accounts WHERE issuer=$1)`, issuer)
 		exec(`DELETE FROM staff_grants WHERE staff_id IN (SELECT id FROM staff_accounts WHERE issuer=$1)`, issuer)
 		exec(`DELETE FROM staff_accounts WHERE issuer=$1`, issuer)
 		exec(`DELETE FROM appointments WHERE patient_id IN (SELECT id FROM patients WHERE alias='Demo Patient 9972')`)
-		exec(`DELETE FROM patients WHERE alias='Demo Patient 9972'`)
+		exec(`DELETE FROM patients WHERE alias IN ('Demo Patient 9972','Demo Patient 9971')`)
 	}()
 	exec(`INSERT INTO staff_accounts (issuer,subject) VALUES ($1,'lab-doctor'),($1,'lab-technician'),($1,'lab-reception'),($1,'lab-admin')`, issuer)
 	exec(`INSERT INTO staff_grants (staff_id,facility_id,role) SELECT a.id,f.id,CASE a.subject WHEN 'lab-doctor' THEN 'doctor' WHEN 'lab-technician' THEN 'lab_technician' WHEN 'lab-admin' THEN 'facility_admin' ELSE 'receptionist' END FROM staff_accounts a CROSS JOIN staff_facility f WHERE a.issuer=$1`, issuer)
-	exec(`INSERT INTO patients (alias) VALUES ('Demo Patient 9972')`)
+	exec(`INSERT INTO patients (alias,is_temporary) VALUES ('Demo Patient 9972',true),('Demo Patient 9971',false)`)
 	var visit int
 	if err := db.QueryRow(ctx, `INSERT INTO appointments (patient_id,service,starts_at,status,scheduling_policy_version) SELECT id,'general',timestamptz '2031-03-03 10:00:00+05:30','handed_off',1 FROM patients WHERE alias='Demo Patient 9972' RETURNING id`).Scan(&visit); err != nil {
 		t.Fatal(err)
@@ -150,7 +153,7 @@ func TestLabOrderPermissionsAndTransitions(t *testing.T) {
 	if err := json.Unmarshal([]byte(call("GET", "/api/lab/orders?status=resulted", "", tech, http.StatusOK)), &resulted); err != nil {
 		t.Fatal(err)
 	}
-	if len(resulted) != 1 || resulted[0].ID != order.ID {
+	if len(resulted) != 1 || resulted[0].ID != order.ID || resulted[0].LinkedPatient != nil {
 		t.Fatalf("resulted filter: %+v", resulted)
 	}
 	var matching, missing []labOrderRecord
@@ -162,5 +165,28 @@ func TestLabOrderPermissionsAndTransitions(t *testing.T) {
 	}
 	call("GET", "/api/lab/orders?patient="+strings.Repeat("x", 101), "", tech, http.StatusBadRequest)
 	call("GET", "/api/lab/orders?status=invalid", "", tech, http.StatusBadRequest)
+	// Searching by the permanent chart must find linked orders without changing
+	// their original specimen identity or granting reception access.
+	exec(`INSERT INTO patient_reconciliations(temporary_patient_id,target_patient_id,reason,staff_id,instance_id,request_key)
+	 SELECT source.id,target.id,'Reviewed synthetic identity',staff.id,d.id,'lab-link'
+	 FROM patients source,patients target,staff_accounts staff,demo_instance d
+	 WHERE source.alias='Demo Patient 9972' AND target.alias='Demo Patient 9971' AND staff.issuer=$1 AND staff.subject='lab-doctor'`, issuer)
+	var linked []labOrderRecord
+	if err := json.Unmarshal([]byte(call("GET", "/api/lab/orders?patient=9971&status=resulted", "", tech, http.StatusOK)), &linked); err != nil || len(linked) != 1 || linked[0].ID != order.ID || linked[0].Patient != "Demo Patient 9972" || linked[0].LinkedPatient == nil || *linked[0].LinkedPatient != "Demo Patient 9971" {
+		t.Fatalf("linked order search: %+v %v", linked, err)
+	}
+	var original []labOrderRecord
+	if err := json.Unmarshal([]byte(call("GET", "/api/lab/orders?patient=9972", "", tech, http.StatusOK)), &original); err != nil {
+		t.Fatal(err)
+	}
+	if len(original) != 200 {
+		t.Fatalf("original chart search returned %d orders, want first page of 200", len(original))
+	}
+	for _, row := range original {
+		if row.Patient != "Demo Patient 9972" || row.LinkedPatient == nil || *row.LinkedPatient != "Demo Patient 9971" {
+			t.Fatalf("original chart search should show the link: %+v", row)
+		}
+	}
+	call("GET", "/api/lab/orders?patient=9971", "", reception, http.StatusForbidden)
 	exec(schema) // Existing roles and audit actions survive schema reapplication.
 }

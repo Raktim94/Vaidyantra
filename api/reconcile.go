@@ -21,6 +21,70 @@ type reconciliation struct {
 
 const reconciliationColumns = `id,temporary_patient_id,target_patient_id,reason,staff_id::text,recorded_at`
 
+// reconciliationPreview exposes identifiers and aggregate references only; it
+// deliberately does not expose clinical content to identity stewards.
+func (a app) reconciliationPreview(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
+	target, targetErr := strconv.ParseInt(r.URL.Query().Get("target"), 10, 32)
+	if err != nil || targetErr != nil || id < 1 || target < 1 || id == target {
+		problem(w, 400, "Choose two different patient IDs.")
+		return
+	}
+	type chart struct {
+		ID          int64   `json:"id"`
+		Alias       string  `json:"alias"`
+		Name        *string `json:"name"`
+		BirthDate   *string `json:"birthDate"`
+		Temporary   bool    `json:"temporary"`
+		Visits      int64   `json:"visits"`
+		LabOrders   int64   `json:"labOrders"`
+		LabResults  int64   `json:"labResults"`
+		SignedNotes int64   `json:"signedNotes"`
+		Attachments int64   `json:"attachments"`
+		Admissions  int64   `json:"admissions"`
+		Waitlist    int64   `json:"waitlistEntries"`
+		Wristbands  int64   `json:"wristbands"`
+		Linked      bool    `json:"linked"`
+	}
+	rows, err := a.db.Query(r.Context(), `SELECT p.id,p.alias,p.full_name,p.birth_date::text,p.is_temporary,
+ (SELECT count(*) FROM appointments a WHERE a.patient_id=p.id),
+ (SELECT count(*) FROM lab_orders l JOIN appointments a ON a.id=l.appointment_id WHERE a.patient_id=p.id),
+ (SELECT count(*) FROM lab_orders l JOIN appointments a ON a.id=l.appointment_id WHERE a.patient_id=p.id AND l.status='resulted'),
+ (SELECT count(*) FROM visit_notes n JOIN appointments a ON a.id=n.appointment_id WHERE a.patient_id=p.id),
+ (SELECT count(*) FROM patient_attachments x WHERE x.patient_id=p.id),
+ (SELECT count(*) FROM admissions x WHERE x.patient_id=p.id),
+ (SELECT count(*) FROM waitlist_entries x WHERE x.patient_id=p.id),
+ (SELECT count(*) FROM wristbands x WHERE x.patient_id=p.id),
+ EXISTS(SELECT 1 FROM patient_reconciliations x JOIN demo_instance d ON d.id=x.instance_id WHERE x.temporary_patient_id=p.id)
+ FROM patients p WHERE p.id IN ($1,$2)`, id, target)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	defer rows.Close()
+	charts := make(map[int64]chart, 2)
+	for rows.Next() {
+		var c chart
+		if err := rows.Scan(&c.ID, &c.Alias, &c.Name, &c.BirthDate, &c.Temporary, &c.Visits, &c.LabOrders, &c.LabResults, &c.SignedNotes, &c.Attachments, &c.Admissions, &c.Waitlist, &c.Wristbands, &c.Linked); err != nil {
+			databaseError(w, err)
+			return
+		}
+		charts[c.ID] = c
+	}
+	if err := rows.Err(); err != nil {
+		databaseError(w, err)
+		return
+	}
+	if len(charts) != 2 {
+		problem(w, 404, "Patient not found.")
+		return
+	}
+	respond(w, 200, struct {
+		Source chart `json:"source"`
+		Target chart `json:"target"`
+	}{charts[id], charts[target]})
+}
+
 // Reconciling a temporary chart records a reviewed link to the real patient. It
 // does not move or rewrite appointments, so existing orders stay attached to the
 // record they were made on and remain reachable through the link.
@@ -28,8 +92,9 @@ func (a app) reconcilePatient(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
 	key, instance := r.Header.Get("Idempotency-Key"), r.Header.Get("Demo-Instance")
 	var input struct {
-		TargetPatientID int64
-		Reason          string
+		TargetPatientID  int64
+		Reason           string
+		IdentityReviewed bool
 	}
 	if !decode(w, r, &input) {
 		return
@@ -41,6 +106,10 @@ func (a app) reconcilePatient(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.TargetPatientID == id {
 		problem(w, 400, "Choose a different patient to reconcile into.")
+		return
+	}
+	if !input.IdentityReviewed {
+		problem(w, 400, "Confirm that the patient identities were reviewed.")
 		return
 	}
 	if len(input.Reason) < 1 || len(input.Reason) > 500 {
@@ -114,8 +183,8 @@ func (a app) reconcilePatient(w http.ResponseWriter, r *http.Request) {
 		problem(w, 409, "Reconcile into a permanent patient chart, not another temporary one.")
 		return
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO patient_reconciliations(temporary_patient_id,target_patient_id,reason,staff_id,instance_id,request_key)
- VALUES($1,$2,$3,$4::text::uuid,$5::text::uuid,$6) ON CONFLICT(temporary_patient_id) DO NOTHING RETURNING `+reconciliationColumns,
+	err = tx.QueryRow(ctx, `INSERT INTO patient_reconciliations(temporary_patient_id,target_patient_id,reason,staff_id,instance_id,request_key,identity_reviewed_at)
+ VALUES($1,$2,$3,$4::text::uuid,$5::text::uuid,$6,clock_timestamp()) ON CONFLICT(temporary_patient_id) DO NOTHING RETURNING `+reconciliationColumns,
 		id, input.TargetPatientID, input.Reason, actor, instance, key).
 		Scan(&saved.ID, &saved.TemporaryPatientID, &saved.TargetPatientID, &saved.Reason, &saved.ActorID, &saved.RecordedAt)
 	if errors.Is(err, pgx.ErrNoRows) {

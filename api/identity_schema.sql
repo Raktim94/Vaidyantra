@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS patient_reconciliations (
  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(instance_id,staff_id,request_key)
 );
+-- Historical links predate explicit steward attestation; NULL means unknown.
+ALTER TABLE patient_reconciliations ADD COLUMN IF NOT EXISTS identity_reviewed_at timestamptz;
 CREATE INDEX IF NOT EXISTS patient_reconciliations_by_target ON patient_reconciliations(target_patient_id);
 CREATE OR REPLACE TRIGGER immutable_patient_reconciliations BEFORE UPDATE OR DELETE ON patient_reconciliations
  FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();

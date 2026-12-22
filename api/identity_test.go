@@ -375,6 +375,15 @@ func checkSharedPhoneContacts(t *testing.T, ctx context.Context, db *pgxpool.Poo
 			t.Fatalf("phone search exposed a name or unexpected chart: %s", search)
 		}
 	}
+	// Search results hide names for shared numbers, but an authorized staff
+	// member opening a specific chart must see that chart's identity.
+	var opened struct {
+		FullName *string `json:"fullName"`
+	}
+	chart := call("GET", fmt.Sprintf("/api/patients/%d/amendments", parent), "", reception, "unused", 200)
+	if err := json.Unmarshal([]byte(chart), &opened); err != nil || opened.FullName == nil || *opened.FullName != "Asha Rao" {
+		t.Fatalf("opened chart must contain its recorded name: %s (%v)", chart, err)
+	}
 	for _, banned := range []string{"appointment", "birth", "reason", "status"} {
 		if strings.Contains(strings.ToLower(raw), banned) {
 			t.Fatalf("lookup exposed chart data (%s): %s", banned, raw)
@@ -497,18 +506,57 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
 	if err = fixture.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
+	var waitlistID int64
+	if err := db.QueryRow(ctx, `INSERT INTO waitlist_entries(patient_id,service,day,request_key) VALUES($1,'general',current_date+40,'identity-preview-waitlist') RETURNING id`, temp).Scan(&waitlistID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = db.Exec(ctx, `DELETE FROM waitlist_entries WHERE id=$1`, waitlistID) })
 	path := fmt.Sprintf("/api/patients/%d/reconcile", temp)
-	body := fmt.Sprintf(`{"targetPatientId":%d,"reason":"Identified from photo ID at the desk."}`, real)
+	body := fmt.Sprintf(`{"targetPatientId":%d,"identityReviewed":true,"reason":"Identified from photo ID at the desk."}`, real)
+	previewPath := fmt.Sprintf("/api/patients/%d/reconciliation-preview?target=%d", temp, real)
+	call("GET", previewPath, "", reception, "", 403)
+	call("GET", previewPath, "", admin, "", 403)
+	call("GET", fmt.Sprintf("/api/patients/%d/reconciliation-preview?target=%d", temp, temp), "", steward, "", 400)
+	call("GET", fmt.Sprintf("/api/patients/%d/reconciliation-preview?target=999999", temp), "", steward, "", 404)
+	var preview struct {
+		Source struct {
+			ID          int  `json:"id"`
+			Temporary   bool `json:"temporary"`
+			Visits      int  `json:"visits"`
+			LabOrders   int  `json:"labOrders"`
+			LabResults  int  `json:"labResults"`
+			SignedNotes int  `json:"signedNotes"`
+			Attachments int  `json:"attachments"`
+			Admissions  int  `json:"admissions"`
+			Waitlist    int  `json:"waitlistEntries"`
+			Wristbands  int  `json:"wristbands"`
+		} `json:"source"`
+		Target struct {
+			ID        int  `json:"id"`
+			Temporary bool `json:"temporary"`
+		} `json:"target"`
+	}
+	if err := json.Unmarshal([]byte(call("GET", previewPath, "", steward, "", 200)), &preview); err != nil {
+		t.Fatal(err)
+	}
+	if preview.Source.ID != temp || !preview.Source.Temporary || preview.Source.Visits != 1 || preview.Source.LabOrders != 0 || preview.Source.LabResults != 0 || preview.Source.SignedNotes != 0 || preview.Source.Attachments != 0 || preview.Source.Admissions != 0 || preview.Source.Waitlist != 1 || preview.Source.Wristbands != 0 || preview.Target.ID != real || preview.Target.Temporary {
+		t.Fatalf("unexpected reconciliation preview: %+v", preview)
+	}
 
+	call("POST", path, fmt.Sprintf(`{"targetPatientId":%d,"reason":"identified"}`, real), steward, "rec-no-review", 400)
 	call("POST", path, body, reception, "rec-receptionist", 403)
 	call("POST", path, body, admin, "rec-admin", 403)
-	call("POST", path, fmt.Sprintf(`{"targetPatientId":%d,"reason":"x"}`, temp), steward, "rec-self", 400)
-	call("POST", path, fmt.Sprintf(`{"targetPatientId":%d,"reason":"  "}`, real), steward, "rec-blank", 400)
-	call("POST", path, `{"targetPatientId":999999,"reason":"x"}`, steward, "rec-missing", 404)
-	call("POST", path, fmt.Sprintf(`{"targetPatientId":%d,"reason":"x"}`, other), steward, "rec-temp-target", 409)
-	call("POST", fmt.Sprintf("/api/patients/%d/reconcile", real), fmt.Sprintf(`{"targetPatientId":%d,"reason":"x"}`, temp), steward, "rec-real-source", 409)
+	call("POST", path, fmt.Sprintf(`{"targetPatientId":%d,"identityReviewed":true,"reason":"x"}`, temp), steward, "rec-self", 400)
+	call("POST", path, fmt.Sprintf(`{"targetPatientId":%d,"identityReviewed":true,"reason":"  "}`, real), steward, "rec-blank", 400)
+	call("POST", path, `{"targetPatientId":999999,"identityReviewed":true,"reason":"x"}`, steward, "rec-missing", 404)
+	call("POST", path, fmt.Sprintf(`{"targetPatientId":%d,"identityReviewed":true,"reason":"x"}`, other), steward, "rec-temp-target", 409)
+	call("POST", fmt.Sprintf("/api/patients/%d/reconcile", real), fmt.Sprintf(`{"targetPatientId":%d,"identityReviewed":true,"reason":"x"}`, temp), steward, "rec-real-source", 409)
 
 	first := call("POST", path, body, steward, "rec-1", 201)
+	var reviewRecorded bool
+	if err := db.QueryRow(ctx, `SELECT identity_reviewed_at IS NOT NULL FROM patient_reconciliations WHERE temporary_patient_id=$1`, temp).Scan(&reviewRecorded); err != nil || !reviewRecorded {
+		t.Fatalf("identity review attestation missing: %v", err)
+	}
 	if replay := call("POST", path, body, steward, "rec-1", 200); replay != first {
 		t.Fatal("reconciliation replay changed")
 	}
@@ -524,7 +572,7 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
 	for _, source := range []int{raceA, raceB} {
 		go func(source int) {
 			<-start
-			request := httptest.NewRequest("POST", fmt.Sprintf("/api/patients/%d/reconcile", source), strings.NewReader(fmt.Sprintf(`{"targetPatientId":%d,"reason":"reviewed"}`, raceTarget))).WithContext(ctx)
+			request := httptest.NewRequest("POST", fmt.Sprintf("/api/patients/%d/reconcile", source), strings.NewReader(fmt.Sprintf(`{"targetPatientId":%d,"identityReviewed":true,"reason":"reviewed"}`, raceTarget))).WithContext(ctx)
 			request.Header.Set("Content-Type", "application/json")
 			request.Header.Set("Demo-Instance", instance)
 			request.Header.Set("Idempotency-Key", "rec-race")

@@ -148,8 +148,8 @@ func (a app) patientAmendments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	var birth *string
-	err = a.db.QueryRow(ctx, `SELECT to_char(birth_date,'YYYY-MM-DD') FROM patients WHERE id=$1`, id).Scan(&birth)
+	var birth, fullName *string
+	err = a.db.QueryRow(ctx, `SELECT to_char(birth_date,'YYYY-MM-DD'), full_name FROM patients WHERE id=$1`, id).Scan(&birth, &fullName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 404, "Patient not found.")
 		return
@@ -193,8 +193,9 @@ func (a app) patientAmendments(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, struct {
 		StewardReview      *registrationStewardReview `json:"stewardReview"`
 		PatientID          int64                      `json:"patientId"`
+		FullName           *string                    `json:"fullName"`
 		BirthDate          *string                    `json:"birthDate"`
 		Amendments         []patientAmendment         `json:"amendments"`
 		RegistrationReview *registrationReview        `json:"registrationReview"`
-	}{savedStewardReview, id, birth, append([]patientAmendment{}, history...), savedReview})
+	}{savedStewardReview, id, fullName, birth, append([]patientAmendment{}, history...), savedReview})
 }

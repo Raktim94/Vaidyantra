@@ -12,6 +12,8 @@ type RegistrationReview = { candidateIds: number[]; reason: string; actorId: str
 type StewardReview = { decision: "distinct" | "needs_investigation"; reason: string; actorId: string; recordedAt: string };
 type Contact = { id: number; phone: string; relationship: string; recordedAt: string; status: "current" | "removed" | "replaced"; reason: string | null };
 type Link = { id: number; temporaryPatientId: number; targetPatientId: number; reason: string; recordedAt: string };
+type ChartPreview = { id: number; alias: string; name: string | null; birthDate: string | null; temporary: boolean; visits: number; labOrders: number; labResults: number; signedNotes: number; attachments: number; admissions: number; waitlistEntries: number; wristbands: number; linked: boolean };
+type ReconciliationPreview = { source: ChartPreview; target: ChartPreview };
 type Grant = { id: number; caregiver: string; relationship: string; scopes: string[]; verificationMethod: string; expiresAt: string; status: string; version: number };
 
 const relationships = ["parent", "guardian", "spouse", "adult_child", "other_authorised"];
@@ -44,6 +46,7 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [refreshNeeded, setRefreshNeeded] = useState(false);
   const [birthDate, setBirthDate] = useState("");
   const [birthReason, setBirthReason] = useState("");
   const [phone, setPhone] = useState("");
@@ -53,6 +56,8 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
   const [newPhoneKind, setNewPhoneKind] = useState("self");
   const [target, setTarget] = useState("");
   const [linkReason, setLinkReason] = useState("");
+  const [preview, setPreview] = useState<ReconciliationPreview | null>(null);
+  const [reviewed, setReviewed] = useState(false);
   const [caregiver, setCaregiver] = useState("");
   const [relationship, setRelationship] = useState("parent");
   const [method, setMethod] = useState("identity_document");
@@ -69,18 +74,20 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
   }
   async function load(current: Patient, generation: number) {
     const [a, c, l, g] = await Promise.all([
-      read<{ birthDate: string | null; amendments: Amendment[]; registrationReview: RegistrationReview | null; stewardReview: StewardReview | null }>(`/api/patients/${current.id}/amendments`), read<Contact[]>(`/api/patients/${current.id}/contacts`),
+      read<{ fullName: string | null; birthDate: string | null; amendments: Amendment[]; registrationReview: RegistrationReview | null; stewardReview: StewardReview | null }>(`/api/patients/${current.id}/amendments`), read<Contact[]>(`/api/patients/${current.id}/contacts`),
       read<Link[]>(`/api/patients/${current.id}/reconciliation`), read<Grant[]>(`/api/patients/${current.id}/proxy-grants`),
     ]);
     if (selection.current !== generation) return false;
+    setPatient({ ...current, fullName: a.fullName ?? undefined });
     setAmendments(a.amendments ?? []); setRegistrationReview(a.registrationReview); setStewardReview(a.stewardReview); setRecordedBirth(a.birthDate); setContacts(c); setLinks(l); setGrants(g);
     return true;
   }
   function clearPatient() {
     const generation = ++selection.current;
+    setRefreshNeeded(false);
     setPatient(null); setAmendments([]); setRegistrationReview(null); setStewardReview(null); setReviewDecision("distinct"); setReviewReason(""); setRecordedBirth(null); setContacts([]); setLinks([]); setGrants([]);
     setBirthDate(""); setBirthReason(""); setPhone(""); setPhoneKind("self"); setPhoneReason("");
-    setNewPhone(""); setNewPhoneKind("self"); setTarget(""); setLinkReason("");
+    setNewPhone(""); setNewPhoneKind("self"); setTarget(""); setLinkReason(""); setPreview(null); setReviewed(false);
     setCaregiver(""); setRelationship("parent"); setMethod("identity_document"); setReference("");
     setExpires(""); setScopes(["appointments"]); setGrantReason("");
     return generation;
@@ -94,19 +101,19 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
       if (!found.length && selection.current === generation) setMessage(t("No matching patient records. Check the search and try again."));
       if (selection.current !== generation) return;
       setPatients(found);
-      if (openOnly && found.length === 1 && await load(found[0], generation)) setPatient(found[0]);
+      if (openOnly && found.length === 1) await load(found[0], generation);
     }
     catch (failure) { if (selection.current === generation) setError(failure instanceof Error ? failure.message : "Could not find patients."); }
     finally { if (selection.current === generation) setBusy(false); }
   }
   async function choose(current: Patient) {
     setBusy(true); setError(""); setMessage(""); const generation = clearPatient();
-    try { if (await load(current, generation)) setPatient(current); }
+    try { await load(current, generation); }
     catch (failure) { if (selection.current === generation) setError(failure instanceof Error ? failure.message : "Could not load the patient."); }
     finally { if (selection.current === generation) setBusy(false); }
   }
   async function submit(path: string, body: object, success: string, reset: () => void, method = "POST") {
-    if (!patient || busy) return;
+    if (!patient || busy || refreshNeeded) return;
     const generation = selection.current;
     const signature = `${method} ${path} ${JSON.stringify(body)}`;
     const key = keys.current.get(signature) ?? crypto.randomUUID();
@@ -120,11 +127,40 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
         throw new Error((await response.json().catch(() => null))?.error ?? "The result is unknown. Submit the same request again to confirm it.");
       }
       keys.current.delete(signature); if (selection.current !== generation) return;
-      reset(); setMessage(success); await load(patient, generation);
+      reset(); setMessage(success);
+      try {
+        await load(patient, generation);
+      } catch {
+        if (selection.current === generation) {
+          setRefreshNeeded(true);
+          setError("The change was saved, but the record could not be refreshed. Refresh the record before making another change.");
+        }
+      }
     } catch (failure) { if (selection.current === generation) setError(failure instanceof Error ? failure.message : "The result is unknown. Submit the same request again."); }
     finally { if (selection.current === generation) setBusy(false); }
   }
   const latestBirth = recordedBirth;
+  async function refreshRecord() {
+    if (!patient || busy) return;
+    const generation = selection.current;
+    setBusy(true); setError("");
+    try {
+      if (await load(patient, generation)) { setRefreshNeeded(false); setMessage("Patient record refreshed."); }
+    } catch {
+      if (selection.current === generation) setError("Could not refresh the patient record. Try again.");
+    } finally { if (selection.current === generation) setBusy(false); }
+  }
+  async function compareCharts() {
+    if (!patient || busy) return;
+    const generation = selection.current;
+    setBusy(true); setError(""); setMessage(""); setPreview(null); setReviewed(false);
+    try {
+      const result = await read<ReconciliationPreview>(`/api/patients/${patient.id}/reconciliation-preview?target=${encodeURIComponent(target)}`);
+      if (selection.current === generation) setPreview(result);
+    } catch (failure) {
+      if (selection.current === generation) setError(failure instanceof Error ? failure.message : "Could not compare charts.");
+    } finally { if (selection.current === generation) setBusy(false); }
+  }
   const toggleScope = (scope: string) => setScopes((current) => current.includes(scope) ? current.filter((item) => item !== scope) : [...current, scope]);
 
   return <section aria-labelledby="records-heading"><h2 id="records-heading">{t("Patient identity and caregiver access")}</h2>
@@ -136,9 +172,11 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
     </form>
     {busy && <p role="status">Loading patient records…</p>}
     {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
+    {refreshNeeded && <button type="button" disabled={busy} onClick={() => void refreshRecord()}>Refresh patient record</button>}
     {!patient && patients.length > 0 && <ul>{patients.map((item) => <li key={item.id}>{patientLabel(item)} <button className="secondary" disabled={busy} onClick={() => void choose(item)}>{t("Open record")}</button></li>)}</ul>}
     {patient && <>
       <h3>{patientLabel(patient)}</h3>
+      <fieldset disabled={refreshNeeded} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }} aria-label="Patient record actions">
       {registrationReview && <section aria-labelledby="registration-review-heading"><h4 id="registration-review-heading">Registration match review</h4>
         <p>Registration recorded a separate chart after these possible matches were presented: patient IDs {registrationReview.candidateIds.join(", ")}.</p>
         <p>Reason: {registrationReview.reason} · Staff ID: {registrationReview.actorId} · {new Date(registrationReview.recordedAt).toLocaleString()}</p>
@@ -179,10 +217,18 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
       <h4>{t("Temporary chart reconciliation")}</h4>
       <p>Review both records and verify the patient identifiers before linking. This action is permanent; existing records remain on the temporary chart.</p>
       {links.length > 0 ? <ul>{links.map((item) => <li key={item.id}>Temporary patient {item.temporaryPatientId} linked to patient {item.targetPatientId} · {item.reason}</li>)}</ul> : <p>{t("No reconciliation recorded.")}</p>}
-      {steward ? <form onSubmit={(event) => { event.preventDefault(); void submit(`/api/patients/${patient.id}/reconcile`, { targetPatientId: Number(target), reason: linkReason.trim() }, "Charts linked. No record was rewritten.", () => { setTarget(""); setLinkReason(""); }); }}>
-        <label>{t("Link this temporary chart to patient ID")} <input type="number" min={1} step={1} value={target} onChange={(event) => setTarget(event.target.value)} required /></label>
+      {steward ? <form onSubmit={(event) => { event.preventDefault(); if (!preview || !reviewed || preview.target.id !== Number(target) || !preview.source.temporary || preview.source.linked || preview.target.temporary) return; void submit(`/api/patients/${patient.id}/reconcile`, { targetPatientId: Number(target), reason: linkReason.trim(), identityReviewed: reviewed }, "Charts linked. No record was rewritten.", () => { setTarget(""); setLinkReason(""); setPreview(null); setReviewed(false); }); }}>
+        <label>{t("Link this temporary chart to patient ID")} <input type="number" min={1} step={1} value={target} disabled={busy} onChange={(event) => { setTarget(event.target.value); setPreview(null); setReviewed(false); }} required /></label>
+        <button type="button" className="secondary" disabled={busy || !Number.isSafeInteger(Number(target)) || Number(target) < 1 || Number(target) === patient.id} onClick={() => void compareCharts()}>Compare charts</button>
+        {preview && <div aria-live="polite"><p>Check both identities against the available evidence. Counts may change; no clinical content is shown here.</p>
+          {[preview.source, preview.target].map((chart, index) => <section key={chart.id} aria-label={index === 0 ? "Source chart" : "Target chart"}><h5>{index === 0 ? "Source" : "Target"}: {chart.alias} (ID {chart.id})</h5>
+            <p>Name: {chart.name || "Not recorded"} · Birth date: {chart.birthDate || "Not recorded"} · {chart.temporary ? "Temporary" : "Permanent"}{chart.linked ? " · Already linked" : ""}</p>
+            <p>{chart.visits} visits · {chart.labOrders} lab orders ({chart.labResults} resulted) · {chart.signedNotes} signed visit notes</p>
+            <p>{chart.attachments} attachments · {chart.admissions} admissions · {chart.waitlistEntries} waitlist entries · {chart.wristbands} wristbands</p></section>)}
+          <p>Counts are a snapshot and may change. Linking does not move these records or verify their contents. Attachments, admissions, waitlist entries and wristbands are not combined into the target chart.</p>
+          {(!preview.source.temporary || preview.source.linked || preview.target.temporary) ? <p role="alert">These charts cannot be linked in this direction.</p> : <label><input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)} /> I compared these identities and verified that they refer to the same patient. My confirmation will be recorded.</label>}</div>}
         <label>{t("Reason")} <input value={linkReason} maxLength={500} onChange={(event) => setLinkReason(event.target.value)} required /></label>
-        <button disabled={busy || !Number.isSafeInteger(Number(target)) || Number(target) < 1 || Number(target) === patient.id || !linkReason.trim()}>{t("Link charts")}</button></form> : <p>{t("Only an identity steward can reconcile a temporary chart.")}</p>}
+        <button disabled={busy || !reviewed || !preview || preview.target.id !== Number(target) || !preview.source.temporary || preview.source.linked || preview.target.temporary || !linkReason.trim()}>{t("Link charts")}</button></form> : <p>{t("Only an identity steward can reconcile a temporary chart.")}</p>}
 
       <h4>{t("Caregiver access")}</h4>
       {grants.length > 0 ? <ul>{grants.map((grant) => <li key={grant.id}><strong>{grant.caregiver}</strong> · {words(grant.relationship)} · {grant.scopes.map(words).join(", ")} · verified by {words(grant.verificationMethod)} · {grant.status} · expires {new Date(grant.expiresAt).toLocaleDateString()}
@@ -199,6 +245,7 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
           <label>{t("Access expires")} <input type="datetime-local" value={expires} onChange={(event) => setExpires(event.target.value)} required /></label>
           <fieldset><legend>{t("Caregiver may see")}</legend>{["appointments", "appointment_events"].map((scope) => <label key={scope}><input type="checkbox" checked={scopes.includes(scope)} onChange={() => toggleScope(scope)} /> {words(scope)}</label>)}</fieldset>
           <button disabled={busy || !caregiver.trim() || !reference.trim() || !expires || scopes.length === 0}>{t("Grant access")}</button></form></>}
+      </fieldset>
     </>}
   </section>;
 }

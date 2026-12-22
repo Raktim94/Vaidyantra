@@ -123,8 +123,10 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
       <label>{t("Birth date (optional)")} <input type="date" value={born} onChange={(event) => { setBorn(event.target.value); setCandidates([]); }} /></label>
       <button disabled={busy || !storageReady || pending.length > 0 || (demo && !/^\d{4}$/.test(code)) || (!temporary && !name.trim())}>{t("Register patient")}</button><p className="help">{demo ? t("Enter a four-digit chart code and a name, or choose a temporary chart.") : t("Enter the patient's name, or choose a temporary chart. The chart number is assigned automatically.")}</p>
     </fieldset></form>
+    {busy && <p role="status">Checking registration…</p>}
     {error && <p role="alert">{error}</p>}{message && <p className="success" role="status">{message}</p>}
     {candidates.length > 0 && <div role="group" aria-labelledby="near-heading"><h4 id="near-heading">{t("Possible existing patient")}</h4>
+      <p role="status">{candidates.length} possible {candidates.length === 1 ? "match" : "matches"} shown{moreMatches ? "; more matches are available" : ""}.</p>
       <p>{t("Compare the entered details with the possible matches. Open a record to verify its full contact details before deciding.")}</p>
       <p>Search can miss spelling and transliteration variants. A missing match does not confirm that a person is new.</p>
       <div className="duplicate-comparison">

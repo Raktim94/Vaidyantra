@@ -18,13 +18,24 @@ func nameMatch(left, right string, sameBirthDate bool) bool {
 		return true
 	}
 	// Cross-script equivalents only add candidates for human review.
-	if roman := bengaliRomanKey(left); roman != "" && roman == r {
+	if roman := bengaliRomanKey(left); roman != "" && similarNameKeys(roman, r) {
 		return true
 	}
-	if roman := bengaliRomanKey(right); roman != "" && roman == l {
+	if roman := bengaliRomanKey(right); roman != "" && similarNameKeys(roman, l) {
 		return true
 	}
 	if sameBirthDate && strings.Fields(l)[0] == strings.Fields(r)[0] {
+		return true
+	}
+	return similarNameKeys(l, r)
+}
+
+// similarNameKeys only identifies candidates; callers must never merge charts.
+func similarNameKeys(l, r string) bool {
+	if l == "" || r == "" {
+		return false
+	}
+	if l == r {
 		return true
 	}
 	// Compare the full name to avoid combining people solely on a shared surname.

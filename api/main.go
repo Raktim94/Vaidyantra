@@ -247,6 +247,7 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("GET /api/contacts/lookup", a.requireStaff(receptionRead, a.lookupByPhone))
 		mux.HandleFunc("POST /api/patients/{id}/registration-review", a.requireStaff(identityResolve, a.reviewRegistration))
 		mux.HandleFunc("POST /api/patients/{id}/reconcile", a.requireStaff(identityResolve, a.reconcilePatient))
+		mux.HandleFunc("GET /api/patients/{id}/reconciliation-preview", a.requireStaff(identityResolve, a.reconciliationPreview))
 		mux.HandleFunc("GET /api/patients/{id}/reconciliation", a.requireStaff(receptionRead, a.patientReconciliation))
 		mux.HandleFunc("POST /api/patients/{id}/proxy-grants", a.requireStaff(receptionWrite, a.createProxyGrant))
 		mux.HandleFunc("GET /api/patients/{id}/proxy-grants", a.requireStaff(receptionRead, a.proxyGrants))

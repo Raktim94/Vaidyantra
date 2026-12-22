@@ -236,6 +236,8 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByRole("button", { name: "Find patient" }).click();
     await page.getByRole("button", { name: "Open record" }).click();
     await page.getByLabel("Link this temporary chart to patient ID").fill(String(permanent.id));
+    await page.getByRole("button", { name: "Compare charts" }).click();
+    await page.getByLabel("I compared these identities and verified that they refer to the same patient.").check();
     await page.getByLabel("Reason", { exact: true }).last().fill("Same person confirmed at registration");
     await page.getByRole("button", { name: "Link charts" }).click();
     await page.getByText("Charts linked. No record was rewritten.").waitFor();
@@ -415,6 +417,8 @@ test("registration stops at a near match and the receptionist reviews it", { tim
     await page.getByRole("button", { name: "Find patient" }).click();
     await page.getByRole("button", { name: "Open record" }).click();
     await page.getByLabel("Link this temporary chart to patient ID").fill(String(target.id));
+    await page.getByRole("button", { name: "Compare charts" }).click();
+    await page.getByLabel("I compared these identities and verified that they refer to the same patient.").check();
     await page.getByLabel("Reason", { exact: true }).last().fill("Identity confirmed from synthetic records");
     await page.getByRole("button", { name: "Link charts" }).click();
     await page.getByText("Charts linked. No record was rewritten.").waitFor();

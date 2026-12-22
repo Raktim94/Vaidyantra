@@ -21,6 +21,7 @@ type labOrderRecord struct {
 	ID                    int64      `json:"id"`
 	AppointmentID         int64      `json:"appointmentId"`
 	Patient               string     `json:"patient"`
+	LinkedPatient         *string    `json:"linkedPatient"`
 	TestCode              string     `json:"testCode"`
 	DepartmentID          *int64     `json:"departmentId"`
 	Department            *string    `json:"department"`
@@ -117,7 +118,7 @@ func (a app) listLabOrders(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Patient search must be at most 100 bytes.")
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT o.id,o.appointment_id,p.alias,o.test_code,o.lab_department_id,ld.name,o.status,o.result,o.ordered_by::text,o.ordered_at,o.collected_by::text,o.collected_at,o.resulted_by::text,o.resulted_at,rej.id,rej.reason,rej.note,rej.owner_staff_id::text,owner.display_name,owner.enabled FROM lab_orders o JOIN appointments a ON a.id=o.appointment_id JOIN patients p ON p.id=a.patient_id LEFT JOIN facility_departments ld ON ld.id=o.lab_department_id LEFT JOIN LATERAL (SELECT r.id,r.reason,r.note,COALESCE((SELECT t.actor_staff_id FROM lab_recollection_takeovers t WHERE t.rejection_id=r.id ORDER BY t.id DESC LIMIT 1),r.owner_staff_id) AS owner_staff_id FROM lab_sample_rejections r WHERE r.order_id=o.id AND NOT EXISTS (SELECT 1 FROM lab_recollection_resolutions z WHERE z.rejection_id=r.id) ORDER BY r.id DESC LIMIT 1) rej ON true LEFT JOIN staff_accounts owner ON owner.id=rej.owner_staff_id WHERE ($1::bigint=0 OR o.appointment_id=$1) AND ($2::text = '' OR EXISTS (SELECT 1 FROM staff_grants g WHERE g.id::text=$2 AND g.active AND g.department_id IS NOT DISTINCT FROM a.department_id)) AND ($3::text = '' OR EXISTS (SELECT 1 FROM staff_grants g WHERE g.id::text=$3 AND g.active AND g.department_id IS NOT DISTINCT FROM o.lab_department_id)) AND ($5::text = '' OR o.status=$5 OR ($5='recollection' AND rej.id IS NOT NULL)) AND ($6::text = '' OR strpos(lower(p.alias),lower($6)) > 0) ORDER BY o.ordered_at DESC,o.id DESC LIMIT 200 OFFSET $4`, visitID, doctorScope(r), labTechnicianScope(r), offset, status, patientQuery)
+	rows, err := a.db.Query(r.Context(), `SELECT o.id,o.appointment_id,p.alias,target.alias,o.test_code,o.lab_department_id,ld.name,o.status,o.result,o.ordered_by::text,o.ordered_at,o.collected_by::text,o.collected_at,o.resulted_by::text,o.resulted_at,rej.id,rej.reason,rej.note,rej.owner_staff_id::text,owner.display_name,owner.enabled FROM lab_orders o JOIN appointments a ON a.id=o.appointment_id JOIN patients p ON p.id=a.patient_id LEFT JOIN patient_reconciliations link ON link.temporary_patient_id=p.id AND link.instance_id=(SELECT id FROM demo_instance LIMIT 1) LEFT JOIN patients target ON target.id=link.target_patient_id LEFT JOIN facility_departments ld ON ld.id=o.lab_department_id LEFT JOIN LATERAL (SELECT r.id,r.reason,r.note,COALESCE((SELECT t.actor_staff_id FROM lab_recollection_takeovers t WHERE t.rejection_id=r.id ORDER BY t.id DESC LIMIT 1),r.owner_staff_id) AS owner_staff_id FROM lab_sample_rejections r WHERE r.order_id=o.id AND NOT EXISTS (SELECT 1 FROM lab_recollection_resolutions z WHERE z.rejection_id=r.id) ORDER BY r.id DESC LIMIT 1) rej ON true LEFT JOIN staff_accounts owner ON owner.id=rej.owner_staff_id WHERE ($1::bigint=0 OR o.appointment_id=$1) AND ($2::text = '' OR EXISTS (SELECT 1 FROM staff_grants g WHERE g.id::text=$2 AND g.active AND g.department_id IS NOT DISTINCT FROM a.department_id)) AND ($3::text = '' OR EXISTS (SELECT 1 FROM staff_grants g WHERE g.id::text=$3 AND g.active AND g.department_id IS NOT DISTINCT FROM o.lab_department_id)) AND ($5::text = '' OR o.status=$5 OR ($5='recollection' AND rej.id IS NOT NULL)) AND ($6::text = '' OR strpos(lower(p.alias),lower($6)) > 0 OR strpos(lower(target.alias),lower($6)) > 0) ORDER BY o.ordered_at DESC,o.id DESC LIMIT 200 OFFSET $4`, visitID, doctorScope(r), labTechnicianScope(r), offset, status, patientQuery)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -126,7 +127,7 @@ func (a app) listLabOrders(w http.ResponseWriter, r *http.Request) {
 	orders := []labOrderRecord{}
 	for rows.Next() {
 		var order labOrderRecord
-		if err := rows.Scan(&order.ID, &order.AppointmentID, &order.Patient, &order.TestCode, &order.DepartmentID, &order.Department, &order.Status, &order.Result, &order.OrderedBy, &order.OrderedAt, &order.CollectedBy, &order.CollectedAt, &order.ResultedBy, &order.ResultedAt, &order.RejectionID, &order.RejectionReason, &order.RejectionNote, &order.RejectionOwner, &order.RejectionOwnerName, &order.RejectionOwnerEnabled); err != nil {
+		if err := rows.Scan(&order.ID, &order.AppointmentID, &order.Patient, &order.LinkedPatient, &order.TestCode, &order.DepartmentID, &order.Department, &order.Status, &order.Result, &order.OrderedBy, &order.OrderedAt, &order.CollectedBy, &order.CollectedAt, &order.ResultedBy, &order.ResultedAt, &order.RejectionID, &order.RejectionReason, &order.RejectionNote, &order.RejectionOwner, &order.RejectionOwnerName, &order.RejectionOwnerEnabled); err != nil {
 			databaseError(w, err)
 			return
 		}

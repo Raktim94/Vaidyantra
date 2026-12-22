@@ -40,10 +40,15 @@ func TestNameKeyPreservesNonLatinMarks(t *testing.T) {
 }
 
 func TestCrossScriptNamesAreReviewCandidates(t *testing.T) {
-	for _, pair := range [][2]string{{"মীরা দাস", "Mira Das"}, {"আশা রায়", "Asha Ray"}} {
+	pairs := [][2]string{{"মীরা দাস", "Mira Das"}, {"আশা রায়", "Asha Ray"}}
+	for _, pair := range pairs {
 		if !nameMatch(pair[0], pair[1], false) || !nameMatch(pair[1], pair[0], false) {
 			t.Errorf("expected review candidate in either direction: %q, %q", pair[0], pair[1])
 		}
+	}
+	// A small spelling difference in the Roman form is also a review signal.
+	if !nameMatch(pairs[0][0], "Meera Das", false) || !nameMatch("Meera Das", pairs[0][0], false) {
+		t.Fatal("expected cross-script spelling variants to prompt review in both directions")
 	}
 	if nameMatch("মীরা দাস", "Ravi Das", false) {
 		t.Fatal("different names must not match solely by surname")
