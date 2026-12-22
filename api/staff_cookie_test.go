@@ -21,6 +21,9 @@ func TestSessionCookieRejectsAmbiguousAndMalformedCredentials(t *testing.T) {
 		{"duplicate cookie", []*http.Cookie{{Name: staffCookie, Value: token}, {Name: staffCookie, Value: token}}, ""},
 		{"short token", []*http.Cookie{{Name: staffCookie, Value: "eA"}}, ""},
 		{"padded token", []*http.Cookie{{Name: staffCookie, Value: token + "="}}, ""},
+		{"invalid alphabet", []*http.Cookie{{Name: staffCookie, Value: strings.Repeat("!", 43)}}, ""},
+		{"oversized token", []*http.Cookie{{Name: staffCookie, Value: base64.RawURLEncoding.EncodeToString([]byte(strings.Repeat("x", 33)))}}, ""},
+		{"empty alongside valid", []*http.Cookie{{Name: staffCookie, Value: token}, {Name: staffCookiePlain, Value: ""}}, ""},
 		{"missing", nil, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
