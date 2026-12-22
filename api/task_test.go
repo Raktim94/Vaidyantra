@@ -525,6 +525,13 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	}
 	afterFailedDelivery := taskList(fmt.Sprintf("/api/tasks?taskId=%d", recovery.ID), reception)[0]
 	afterFailedIntents := intents(fmt.Sprintf("/api/tasks/%d/notifications", recovery.ID), reception)
+	var failedAttempts, distinctAttempts int
+	if err := db.QueryRow(ctx, `SELECT count(*),count(DISTINCT attempt) FROM task_inbox_delivery_attempts WHERE intent_id=$1 AND review_cycle=$2 AND outcome='unavailable'`, delivery.ID, delivery.ReviewCycle).Scan(&failedAttempts, &distinctAttempts); err != nil {
+		t.Fatal(err)
+	}
+	if failedAttempts != 3 || distinctAttempts != 3 {
+		t.Fatalf("expected three distinct unavailable delivery attempts, got %d attempts and %d distinct numbers", failedAttempts, distinctAttempts)
+	}
 	if delivery.State != "review" || afterFailedDelivery.Status != "open" || afterFailedDelivery.OwnerStaffID != owner || afterFailedDelivery.Version != recovery.Version || afterFailedDelivery.EscalationStaffID == nil || *afterFailedDelivery.EscalationStaffID != receiver || len(afterFailedIntents) != 2 {
 		t.Fatalf("failed delivery changed work or notification count: task=%+v intents=%+v", afterFailedDelivery, afterFailedIntents)
 	}
