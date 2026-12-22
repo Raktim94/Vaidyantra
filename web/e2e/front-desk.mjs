@@ -956,6 +956,7 @@ test("follow-up rejects a malformed retry list and supports keyboard recovery", 
     malformed = false;
     await page.getByRole("button", { name: "Load follow-up" }).focus();
     await page.keyboard.press("Enter");
+    await page.getByText("Contact attempts are recorded by staff after they reach out. This screen does not send messages or verify delivery.").waitFor();
     await page.getByText("No contact retries.").waitFor();
   } finally { await browser.close(); }
 });
