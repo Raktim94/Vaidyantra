@@ -326,11 +326,15 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     assert.ok(handoff);
     // A failed channel report must not resolve the offer, even if the inbox
     // worker has already delivered the notification by the time it arrives.
-    const failedReport = await api.post(baseURL + `/api/task-notifications/${handoff.id}/attempts`, {
+    const failedRequest = {
       headers: { ...headers, "Idempotency-Key": `browser-failed-${currentTask.id}` },
       data: { outcome: "failed", reviewCycle: handoff.reviewCycle },
-    });
+    };
+    const failedReport = await api.post(baseURL + `/api/task-notifications/${handoff.id}/attempts`, failedRequest);
     assert.equal(failedReport.status(), 201);
+    const failedReplay = await api.post(baseURL + `/api/task-notifications/${handoff.id}/attempts`, failedRequest);
+    assert.equal(failedReplay.status(), 200);
+    assert.deepEqual(await failedReplay.json(), await failedReport.json());
     const afterFailure = await (await api.get(baseURL + `/api/tasks?taskId=${currentTask.id}`)).json();
     assert.equal(afterFailure.length, 1);
     assert.equal(afterFailure[0].version, currentTask.version);
