@@ -59,6 +59,12 @@ type staffPrincipal struct {
 
 type staffPrincipalKey struct{}
 
+// A staff write must carry the complete identity and grant returned by the
+// session lookup, so its audit record can identify the authorization used.
+func (p staffPrincipal) hasAuditIdentity() bool {
+	return p.StaffID != "" && p.FacilityID != "" && p.instanceID != "" && p.AssignmentID != ""
+}
+
 func requestStaffPrincipal(r *http.Request) staffPrincipal {
 	principal, _ := r.Context().Value(staffPrincipalKey{}).(staffPrincipal)
 	return principal

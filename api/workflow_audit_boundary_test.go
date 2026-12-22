@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -17,6 +18,29 @@ func TestBeginWorkflowRejectsMissingStaffPrincipal(t *testing.T) {
 	}
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("got status %d, want %d", w.Code, http.StatusUnauthorized)
+	}
+}
+
+func TestWorkflowRejectsIncompleteAuditIdentity(t *testing.T) {
+	complete := staffPrincipal{StaffID: "staff", FacilityID: "facility", instanceID: "instance", AssignmentID: "grant"}
+	cases := map[string]staffPrincipal{
+		"staff":    {FacilityID: "facility", instanceID: "instance", AssignmentID: "grant"},
+		"facility": {StaffID: "staff", instanceID: "instance", AssignmentID: "grant"},
+		"instance": {StaffID: "staff", FacilityID: "facility", AssignmentID: "grant"},
+		"grant":    {StaffID: "staff", FacilityID: "facility", instanceID: "instance"},
+	}
+	if !complete.hasAuditIdentity() {
+		t.Fatal("complete identity rejected")
+	}
+	for name, principal := range cases {
+		t.Run(name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, "/api/test", nil)
+			r = r.WithContext(context.WithValue(r.Context(), staffPrincipalKey{}, principal))
+			w := httptest.NewRecorder()
+			if (app{staffAccess: true}).commitWorkflow(w, r, nil, "test.write", 1) || w.Code != http.StatusUnauthorized {
+				t.Fatalf("incomplete identity accepted: status %d", w.Code)
+			}
+		})
 	}
 }
 
