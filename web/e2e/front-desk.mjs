@@ -961,6 +961,28 @@ test("follow-up rejects a malformed retry list and supports keyboard recovery", 
   } finally { await browser.close(); }
 });
 
+test("follow-up reports an unavailable template service and allows retry", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8_000);
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [] }));
+    await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
+    let unavailable = true;
+    await page.route("**/api/message-templates", route => unavailable ? route.fulfill({ status: 404 }) : route.fulfill({ json: [] }));
+    await page.goto(baseURL + "/staff/#follow-up");
+    await page.getByLabel("Facility date").fill("2031-02-01");
+    await page.getByRole("button", { name: "Load follow-up" }).click();
+    await page.getByRole("alert").getByText("Follow-up could not load. Check your session and selections, then retry.").waitFor();
+    assert.equal(await page.getByText("No contact retries.").count(), 0);
+    unavailable = false;
+    await page.getByRole("button", { name: "Load follow-up" }).click();
+    await page.getByText("No contact retries.").waitFor();
+  } finally { await browser.close(); }
+});
+
 test("staff follow-up clears a delay with instance-bound retry", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch();
   try {

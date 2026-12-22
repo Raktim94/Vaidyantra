@@ -115,8 +115,8 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
       if (provider.trim()) paths.push(`/api/appointments/affected?date=${query}&provider=${encodeURIComponent(provider.trim())}`);
       const responses = await Promise.all(paths.map((path) => fetch(path, { cache: "no-store" })));
       if (responses.some((response) => response.status === 401)) { onExpired(); return; }
-      if (responses.some((response, index) => !response.ok && !(index === 2 && response.status === 404))) throw new Error(t("Follow-up could not load. Check your session and selections, then retry."));
-      const [delayRows, noticeRows, templateRows, affectedRows] = await Promise.all(responses.map((response, index) => index === 2 && response.status === 404 ? [] : response.json()));
+      if (responses.some((response) => !response.ok)) throw new Error(t("Follow-up could not load. Check your session and selections, then retry."));
+      const [delayRows, noticeRows, templateRows, affectedRows] = await Promise.all(responses.map((response) => response.json()));
       if (!Array.isArray(delayRows) || !Array.isArray(noticeRows) || !Array.isArray(templateRows) ||
           (provider.trim() && !Array.isArray(affectedRows)) ||
           !delayRows.every((row) => validAppointment(row?.appointment) && validVersion(row?.estimate?.id) && Number.isInteger(row.estimate.minutes) && typeof row.estimate.uncertain === "boolean") ||
