@@ -179,7 +179,12 @@ func (a app) createTask(w http.ResponseWriter, r *http.Request) {
 			databaseError(w, err)
 			return
 		}
-		due = time.Now().UTC().Add(time.Duration(minutes) * time.Minute)
+		// Escalation uses the database clock, so calculate policy deadlines on
+		// that same clock even when the application host's clock differs.
+		if err = tx.QueryRow(ctx, `SELECT clock_timestamp() + $1 * interval '1 minute'`, minutes).Scan(&due); err != nil {
+			databaseError(w, err)
+			return
+		}
 	}
 	created, err := scanTask(tx.QueryRow(ctx, `WITH t AS (INSERT INTO work_tasks(kind,title,appointment_id,origin_staff_id,owner_staff_id,escalation_staff_id,due_at,instance_id,request_key)
  VALUES($1,$2,$3,$4::text::uuid,$4::text::uuid,$5::text::uuid,$6,$7::text::uuid,$8) RETURNING *) SELECT `+taskColumns+` FROM t`,

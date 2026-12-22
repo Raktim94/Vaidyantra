@@ -100,9 +100,15 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	call("POST", policyPath, `{"kind":"callback","minutes":7}`, admin, "policy-seven", 200)
 	call("POST", policyPath, `{"kind":"callback","minutes":8}`, admin, "policy-seven", 409)
 	implicitBody := `{"kind":"callback","title":"Policy deadline"}`
-	beforePolicyTask := time.Now()
+	var beforePolicyTask, afterPolicyTask time.Time
+	if err := db.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&beforePolicyTask); err != nil {
+		t.Fatal(err)
+	}
 	policyTask := parse(call("POST", "/api/tasks", implicitBody, reception, "policy-task", 201))
-	if policyTask.DueAt.Before(beforePolicyTask.Add(6*time.Minute)) || policyTask.DueAt.After(time.Now().Add(8*time.Minute)) {
+	if err := db.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&afterPolicyTask); err != nil {
+		t.Fatal(err)
+	}
+	if policyTask.DueAt.Before(beforePolicyTask.Add(7*time.Minute)) || policyTask.DueAt.After(afterPolicyTask.Add(7*time.Minute)) {
 		t.Fatalf("unexpected policy deadline: %v", policyTask.DueAt)
 	}
 	call("POST", policyPath, `{"kind":"callback","minutes":240}`, admin, "policy-restore", 201)
