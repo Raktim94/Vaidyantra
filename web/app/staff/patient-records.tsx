@@ -140,6 +140,7 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
     finally { if (selection.current === generation) setBusy(false); }
   }
   const latestBirth = recordedBirth;
+  const linkReasonBytes = new TextEncoder().encode(linkReason.trim()).length;
   async function refreshRecord() {
     if (!patient || busy) return;
     const generation = selection.current;
@@ -218,7 +219,7 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
       <h4>{t("Temporary chart reconciliation")}</h4>
       <p>Review both records and verify the patient identifiers before linking. This action is permanent; existing records remain on the temporary chart.</p>
       {links.length > 0 ? <ul>{links.map((item) => <li key={item.id}>Temporary patient {item.temporaryPatientId} linked to patient {item.targetPatientId} · {item.reason}</li>)}</ul> : <p>{t("No reconciliation recorded.")}</p>}
-      {steward ? <form onSubmit={(event) => { event.preventDefault(); if (busy || refreshNeeded || !preview || !reviewed || preview.source.id !== patient.id || preview.target.id !== Number(target) || !preview.source.temporary || preview.source.linked || preview.target.temporary || !linkReason.trim()) return; void submit(`/api/patients/${patient.id}/reconcile`, { targetPatientId: Number(target), reason: linkReason.trim(), identityReviewed: reviewed }, "Charts linked. No record was rewritten.", () => { setTarget(""); setLinkReason(""); setPreview(null); setReviewed(false); }); }}>
+      {steward ? <form onSubmit={(event) => { event.preventDefault(); if (busy || refreshNeeded || !preview || !reviewed || preview.source.id !== patient.id || preview.target.id !== Number(target) || !preview.source.temporary || preview.source.linked || preview.target.temporary || linkReasonBytes < 1 || linkReasonBytes > 500) return; void submit(`/api/patients/${patient.id}/reconcile`, { targetPatientId: Number(target), reason: linkReason.trim(), identityReviewed: reviewed }, "Charts linked. No record was rewritten.", () => { setTarget(""); setLinkReason(""); setPreview(null); setReviewed(false); }); }}>
         <label>{t("Link this temporary chart to patient ID")} <input type="number" min={1} step={1} value={target} disabled={busy} onChange={(event) => { setTarget(event.target.value); setPreview(null); setReviewed(false); }} required /></label>
         <button type="button" className="secondary" disabled={busy || refreshNeeded || !Number.isSafeInteger(Number(target)) || Number(target) < 1 || Number(target) === patient.id} onClick={() => void compareCharts()}>Compare charts</button>
         {preview && <div aria-live="polite"><p>Check both identities against the available evidence. Counts may change; no clinical content is shown here.</p>
@@ -228,8 +229,9 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
             <p>{chart.attachments} attachments · {chart.admissions} admissions · {chart.waitlistEntries} waitlist entries · {chart.wristbands} wristbands</p></section>)}
           <p>Counts are a snapshot and may change. Linking does not move these records or verify their contents. Attachments, admissions, waitlist entries and wristbands are not combined into the target chart.</p>
           {(!preview.source.temporary || preview.source.linked || preview.target.temporary) ? <p role="alert">These charts cannot be linked in this direction.</p> : <label><input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)} /> I compared these identities and verified that they refer to the same patient. My confirmation will be recorded.</label>}</div>}
-        <label>{t("Reason")} <input value={linkReason} maxLength={500} onChange={(event) => setLinkReason(event.target.value)} required /></label>
-        <button disabled={busy || refreshNeeded || !reviewed || !preview || preview.source.id !== patient.id || preview.target.id !== Number(target) || !preview.source.temporary || preview.source.linked || preview.target.temporary || !linkReason.trim()}>{t("Link charts")}</button></form> : <p>{t("Only an identity steward can reconcile a temporary chart.")}</p>}
+        <label>{t("Reason")} <input value={linkReason} maxLength={500} aria-describedby="reconciliation-reason-help" onChange={(event) => setLinkReason(event.target.value)} required /></label>
+        <p id="reconciliation-reason-help">Maximum 500 UTF-8 bytes. {linkReasonBytes} of 500 bytes used.</p>
+        <button disabled={busy || refreshNeeded || !reviewed || !preview || preview.source.id !== patient.id || preview.target.id !== Number(target) || !preview.source.temporary || preview.source.linked || preview.target.temporary || linkReasonBytes < 1 || linkReasonBytes > 500}>{t("Link charts")}</button></form> : <p>{t("Only an identity steward can reconcile a temporary chart.")}</p>}
 
       <h4>{t("Caregiver access")}</h4>
       {grants.length > 0 ? <ul>{grants.map((grant) => <li key={grant.id}><strong>{grant.caregiver}</strong> · {words(grant.relationship)} · {grant.scopes.map(words).join(", ")} · verified by {words(grant.verificationMethod)} · {grant.status} · expires {new Date(grant.expiresAt).toLocaleDateString()}
