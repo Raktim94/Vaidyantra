@@ -55,6 +55,13 @@ func (a app) addTaskEvidence(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(ctx)
 	actor := requestStaffPrincipal(r).StaffID
+	// Serialize retries for the same actor and request key before checking for
+	// an existing attachment. The task lock alone cannot do this: a reused key
+	// may be submitted concurrently against two different tasks.
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, instance+":"+actor+":"+key); err != nil {
+		databaseError(w, err)
+		return
+	}
 	var existingID, existingTask int64
 	var existingTitle, existingType string
 	var existingData []byte
