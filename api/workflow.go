@@ -35,6 +35,12 @@ func (a app) beginWorkflow(w http.ResponseWriter, r *http.Request, instance stri
 // commitWorkflow records the authenticated actor in the same transaction as
 // the mutation. Replayed requests must return without calling this function.
 func commitWorkflow(w http.ResponseWriter, r *http.Request, tx pgx.Tx, action string, recordID int64) bool {
+	// Workflow mutations require a staff principal. Do not silently commit an
+	// unattributed write if a future caller omits the authorization middleware.
+	if requestStaffPrincipal(r).StaffID == "" {
+		http.Error(w, "Staff authentication required", http.StatusUnauthorized)
+		return false
+	}
 	requestID, err := auditReceptionWrite(r, tx, action, recordID)
 	if err == nil {
 		err = tx.Commit(r.Context())
