@@ -25,7 +25,7 @@ export function AbsenceList({ actor, csrf, instance, onExpired }: { actor: strin
       const raw = sessionStorage.getItem(recoveryKey);
       if (raw) {
         const item = JSON.parse(raw) as Resolution;
-        if (!Number.isSafeInteger(item.id) || item.id < 1 || !/^\d{4}-\d{2}-\d{2}$/.test(item.date) || !item.provider || !item.actor || !item.instance || !item.key || !item.note || !["withdrawn", "returned"].includes(item.kind)) throw new Error();
+        if (!item || typeof item !== "object" || !Number.isSafeInteger(item.id) || item.id < 1 || typeof item.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(item.date) || ![item.provider, item.actor, item.instance, item.key, item.note].every((value) => typeof value === "string" && value.trim().length > 0) || !["withdrawn", "returned"].includes(item.kind)) throw new Error();
         setPending(item);
         setDate(item.date);
       }

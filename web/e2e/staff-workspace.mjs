@@ -41,6 +41,22 @@ test("unreadable absence recovery stays visible after loading a list", { timeout
   }
 });
 
+test("malformed absence recovery fails closed", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.addInitScript(() => sessionStorage.setItem("vaidyantra.staff.absence-resolution.pending.v1", JSON.stringify({
+      id: 1, date: "2031-05-05", provider: {}, actor: "staff", instance: "instance", key: "key", kind: "returned", note: "note"
+    })));
+    await signIn(page, "Demo scheduling administrator", "Policy and absences");
+    const list = page.getByRole("region", { name: "Declared absences" });
+    await list.getByRole("alert").getByText("Saved absence recovery is unreadable. Keep this tab and contact support.").waitFor();
+    assert.equal(await list.getByRole("button", { name: "Retry absence resolution" }).count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("absence worklist rejects invalid and wrong-date responses", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch();
   try {
