@@ -42,6 +42,14 @@ func TestNameKeyPreservesNonLatinMarks(t *testing.T) {
 	}
 }
 
+func TestNameMatchRejectsNamesWithoutBaseCharacters(t *testing.T) {
+	for _, name := range []string{"\u0301", "\u0301 \u0300", " -- "} {
+		if nameMatch(name, name, true) {
+			t.Errorf("marks or punctuation alone must not form a name: %q", name)
+		}
+	}
+}
+
 func TestCrossScriptNamesAreReviewCandidates(t *testing.T) {
 	pairs := [][2]string{{"মীরা দাস", "Mira Das"}, {"আশা রায়", "Asha Ray"}}
 	for _, pair := range pairs {

@@ -79,6 +79,7 @@ func similarNameKeys(l, r string) bool {
 func nameKey(s string) string {
 	var b strings.Builder
 	latin := false
+	hasBase := false
 	for _, r := range norm.NFD.String(strings.ToLower(s)) {
 		switch {
 		case unicode.Is(unicode.M, r):
@@ -89,11 +90,15 @@ func nameKey(s string) string {
 			}
 		case unicode.IsLetter(r) || unicode.IsNumber(r):
 			b.WriteRune(r)
+			hasBase = true
 			latin = unicode.Is(unicode.Latin, r)
 		default:
 			b.WriteByte(' ')
 			latin = false
 		}
+	}
+	if !hasBase {
+		return ""
 	}
 	return strings.Join(strings.Fields(b.String()), " ")
 }
