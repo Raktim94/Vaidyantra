@@ -706,6 +706,10 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
 			t.Fatalf("link missing for %d: %s", id, got)
 		}
 	}
+	// Looking up an unrelated chart must not expose the reconciled pair.
+	if got := call("GET", fmt.Sprintf("/api/patients/%d/reconciliation", other), "", reception, "unused", 200); strings.TrimSpace(got) != "[]" {
+		t.Fatalf("unrelated chart exposed reconciliation history: %s", got)
+	}
 	_, err = db.Exec(ctx, `INSERT INTO appointments(patient_id,service,starts_at,scheduling_policy_version)
  SELECT $1,'general',date_trunc('day',now())+interval '41 days 10 hours',max(version) FROM facility_scheduling_policies`, temp)
 	var pg *pgconn.PgError
