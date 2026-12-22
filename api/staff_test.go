@@ -400,6 +400,19 @@ func TestReceptionistPermissionBoundary(t *testing.T) {
 	}
 }
 
+// Cover all registered permissions, including non-clinical operational writes,
+// so adding a role grant cannot silently broaden receptionist authority.
+func TestReceptionistPermissionMatrix(t *testing.T) {
+	permissions := []permission{receptionRead, receptionWrite, visitProgress, nursingHandoffs, facilityClockRead, scheduleRead, schedulePublish, staffSelf, identityResolve, inventoryRead, inventoryWrite, clinicalRead, clinicalWrite, labRead, labOrder, labResult, pharmacyRead, staffManage, bedRead, bedManage, bedWard, bedClean, operationsRead, permission("finance.read"), permission("finance.write")}
+	allowed := map[permission]bool{receptionRead: true, receptionWrite: true, scheduleRead: true, staffSelf: true}
+	principal := staffPrincipal{Role: "receptionist"}
+	for _, p := range permissions {
+		if got := principal.allows(p); got != allowed[p] {
+			t.Errorf("permission %q: got %t, want %t", p, got, allowed[p])
+		}
+	}
+}
+
 func TestFacilityAdminPermissionsAreExplicit(t *testing.T) {
 	admin := staffPrincipal{Role: "facility_admin"}
 	for _, p := range []permission{receptionRead, receptionWrite, scheduleRead, schedulePublish, staffSelf, identityResolve, inventoryRead, inventoryWrite, staffManage, operationsRead} {
