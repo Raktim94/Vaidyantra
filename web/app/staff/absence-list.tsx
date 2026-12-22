@@ -17,6 +17,7 @@ export function AbsenceList({ actor, csrf, instance, onExpired }: { actor: strin
   const [pending, setPending] = useState<Resolution | null>(null);
   const [rejected, setRejected] = useState(false);
   const [error, setError] = useState("");
+  const [recoveryError, setRecoveryError] = useState("");
   const [message, setMessage] = useState("");
 
   useEffect(() => {
@@ -29,7 +30,7 @@ export function AbsenceList({ actor, csrf, instance, onExpired }: { actor: strin
         setDate(item.date);
       }
       setReady(true);
-    } catch { setError("Saved absence recovery is unreadable. Keep this tab and contact support."); }
+    } catch { setRecoveryError("Saved absence recovery is unreadable. Keep this tab and contact support."); }
   }, []);
 
   async function load(day: string) {
@@ -82,7 +83,7 @@ export function AbsenceList({ actor, csrf, instance, onExpired }: { actor: strin
     <label>Show absences on <input type="date" disabled={busy} value={date} onChange={(event) => { setDate(event.target.value); setLoaded(""); setItems([]); if (ready) setError(""); setMessage(""); }} /></label>
     <button type="button" disabled={busy || !date} onClick={() => void show()}>Show absences</button>
     {busy && <p role="status">Loading or updating absences…</p>}
-    {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
+    {recoveryError && <p role="alert">{recoveryError}</p>}{error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
     {pending && <div role="region" aria-label="Unconfirmed absence resolution"><p>Confirm the {pending.kind === "withdrawn" ? "withdrawal" : "return"} for {pending.provider} on {pending.date}. Retry the original request; keep this tab open until it is confirmed.</p>
       <button type="button" disabled={busy} onClick={() => void send(pending)}>Retry absence resolution</button>
       {rejected && <><p>Load the absence list and check the current record before clearing this request. An earlier attempt may have succeeded.</p><button type="button" disabled={busy} onClick={() => { if (!window.confirm("Have you checked the absence record and want to clear this request?")) return; try { sessionStorage.removeItem(recoveryKey); setPending(null); setRejected(false); } catch { setError("Could not clear saved recovery information."); } }}>Clear checked resolution</button></>}
