@@ -1371,7 +1371,7 @@ test("bulk absence drafts show each patient and keep unreadable receipts retryab
     const button = page.getByRole("button", { name: "Draft absence notices for all 2 affected visits" });
     await button.click();
     await page.getByText("0 drafted, 1 already drafted, 1 failed. Nothing has been sent.").waitFor();
-    await page.getByText(/draft could not be read/).waitFor();
+    await page.getByText("Demo Patient 0062 · Appointment 62: draft could not be read; run the batch again to confirm").waitFor();
     await button.click();
     await page.getByText("0 drafted, 2 already drafted, 0 failed. Nothing has been sent.").waitFor();
     const drafts = page.getByRole("list", { name: "Prepared absence notices" });

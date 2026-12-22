@@ -143,14 +143,14 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
         try {
           response = await fetch(`/api/appointments/${item.id}/message-drafts`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": item.instance, "Idempotency-Key": key }, body: JSON.stringify({ templateId: Number(absenceTemplateId), absenceId: item.absenceId }) });
         } catch {
-          result.failed.push(`${patientLabel(item)}: result unknown; run the batch again to confirm`);
+          result.failed.push(`${patientLabel(item)} · Appointment ${item.id}: result unknown; run the batch again to confirm`);
           continue;
         }
         if (response.status === 401) { setBulk(result); onExpired(); return; }
         if (response.ok) {
           const receipt = await response.json().catch(() => null);
           if (typeof receipt?.content !== "string") {
-            result.failed.push(`${patientLabel(item)}: draft could not be read; run the batch again to confirm`);
+            result.failed.push(`${patientLabel(item)} · Appointment ${item.id}: draft could not be read; run the batch again to confirm`);
             continue;
           }
           result.drafts.push({ id: item.id, patient: patientLabel(item), text: receipt.content });
@@ -158,7 +158,7 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
           continue;
         }
         const issue = await response.json().catch(() => null);
-        result.failed.push(`${patientLabel(item)}: ${issue?.error ?? "result unknown; run it again to confirm"}`);
+        result.failed.push(`${patientLabel(item)} · Appointment ${item.id}: ${issue?.error ?? "result unknown; run it again to confirm"}`);
       }
       setBulk(result);
     } catch { setError("The batch stopped unexpectedly. Run it again to confirm the remaining drafts."); setBulk(result); }
