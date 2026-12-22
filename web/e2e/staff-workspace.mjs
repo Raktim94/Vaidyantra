@@ -367,6 +367,11 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     await task.getByText("owner you").waitFor();
     await task.getByText(/offered to Second demo receptionist/).waitFor();
     await task.getByText(/escalation contact Second demo receptionist/).waitFor();
+    await task.getByText("The current owner remains accountable until the colleague accepts. Notification delivery does not transfer or complete this task.").waitFor();
+    await page.getByRole("button", { name: "Load tasks" }).click();
+    await task.getByText("owner you").waitFor();
+    await task.getByText(/offered to Second demo receptionist/).waitFor();
+    await task.getByText(/escalation contact Second demo receptionist/).waitFor();
     await task.getByRole("button", { name: "Escalate", exact: true }).click();
     await page.getByText("Escalation recorded for the contact.").waitFor();
     await task.getByText(/owner you/).waitFor();
