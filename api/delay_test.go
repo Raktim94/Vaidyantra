@@ -101,6 +101,50 @@ func checkReceptionExceptions(t *testing.T, ctx context.Context, db *pgxpool.Poo
 			t.Fatal(err)
 		}
 	}
+	// A key belongs to the actor across appointments. Concurrent reuse must
+	// commit exactly one intent and reject the other, even on different rows.
+	type delayResult struct {
+		code int
+		body string
+	}
+	race := func(paths []string, key string) []delayResult {
+		start := make(chan struct{})
+		results := make(chan delayResult, len(paths))
+		for _, target := range paths {
+			go func(target string) {
+				<-start
+				r := httptest.NewRequest("POST", target, strings.NewReader(estimate)).WithContext(ctx)
+				r.Header.Set("Content-Type", "application/json")
+				r.Header.Set("Demo-Instance", instance)
+				r.Header.Set("Idempotency-Key", key)
+				r.Header.Set("X-CSRF-Token", csrfToken(reception))
+				r.AddCookie(staffSessionCookie(reception))
+				w := httptest.NewRecorder()
+				handler.ServeHTTP(w, r)
+				results <- delayResult{w.Code, w.Body.String()}
+			}(target)
+		}
+		close(start)
+		out := make([]delayResult, 0, len(paths))
+		for range paths {
+			out = append(out, <-results)
+		}
+		return out
+	}
+	futureDelay := fmt.Sprintf("/api/appointments/%d/delays", future)
+	missedDelay := fmt.Sprintf("/api/appointments/%d/delays", missed)
+	results := race([]string{futureDelay, missedDelay}, "delay-cross-visit-race")
+	if !((results[0].code == 201 && results[1].code == 409) || (results[0].code == 409 && results[1].code == 201)) {
+		t.Fatalf("cross-visit key race: %+v", results)
+	}
+	var count int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM appointment_delays WHERE instance_id=$1::text::uuid AND request_key=$2`, instance, "delay-cross-visit-race").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("cross-visit race created %d records: %v", count, err)
+	}
+	results = race([]string{futureDelay, futureDelay}, "delay-identical-race")
+	if !((results[0].code == 201 && results[1].code == 200) || (results[0].code == 200 && results[1].code == 201)) || results[0].body != results[1].body {
+		t.Fatalf("identical delay retry: %+v", results)
+	}
 	futurePath := fmt.Sprintf("/api/appointments/%d", future)
 	call("PATCH", futurePath, `{"status":"no_show"}`, reception, instance, "", 409)
 	call("PATCH", futurePath, `{"status":"late"}`, reception, instance, "", 409)

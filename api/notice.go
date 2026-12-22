@@ -47,6 +47,13 @@ func (a app) recordNoticeAttempt(w http.ResponseWriter, r *http.Request) {
 	if !checkDemoInstance(w, r, tx, instance) || !a.authorizeStaffWrite(w, r, tx, receptionWrite) {
 		return
 	}
+	staff := requestStaffPrincipal(r)
+	// The key belongs to a staff member, not to one appointment. Serialize
+	// that scope first so concurrent requests cannot race the receipt lookup.
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('notice-attempt:' || $1::text || ':' || $2::text || ':' || $3::text, 0))`, instance, staff.StaffID, key); err != nil {
+		databaseError(w, err)
+		return
+	}
 	// Serialize contact attempts on this appointment so the newest attempt
 	// reliably describes the next action even when two staff write together.
 	var appointmentID int
@@ -59,7 +66,6 @@ func (a app) recordNoticeAttempt(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	staff := requestStaffPrincipal(r)
 	var receipt noticeAttempt
 	var savedID int64
 	var savedExpected *int64

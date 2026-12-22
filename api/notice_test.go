@@ -64,4 +64,31 @@ func checkNoticeAttempts(t *testing.T, ctx context.Context, staff app, reception
 	if pending = request("GET", queue, "", reception, "", 200); strings.TrimSpace(pending) != "[]" {
 		t.Fatalf("contacted appointment still needs follow-up: %s", pending)
 	}
+	// Identical concurrent retries return the same committed receipt rather
+	// than reporting a conflict or recording two contact attempts.
+	type result struct {
+		code int
+		body string
+	}
+	start := make(chan struct{})
+	results := make(chan result, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			<-start
+			r := httptest.NewRequest("POST", path, strings.NewReader(`{"outcome":"retry"}`)).WithContext(ctx)
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Idempotency-Key", "concurrent-notice")
+			r.Header.Set("Demo-Instance", instance)
+			r.Header.Set("X-CSRF-Token", csrfToken(reception))
+			r.AddCookie(staffSessionCookie(reception))
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			results <- result{w.Code, w.Body.String()}
+		}()
+	}
+	close(start)
+	a, b := <-results, <-results
+	if !((a.code == 201 && b.code == 200) || (a.code == 200 && b.code == 201)) || a.body != b.body {
+		t.Fatalf("concurrent notice retry: %+v, %+v", a, b)
+	}
 }

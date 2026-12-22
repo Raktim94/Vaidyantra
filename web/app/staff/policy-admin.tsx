@@ -82,7 +82,7 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
     <ProviderSelect date={absenceDate} label="Provider" value={absenceProvider} onChange={setAbsenceProvider} disabled={busy} />
     <label>Reason <select value={absenceReason} onChange={(event) => setAbsenceReason(event.target.value)}><option value="sick">Sick</option><option value="leave">Leave</option><option value="training">Training</option><option value="other">Other</option></select></label>
     <button disabled={!ready || busy || Boolean(pending) || !absenceProvider.trim() || !absenceDate} onClick={() => void start("provider-absences", { provider: absenceProvider.trim(), date: absenceDate, reason: absenceReason })}>Declare absence</button>
-    <AbsenceList csrf={csrf} instance={instance} onExpired={onExpired} />
+    <AbsenceList actor={actor} csrf={csrf} instance={instance} onExpired={onExpired} />
     </section>
     <section aria-labelledby="message-template"><h3 id="message-template">Message template</h3><label>Purpose <select value={purpose} onChange={(event) => setPurpose(event.target.value)}><option value="delay">Delay</option><option value="preparation">Preparation</option><option value="absence">Clinician absence</option></select></label>
     <label>Template text <textarea value={body} maxLength={1000} onChange={(event) => setBody(event.target.value)} /></label><p>Delay templates require the placeholder {"{{delay}}"}. Preparation text must be approved by the facility.</p>

@@ -137,6 +137,14 @@ func (a app) createMessageDraft(w http.ResponseWriter, r *http.Request) {
 	if !checkDemoInstance(w, r, tx, instance) || !a.authorizeStaffWrite(w, r, tx, receptionWrite) {
 		return
 	}
+	actor := requestStaffPrincipal(r).StaffID
+	// Serialize the request-key scope before locking a visit. Two requests with
+	// the same key may name different appointments, so their appointment locks
+	// alone cannot serialize the receipt lookup.
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('message-draft:' || $1::text || ':' || $2::text || ':' || $3::text, 0))`, instance, actor, key); err != nil {
+		databaseError(w, err)
+		return
+	}
 	var status string
 	err = tx.QueryRow(ctx, "SELECT status FROM appointments WHERE id=$1 FOR UPDATE", id).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -147,7 +155,6 @@ func (a app) createMessageDraft(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	actor := requestStaffPrincipal(r).StaffID
 	var saved messageDraft
 	err = tx.QueryRow(ctx, `SELECT id,appointment_id,template_id,delay_id,absence_id,content,created_at FROM reception_message_drafts WHERE instance_id=$1::text::uuid AND staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).Scan(&saved.ID, &saved.AppointmentID, &saved.TemplateID, &saved.DelayID, &saved.AbsenceID, &saved.Content, &saved.CreatedAt)
 	if err == nil {
@@ -186,6 +193,18 @@ func (a app) createMessageDraft(w http.ResponseWriter, r *http.Request) {
 			problem(w, 400, "Select the declared absence.")
 			return
 		}
+		// Coordinate with resolution: once a return or withdrawal commits, no
+		// subsequent draft may be created from the resolved declaration.
+		var lockedID int64
+		err = tx.QueryRow(ctx, `SELECT id FROM provider_absences WHERE id=$1 AND instance_id=$2::text::uuid FOR UPDATE`, *input.AbsenceID, instance).Scan(&lockedID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			problem(w, 409, "This booking is not affected by that absence. Refresh the affected list.")
+			return
+		}
+		if err != nil {
+			databaseError(w, err)
+			return
+		}
 		// The absence must cover this booking's original provider and facility date.
 		var covered bool
 		err = tx.QueryRow(ctx, `SELECT status IN ('scheduled','checked_in','late') AND EXISTS (
@@ -209,6 +228,10 @@ func (a app) createMessageDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if purpose == "delay" {
+		if status != "scheduled" && status != "checked_in" && status != "late" {
+			problem(w, 409, "The appointment is no longer waiting. Refresh the visit list.")
+			return
+		}
 		if input.DelayID == nil {
 			problem(w, 400, "Select the current delay estimate.")
 			return

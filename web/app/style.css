@@ -556,3 +556,10 @@ fieldset:not(.plain) > legend { padding: 0 6px; font-weight: 600; }
 .band-label p { margin: 0; }
 .band-code { font-family: ui-monospace, monospace; font-size: 12px; letter-spacing: .04em; overflow-wrap: anywhere; }
 @media print { body.printing-band * { visibility: hidden; } body.printing-band .band-label, body.printing-band .band-label * { visibility: visible; } body.printing-band .band-label { position: absolute; inset: 0 auto auto 0; border: 1px solid #000; } body.printing-band .band-label button { display: none; } }
+
+.queue-display { max-width: 72rem; margin: 0 auto; padding: clamp(1rem, 4vw, 3rem); }
+.queue-display h1 { font-size: clamp(2rem, 5vw, 3.5rem); }
+.queue-display-list { list-style-position: inside; padding: 0; display: grid; gap: .75rem; }
+.queue-display-list li { padding: 1rem; border: 1px solid currentColor; border-radius: .5rem; overflow-wrap: anywhere; }
+.queue-display-list li strong, .queue-display-list li span { display: block; margin-top: .35rem; }
+.queue-display-list li strong { font-size: clamp(1.1rem, 3vw, 1.6rem); }

@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -57,7 +59,11 @@ func checkMessageDrafts(t *testing.T, ctx context.Context, db *pgxpool.Pool, sta
 	if !strings.Contains(created, "approximately 25 minutes") {
 		t.Fatalf("wrong estimate: %s", created)
 	}
-	call("POST", path+"/delays", `{"uncertain":true}`, reception, "draft-delay-new", 201)
+	newEstimate := call("POST", path+"/delays", `{"uncertain":true}`, reception, "draft-delay-new", 201)
+	var currentDelay delayReceipt
+	if err := json.Unmarshal([]byte(newEstimate), &currentDelay); err != nil {
+		t.Fatal(err)
+	}
 	call("POST", path+"/message-drafts", draft, reception, "draft-stale", 409)
 	if replay := call("POST", path+"/message-drafts", draft, reception, "draft", 200); replay != created {
 		t.Fatal("draft changed on retry")
@@ -68,9 +74,46 @@ func checkMessageDrafts(t *testing.T, ctx context.Context, db *pgxpool.Pool, sta
 		t.Fatal(err)
 	}
 	prepBody := fmt.Sprintf(`{"templateId":%d}`, prepTemplate.ID)
+	// Concurrent retries must return one durable receipt, not two drafts.
+	type draftResult struct {
+		status int
+		body   string
+	}
+	results := make([]draftResult, 2)
+	start := make(chan struct{})
+	var group sync.WaitGroup
+	for i := range results {
+		group.Add(1)
+		go func(i int) {
+			defer group.Done()
+			r := httptest.NewRequest("POST", path+"/message-drafts", strings.NewReader(prepBody)).WithContext(ctx)
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Demo-Instance", instance)
+			r.Header.Set("Idempotency-Key", "preparation-concurrent")
+			r.AddCookie(staffSessionCookie(reception))
+			r.Header.Set("X-CSRF-Token", csrfToken(reception))
+			w := httptest.NewRecorder()
+			<-start
+			handler.ServeHTTP(w, r)
+			results[i] = draftResult{w.Code, w.Body.String()}
+		}(i)
+	}
+	close(start)
+	group.Wait()
+	if !((results[0].status == 201 && results[1].status == 200) || (results[0].status == 200 && results[1].status == 201)) || results[0].body != results[1].body {
+		t.Fatalf("concurrent draft retries: %+v", results)
+	}
+	call("POST", path+"/message-drafts", prepBody, "", "draft-anonymous", 401)
+	call("POST", path+"/message-drafts", fmt.Sprintf(`{"templateId":%d}`, tmpl.ID), reception, "preparation-concurrent", 409)
 	prepDraft := call("POST", path+"/message-drafts", prepBody, reception, "preparation-draft", 201)
 	if _, err := db.Exec(ctx, `UPDATE appointments SET status='cancelled' WHERE id=$1`, id); err != nil {
 		t.Fatal(err)
+	}
+	// A stale delay must not produce a new message after the visit ends, while
+	// an already committed draft remains recoverable with its original key.
+	call("POST", path+"/message-drafts", fmt.Sprintf(`{"templateId":%d,"delayId":%d}`, tmpl.ID, currentDelay.ID), reception, "cancelled-delay-draft", 409)
+	if replay := call("POST", path+"/message-drafts", draft, reception, "draft", 200); replay != created {
+		t.Fatal("committed delay draft changed after cancellation")
 	}
 	call("POST", path+"/message-drafts", prepBody, reception, "preparation-stale", 409)
 	if replay := call("POST", path+"/message-drafts", prepBody, reception, "preparation-draft", 200); replay != prepDraft {
@@ -99,12 +142,58 @@ func checkProviderAbsence(t *testing.T, ctx context.Context, db *pgxpool.Pool, s
 			r.Header.Set("X-CSRF-Token", csrfToken(token))
 		}
 		w := httptest.NewRecorder()
+		before := time.Now().In(staff.zone).Format(time.DateOnly)
 		handler.ServeHTTP(w, r)
+		after := time.Now().In(staff.zone).Format(time.DateOnly)
 		if w.Code != want {
 			t.Fatalf("%s %s got %d want %d: %s", method, path, w.Code, want, w.Body)
 		}
+		if method == "GET" && strings.HasPrefix(path, "/api/provider-absences?") && want == 200 {
+			if date := w.Header().Get("X-Facility-Date"); date != before && date != after {
+				t.Fatalf("facility date header = %q, want %q or %q", date, before, after)
+			}
+		}
 		return w.Body.String()
 	}
+	// Two simultaneous retries must return the same receipt, including when
+	// neither request could see the other's uncommitted write initially.
+	concurrent := func(path, body, key string) string {
+		t.Helper()
+		type result struct {
+			code int
+			body string
+		}
+		results := make([]result, 2)
+		start := make(chan struct{})
+		var group sync.WaitGroup
+		for i := range results {
+			group.Add(1)
+			go func(i int) {
+				defer group.Done()
+				r := httptest.NewRequest("POST", path, strings.NewReader(body)).WithContext(ctx)
+				r.Header.Set("Content-Type", "application/json")
+				r.Header.Set("Demo-Instance", instance)
+				r.Header.Set("Idempotency-Key", key)
+				r.AddCookie(staffSessionCookie(admin))
+				r.Header.Set("X-CSRF-Token", csrfToken(admin))
+				w := httptest.NewRecorder()
+				<-start
+				handler.ServeHTTP(w, r)
+				results[i] = result{w.Code, w.Body.String()}
+			}(i)
+		}
+		close(start)
+		group.Wait()
+		if !((results[0].code == 201 && results[1].code == 200) || (results[0].code == 200 && results[1].code == 201)) || results[0].body != results[1].body {
+			t.Fatalf("concurrent retries: %+v", results)
+		}
+		return results[0].body
+	}
+	var concurrentAbsence providerAbsence
+	if err := json.Unmarshal([]byte(concurrent("/api/provider-absences", `{"provider":"general","date":"2031-02-03","reason":"sick"}`, "absence-concurrent")), &concurrentAbsence); err != nil {
+		t.Fatal(err)
+	}
+	concurrent(fmt.Sprintf("/api/provider-absences/%d/resolution", concurrentAbsence.ID), `{"kind":"withdrawn","note":"duplicate declaration"}`, "absence-resolution-concurrent")
 	const general = `{"provider":"general","date":"2031-02-01","reason":"sick"}`
 	call("POST", "/api/provider-absences", general, reception, "absence", 403)
 	call("POST", "/api/provider-absences", `{"provider":"general","date":"2031-02-01","reason":"holiday"}`, admin, "bad-reason", 400)

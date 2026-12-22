@@ -99,7 +99,13 @@ func checkOutpatientQueue(t *testing.T, ctx context.Context, db *pgxpool.Pool, s
 	var tickets []map[string]any
 	display := func() []map[string]any {
 		t.Helper()
-		raw := call("GET", "/api/public-queue", "", "", "", 200)
+		r := httptest.NewRequest("GET", "/api/public-queue", nil).WithContext(ctx)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("public queue status/cache: %d %q", w.Code, w.Header().Get("Cache-Control"))
+		}
+		raw := w.Body.String()
 		if err := json.Unmarshal([]byte(raw), &tickets); err != nil {
 			t.Fatal(err)
 		}

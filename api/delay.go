@@ -49,6 +49,13 @@ func (a app) recordDelay(w http.ResponseWriter, r *http.Request) {
 	if !checkDemoInstance(w, r, tx, instance) || !a.authorizeStaffWrite(w, r, tx, receptionWrite) {
 		return
 	}
+	staff := requestStaffPrincipal(r)
+	// Request keys are scoped to the staff member, including across visits.
+	// Lock that scope before the appointment to serialize competing uses.
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('delay:' || $1::text || ':' || $2::text || ':' || $3::text, 0))`, instance, staff.StaffID, key); err != nil {
+		databaseError(w, err)
+		return
+	}
 	var status string
 	err = tx.QueryRow(ctx, "SELECT status FROM appointments WHERE id=$1 FOR UPDATE", id).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -59,7 +66,6 @@ func (a app) recordDelay(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	staff := requestStaffPrincipal(r)
 	var receipt delayReceipt
 	var savedID int64
 	var savedExpected *int64

@@ -270,6 +270,7 @@ func (a app) admitOutpatient(w http.ResponseWriter, r *http.Request) {
 // The display intentionally returns no appointment/patient IDs, names, booking
 // times, admission reasons or staff identity. Tickets are random and stable.
 func (a app) publicOutpatientQueue(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	a.renderOutpatientQueue(w, r, false)
 }
 func (a app) outpatientQueue(w http.ResponseWriter, r *http.Request) {

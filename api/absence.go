@@ -61,6 +61,13 @@ func (a app) declareAbsence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := requestStaffPrincipal(r).StaffID
+	// Serialize retries by actor and request key before looking for a receipt.
+	// The provider/date lock alone cannot coordinate a reused key with a
+	// different provider or date.
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('absence-declare:' || $1::text || ':' || $2::text || ':' || $3::text, 0))`, instance, actor, key); err != nil {
+		databaseError(w, err)
+		return
+	}
 	var saved providerAbsence
 	err = tx.QueryRow(ctx, `SELECT `+absenceColumns+` FROM`+absenceFrom+`WHERE p.instance_id=$1::text::uuid AND p.staff_id=$2::text::uuid AND p.request_key=$3`, instance, actor, key).
 		Scan(&saved.ID, &saved.Provider, &saved.Date, &saved.Reason, &saved.DeclaredAt, &saved.Status, &saved.Note, &saved.ResolvedAt)
@@ -123,6 +130,7 @@ func (a app) providerAbsences(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
+	w.Header().Set("X-Facility-Date", time.Now().In(a.zone).Format(time.DateOnly))
 	respond(w, 200, append([]providerAbsence{}, data...))
 }
 
@@ -211,6 +219,12 @@ func (a app) resolveAbsence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := requestStaffPrincipal(r).StaffID
+	// Recheck the receipt after any concurrent request using the same key has
+	// finished, including when the requests name different absences.
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('absence-resolve:' || $1::text || ':' || $2::text || ':' || $3::text, 0))`, instance, actor, key); err != nil {
+		databaseError(w, err)
+		return
+	}
 	var absenceID int64
 	var kind, note string
 	err = tx.QueryRow(ctx, `SELECT absence_id,kind,note FROM provider_absence_events WHERE instance_id=$1::text::uuid AND staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).Scan(&absenceID, &kind, &note)
@@ -234,13 +248,18 @@ func (a app) resolveAbsence(w http.ResponseWriter, r *http.Request) {
 	var date time.Time
 	var resolved bool
 	// Lock the declaration so two staff cannot resolve it at once.
-	err = tx.QueryRow(ctx, `SELECT absence_date, EXISTS (SELECT 1 FROM provider_absence_events e WHERE e.absence_id=p.id)
- FROM provider_absences p WHERE p.id=$1 AND p.instance_id=$2::text::uuid FOR UPDATE`, id, instance).Scan(&date, &resolved)
+	err = tx.QueryRow(ctx, `SELECT absence_date FROM provider_absences WHERE id=$1 AND instance_id=$2::text::uuid FOR UPDATE`, id, instance).Scan(&date)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 404, "Absence not found.")
 		return
 	}
 	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	// Read after acquiring the lock so a concurrent committed resolution is
+	// visible even if the lock was contested when this transaction started.
+	if err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM provider_absence_events WHERE absence_id=$1)`, id).Scan(&resolved); err != nil {
 		databaseError(w, err)
 		return
 	}
