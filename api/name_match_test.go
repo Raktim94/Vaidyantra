@@ -72,3 +72,28 @@ func TestBengaliNuktaReviewKeys(t *testing.T) {
 		}
 	}
 }
+
+// A candidate is a review signal even when people share a name and birth date.
+func TestIdentityReviewNameEdgeCases(t *testing.T) {
+	cases := []struct {
+		name, left, right string
+		sameBirth, want   bool
+	}{
+		{"same name without birth date", "Asha Rao", "Asha Rao", false, true},
+		{"twins with same birth date", "Asha Rao", "Asha Rao", true, true},
+		{"missing left name", "", "Asha Rao", false, false},
+		{"missing both names", "", "", true, false},
+		{"whitespace name", "  ", "Asha Rao", true, false},
+		{"spelling variant", "Meera Das", "Mira Das", false, true},
+		{"unrelated family names", "Asha Rao", "Ravi Rao", true, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, pair := range [][2]string{{tc.left, tc.right}, {tc.right, tc.left}} {
+				if got := nameMatch(pair[0], pair[1], tc.sameBirth); got != tc.want {
+					t.Errorf("nameMatch(%q, %q, %v) = %v, want %v", pair[0], pair[1], tc.sameBirth, got, tc.want)
+				}
+			}
+		})
+	}
+}
