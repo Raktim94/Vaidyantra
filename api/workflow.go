@@ -10,6 +10,10 @@ import (
 // session. This is the same order used by booking and policy publication.
 // The caller must roll back the returned transaction on every exit.
 func (a app) beginWorkflow(w http.ResponseWriter, r *http.Request, instance string, required permission) (pgx.Tx, bool) {
+	if requestStaffPrincipal(r).StaffID == "" {
+		http.Error(w, "Staff authentication required", http.StatusUnauthorized)
+		return nil, false
+	}
 	tx, err := a.db.Begin(r.Context())
 	if err != nil {
 		databaseError(w, err)

@@ -6,6 +6,20 @@ import (
 	"testing"
 )
 
+// Missing authentication is rejected before a transaction is opened. The
+// zero-value app has no database, so a database access would fail this test.
+func TestBeginWorkflowRejectsMissingStaffPrincipal(t *testing.T) {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/api/test", nil)
+	tx, ok := (app{}).beginWorkflow(w, r, "", receptionWrite)
+	if ok || tx != nil {
+		t.Fatal("unauthenticated workflow was started")
+	}
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("got status %d, want %d", w.Code, http.StatusUnauthorized)
+	}
+}
+
 // A missing staff context must fail before either auditing or committing. A nil
 // transaction makes an accidental database operation fail the test immediately.
 func TestCommitWorkflowRejectsMissingStaffPrincipal(t *testing.T) {
