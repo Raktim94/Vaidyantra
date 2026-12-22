@@ -104,11 +104,17 @@ if ($LASTEXITCODE -ne 0) { throw 'makeappx pack failed' }
 
 if ($Mode -eq 'Sideload') {
   Write-Host '-- Self-signed test certificate' -ForegroundColor Cyan
-  $cert = New-SelfSignedCertificate -Type Custom -Subject $Publisher -KeyUsage DigitalSignature -FriendlyName 'Vaidyantra test signing' `
-    -CertStoreLocation 'Cert:\CurrentUser\My' -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+  # In-memory certificate (works in SSH/CI sessions where the CertEnroll store is unavailable).
+  $rsa = [Security.Cryptography.RSA]::Create(2048)
+  $req = New-Object Security.Cryptography.X509Certificates.CertificateRequest($Publisher, $rsa, [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+  $req.CertificateExtensions.Add((New-Object Security.Cryptography.X509Certificates.X509BasicConstraintsExtension($false, $false, 0, $true)))
+  $req.CertificateExtensions.Add((New-Object Security.Cryptography.X509Certificates.X509KeyUsageExtension([Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature, $true)))
+  $eku = New-Object Security.Cryptography.OidCollection; [void]$eku.Add((New-Object Security.Cryptography.Oid('1.3.6.1.5.5.7.3.3')))
+  $req.CertificateExtensions.Add((New-Object Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension($eku, $true)))
+  $cert = $req.CreateSelfSigned([DateTimeOffset]::UtcNow.AddDays(-1), [DateTimeOffset]::UtcNow.AddYears(3))
   $pfx = Join-Path $OutDir 'Vaidyantra-test.pfx'
-  Export-PfxCertificate -Cert $cert -FilePath $pfx -Password (ConvertTo-SecureString $PfxPassword -AsPlainText -Force) | Out-Null
-  Export-Certificate -Cert $cert -FilePath (Join-Path $OutDir 'Vaidyantra-test.cer') | Out-Null
+  [IO.File]::WriteAllBytes($pfx, $cert.Export([Security.Cryptography.X509Certificates.X509ContentType]::Pfx, $PfxPassword))
+  [IO.File]::WriteAllBytes((Join-Path $OutDir 'Vaidyantra-test.cer'), $cert.Export([Security.Cryptography.X509Certificates.X509ContentType]::Cert))
   $signtool = (Get-Command signtool.exe -ErrorAction SilentlyContinue).Source
   if (-not $signtool) { $signtool = (Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1).FullName }
   & $signtool sign /fd SHA256 /f $pfx /p $PfxPassword $msix
