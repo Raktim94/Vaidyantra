@@ -1042,6 +1042,10 @@ test("staff can record another failed contact and later complete follow-up", { t
     await page.goto(baseURL + "/staff/#follow-up");
     await page.getByLabel("Facility date").fill("2031-02-01");
     await page.getByRole("button", { name: "Load follow-up" }).click();
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("button", { name: "Record another failed attempt" }).click();
+    assert.equal(attempts.length, 0);
+    page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Record another failed attempt" }).click();
     await page.getByText("Follow-up saved. Reload the list to see the current status.").waitFor();
     assert.deepEqual(attempts[0], { outcome: "retry", expectedId: 11 });
