@@ -44,6 +44,26 @@ func TestWorkflowRejectsIncompleteAuditIdentity(t *testing.T) {
 	}
 }
 
+// Direct transaction users must enforce the same attribution boundary as the
+// workflow helper, before reading a session or applying a write.
+func TestAuthorizeStaffWriteRejectsIncompleteAuditIdentity(t *testing.T) {
+	cases := []staffPrincipal{
+		{},
+		{FacilityID: "facility", instanceID: "instance", AssignmentID: "grant"},
+		{StaffID: "staff", instanceID: "instance", AssignmentID: "grant"},
+		{StaffID: "staff", FacilityID: "facility", AssignmentID: "grant"},
+		{StaffID: "staff", FacilityID: "facility", instanceID: "instance"},
+	}
+	for _, principal := range cases {
+		r := httptest.NewRequest(http.MethodPost, "/api/test", nil)
+		r = r.WithContext(context.WithValue(r.Context(), staffPrincipalKey{}, principal))
+		w := httptest.NewRecorder()
+		if (app{staffAccess: true}).authorizeStaffWrite(w, r, nil, receptionWrite) || w.Code != http.StatusUnauthorized {
+			t.Fatalf("incomplete identity accepted: %+v, status %d", principal, w.Code)
+		}
+	}
+}
+
 // A missing staff context must fail before either auditing or committing. A nil
 // transaction makes an accidental database operation fail the test immediately.
 func TestCommitWorkflowRejectsMissingStaffPrincipal(t *testing.T) {

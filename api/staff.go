@@ -215,6 +215,10 @@ func (a app) authorizeStaffWrite(w http.ResponseWriter, r *http.Request, tx pgx.
 		return true
 	}
 	expected := requestStaffPrincipal(r)
+	if !expected.hasAuditIdentity() {
+		problem(w, 401, "A current staff session is required.")
+		return false
+	}
 	current, _, err := readStaffSession(r, tx, true)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 401, "A current staff session is required.")
