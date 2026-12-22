@@ -1,0 +1,24 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestReconciliationPreviewRejectsInvalidCharts(t *testing.T) {
+	for _, tc := range []struct{ source, target string }{
+		{"0", "2"}, {"1", "0"}, {"1", "1"},
+		{"invalid", "2"}, {"1", "invalid"}, {"-1", "2"},
+	} {
+		t.Run(tc.source+"_"+tc.target, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/?target="+tc.target, nil)
+			r.SetPathValue("id", tc.source)
+			w := httptest.NewRecorder()
+			(app{}).reconciliationPreview(w, r)
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("got status %d, want 400", w.Code)
+			}
+		})
+	}
+}
