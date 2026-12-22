@@ -128,6 +128,7 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
       <label>{t("Search task titles")} <input value={search} maxLength={200} onChange={(event) => setSearch(event.target.value)} /></label>
       <button disabled={busy}>{t("Load tasks")}</button>
     </form>
+    {busy && <p role="status">{t("Loading or saving tasks…")}</p>}
     {error && <p role="alert">{t(error)}</p>}{message && <p role="status">{t(message)}</p>}
     {tasks && <>
       <label>{t("Note (required to complete or cancel)")} <input value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} /></label>

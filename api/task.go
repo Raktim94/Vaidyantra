@@ -259,6 +259,11 @@ func (a app) changeTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := requestStaffPrincipal(r).StaffID
+	// Serialize concurrent retries before checking the event.
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "task-action:"+instance+":"+actor+":"+key); err != nil {
+		databaseError(w, err)
+		return
+	}
 	var priorTask int64
 	var priorEvent, priorNote string
 	var priorTarget *string
@@ -540,6 +545,22 @@ func (a app) recordNotificationAttempt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := requestStaffPrincipal(r).StaffID
+	// Lock the task first, matching task actions and notification review.
+	var owner string
+	var escalation *string
+	err = tx.QueryRow(ctx, `SELECT t.owner_staff_id::text,t.escalation_staff_id::text FROM work_tasks t JOIN task_notifications n ON n.task_id=t.id JOIN demo_instance d ON d.id=t.instance_id WHERE n.id=$1 FOR UPDATE OF t`, id).Scan(&owner, &escalation)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 404, "Notification not found.")
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	if actor != owner && (escalation == nil || actor != *escalation) {
+		problem(w, 403, "Only the task owner or escalation contact can record a delivery report.")
+		return
+	}
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "notification-attempt:"+instance+":"+actor+":"+key); err != nil {
 		databaseError(w, err)
 		return

@@ -174,6 +174,10 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 
 	// Delivery trouble never closes or moves the work.
 	n := queued[0]
+	call("POST", fmt.Sprintf("/api/task-notifications/%d/attempts", n.ID), fmt.Sprintf(`{"outcome":"delivered","reviewCycle":%d}`, n.ReviewCycle), receiverTok, "n-unauthorized", 403)
+	if current := intents(fmt.Sprintf("/api/tasks/%d/notifications", task.ID), reception); len(current) != 1 || current[0].State != "queued" {
+		t.Fatalf("unauthorized report changed notification: %+v", current)
+	}
 	for i := 1; i <= 2; i++ {
 		if n = attempt(n, "failed", fmt.Sprintf("n-fail-%d", i), 201); n.State != "queued" || n.Attempts != i {
 			t.Fatalf("after failure %d: %+v", i, n)
