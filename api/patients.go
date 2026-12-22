@@ -102,8 +102,8 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 	var name, born *string
 	if input.FullName != nil {
 		n := normalizeName(*input.FullName)
-		if n == "" || len(n) > 120 {
-			problem(w, 400, "Enter a patient name of 1–120 bytes.")
+		if !validPatientName(n) {
+			problem(w, 400, "Enter a patient name containing a letter or number, up to 120 bytes.")
 			return
 		}
 		name = &n
@@ -331,3 +331,9 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 
 // normalizeName trims and collapses internal whitespace for comparison and storage.
 func normalizeName(name string) string { return strings.Join(strings.Fields(name), " ") }
+
+// A punctuation-only name cannot participate in identity review and must not
+// be accepted as a meaningful demographic. Names remain optional.
+func validPatientName(name string) bool {
+	return len(name) <= 120 && nameKey(name) != ""
+}

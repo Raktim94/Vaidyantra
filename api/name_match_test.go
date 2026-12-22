@@ -1,6 +1,24 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+func TestValidPatientName(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"", false}, {"---", false}, {"\u0301", false},
+		{"Asha Rao", true}, {"José", true}, {"123", true},
+		{strings.Repeat("a", 120), true}, {strings.Repeat("a", 121), false},
+	} {
+		if got := validPatientName(tc.name); got != tc.want {
+			t.Errorf("validPatientName(%q) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
 
 func TestNameMatchRequiresReview(t *testing.T) {
 	tests := []struct {
