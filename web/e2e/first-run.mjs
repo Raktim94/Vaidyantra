@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 const baseURL = process.env.BASE_URL ?? "http://127.0.0.1:8080";
 const token = process.env.FRONT_DESK_SETUP_TOKEN ?? "first-run-test-token-0001";
 
-test("a new install: set up, add staff, staff sign in with their own password", { timeout: 120_000 }, async () => {
+test("a new install: set up, add staff, staff sign in with their own password", { timeout: 180_000 }, async () => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -328,6 +328,112 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await page.getByRole("button", { name: "Save password" }).click();
     await page.getByRole("tab", { name: "Patients", exact: true }).waitFor();
     assert.equal(await page.getByRole("tab", { name: "Team", exact: true }).count(), 0, "a receptionist cannot manage staff");
+
+    // Exercise review against persisted server state, including a colleague who
+    // becomes unavailable after an offer. The admin is a separate session.
+    const adminContext = await browser.newContext();
+    const adminPage = await adminContext.newPage();
+    await adminPage.goto(`${baseURL}/staff/`);
+    await adminPage.getByLabel("Username").fill("asha");
+    await adminPage.getByLabel("Password").fill("a long enough password");
+    await adminPage.getByRole("button", { name: "Sign in", exact: true }).click();
+    await adminPage.getByRole("button", { name: "Sign out" }).waitFor();
+    const adminSession = await (await adminPage.request.get(`${baseURL}/api/staff/session`)).json();
+    const adminHeaders = { "X-CSRF-Token": adminSession.csrfToken, "Content-Type": "application/json" };
+    const createdColleague = await adminPage.request.post(`${baseURL}/api/staff/accounts`, { headers: adminHeaders, data: { name: "Unavailable colleague", username: "taskcolleague", role: "receptionist", password: "temporary pass 2" } });
+    assert.equal(createdColleague.status(), 201, await createdColleague.text());
+    const colleagueId = (await createdColleague.json()).staffId;
+    let colleagueDisabled = false;
+    try {
+      // Remount the directory after adding the colleague.
+      await page.reload();
+      await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+      const tasks = page.getByRole("tabpanel", { name: "Tasks", exact: true });
+      await tasks.getByLabel("Title", { exact: true }).fill("Unavailable colleague review");
+      await tasks.getByLabel("Escalation contact (optional)").selectOption({ label: "Unavailable colleague" });
+      await tasks.getByLabel("Due", { exact: true }).fill(new Date(Date.now() + 86_400_000).toISOString().slice(0, 16));
+      await tasks.getByRole("button", { name: "Create task" }).click();
+      await tasks.getByText("Task created.").waitFor();
+      await tasks.getByRole("button", { name: "Load tasks" }).click();
+      const row = tasks.getByRole("listitem").filter({ hasText: "Unavailable colleague review" });
+      await row.waitFor();
+      await tasks.getByLabel("Colleague for handoff or escalation").selectOption({ label: "Unavailable colleague" });
+      await row.getByRole("button", { name: "Offer handoff" }).click();
+      await row.getByText(/offered to Unavailable colleague/).waitFor();
+      const disabled = await adminPage.request.patch(`${baseURL}/api/staff/accounts/${colleagueId}`, { headers: adminHeaders, data: { enabled: false } });
+      assert.equal(disabled.status(), 204, await disabled.text());
+      colleagueDisabled = true;
+      // Accountability and the escalation action must remain usable at each
+      // supported viewport, including with a keyboard on the narrow layout.
+      for (const width of [375, 768, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await row.getByText("owner you").waitFor();
+        await row.getByText(/escalation contact Unavailable colleague/).waitFor();
+        assert.equal(await row.getByRole("button", { name: "Escalate", exact: true }).isVisible(), true);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true, `horizontal overflow at ${width}px`);
+      }
+      await page.setViewportSize({ width: 375, height: 900 });
+      const escalate = row.getByRole("button", { name: "Escalate", exact: true });
+      await escalate.focus();
+      assert.equal(await escalate.evaluate(element => document.activeElement === element), true);
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Tab");
+      assert.equal(await escalate.evaluate(element => document.activeElement === element), true, "escalation must be reachable by keyboard");
+      await page.keyboard.press("Enter");
+      await tasks.getByText("Escalation recorded for the contact.").waitFor();
+      await page.setViewportSize({ width: 1280, height: 900 });
+
+      const session = await (await page.request.get(`${baseURL}/api/staff/session`)).json();
+      const headers = { "Content-Type": "application/json", "X-CSRF-Token": session.csrfToken, "Demo-Instance": session.instance };
+      const list = await (await page.request.get(`${baseURL}/api/tasks?mine=1`)).json();
+      const item = list.find(task => task.title === "Unavailable colleague review");
+      assert.ok(item);
+      const notificationList = () => page.request.get(`${baseURL}/api/tasks/${item.id}/notifications`).then(response => response.json());
+      let notices = await notificationList();
+      let notice = notices.find(entry => entry.purpose === "escalated");
+      assert.ok(notice, "escalation intent must be persisted");
+      // Record channel failures through the real endpoint. A worker may also
+      // record an unavailable attempt, so re-read the authoritative state.
+      let replayChecked = false;
+      for (let i = 0; i < 3 && notice.state !== "review"; i++) {
+        const key = `issue5-review-${item.id}-${i}`;
+        const data = { outcome: "failed", reviewCycle: notice.reviewCycle };
+        const send = () => page.request.post(`${baseURL}/api/task-notifications/${notice.id}/attempts`, { headers: { ...headers, "Idempotency-Key": key }, data });
+        const report = await send();
+        assert.equal(report.status(), 201, await report.text());
+        const result = await report.json();
+        const replay = await send();
+        assert.equal(replay.status(), 200, await replay.text());
+        assert.deepEqual(await replay.json(), result, "duplicate report must replay the original result");
+        replayChecked = true;
+        notices = await notificationList();
+        notice = notices.find(entry => entry.id === notice.id);
+      }
+      assert.ok(replayChecked);
+      assert.equal(notice.state, "review");
+      assert.equal(notice.attempts, 3);
+      assert.equal(notices.filter(entry => entry.purpose === "escalated").length, 1);
+      const review = tasks.getByRole("listitem").filter({ hasText: `Task ${item.id}` }).filter({ hasText: "3 failed attempts" });
+      await review.waitFor();
+      await row.getByText("owner you").waitFor();
+      await row.getByText(/escalation contact Unavailable colleague/).waitFor();
+      await row.getByText(/offered to Unavailable colleague/).waitFor();
+      const current = (await (await page.request.get(`${baseURL}/api/tasks?taskId=${item.id}`)).json())[0];
+      assert.equal(current.status, "open");
+      assert.equal(current.ownerStaffId, item.ownerStaffId);
+      assert.equal(current.pendingOwnerId, colleagueId);
+      assert.equal(current.escalationStaffId, colleagueId);
+      assert.equal(current.version, item.version, "notification reports must not change the task");
+      const history = await (await page.request.get(`${baseURL}/api/tasks/${item.id}/events`)).json();
+      assert.equal(history.filter(event => event.action === "handoff_offered").length, 1);
+      assert.equal(history.filter(event => event.action === "escalated").length, 1);
+    } finally {
+      if (colleagueDisabled) {
+        const enabled = await adminPage.request.patch(`${baseURL}/api/staff/accounts/${colleagueId}`, { headers: adminHeaders, data: { enabled: true } });
+        assert.equal(enabled.status(), 204, await enabled.text());
+      }
+      await adminContext.close();
+    }
     await page.getByLabel("Switch assignment").selectOption({ label: "Doctor · Outpatient" });
     await page.getByRole("tab", { name: "Doctor view", exact: true }).waitFor();
     await page.getByText("These counts follow your current assignment's department; they do not indicate personal patient assignment.").waitFor();

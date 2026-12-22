@@ -339,6 +339,7 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     await page.getByLabel("Appointment", { exact: true }).selectOption(String((await booking.json()).id));
     await page.getByText(/Visit: Hari Example/).waitFor();
     await page.getByLabel("Title", { exact: true }).fill("Call the family about the rebooked visit");
+    await page.getByLabel("Escalation contact (optional)").selectOption({ label: "Second demo receptionist" });
     await page.getByLabel("Due", { exact: true }).fill(new Date(Date.now() + 86_400_000).toISOString().slice(0, 16));
     await page.getByRole("button", { name: "Create task" }).click();
     await page.getByText("Task created.").waitFor();
@@ -363,12 +364,62 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     await page.getByText(/You stay accountable until it is accepted/).waitFor();
     await task.getByText("owner you").waitFor();
     await task.getByText(/offered to Second demo receptionist/).waitFor();
+    await task.getByText(/escalation contact Second demo receptionist/).waitFor();
+    // Real persisted review and unavailable receiver coverage is in first-run.mjs.
+    await page.route("**/api/task-notification-review", route => route.abort());
+    await page.getByRole("status").filter({ hasText: "Notification review could not be refreshed" }).waitFor();
+    await page.getByText("Review status is unavailable.", { exact: true }).waitFor();
+    assert.equal(await page.getByText("Notification status is unavailable.", { exact: true }).count(), 0, "a failed review request must not hide the working inbox");
+    await task.getByText("owner you").waitFor();
+    await task.getByText(/escalation contact Second demo receptionist/).waitFor();
+    await task.getByRole("button", { name: "Escalate", exact: true }).click();
+    await page.getByText("Escalation recorded for the contact.").waitFor();
+    await task.getByText(/· escalated/).waitFor();
+    await task.getByText("owner you").waitFor();
+    await page.getByRole("button", { name: "Load tasks" }).click();
+    await page.getByText("Review status is unavailable.", { exact: true }).waitFor();
+    await task.getByText("owner you").waitFor();
+    await task.getByText(/escalation contact Second demo receptionist/).waitFor();
+    await page.unroute("**/api/task-notification-review");
+    await page.getByRole("button", { name: "Load tasks" }).click();
+    await page.getByRole("status").filter({ hasText: "Notification review could not be refreshed" }).waitFor({ state: "hidden" });
+    // A failed worklist refresh keeps accountability visible but prevents
+    // actions based on an obsolete task version until a refresh succeeds.
+    await page.route("**/api/tasks?**", route => route.abort());
+    await page.getByRole("button", { name: "Load tasks" }).click();
+    await page.getByText("The task list may be out of date. Load tasks to restore task actions.").waitFor();
+    await task.getByText("owner you").waitFor();
+    await task.getByText(/escalation contact Second demo receptionist/).waitFor();
+    assert.equal(await task.getByRole("button", { name: "Withdraw offer" }).isDisabled(), true);
+    await task.getByText("Evidence attachments", { exact: true }).click();
+    assert.equal(await task.getByLabel("Evidence title").count(), 0, "stale ownership must not enable evidence uploads");
+    await page.unroute("**/api/tasks?**");
+    await page.getByRole("button", { name: "Load tasks" }).click();
+    await page.getByText("The task list may be out of date. Load tasks to restore task actions.").waitFor({ state: "hidden" });
+    assert.equal(await task.getByRole("button", { name: "Withdraw offer" }).isEnabled(), true);
+    await page.route("**/api/tasks/*/actions", route => route.fulfill({ status: 409, json: { error: "Task changed. Reload and try again." } }));
+    await task.getByRole("button", { name: "Withdraw offer" }).click();
+    await page.getByRole("alert").filter({ hasText: "Task changed. Reload and try again." }).waitFor();
+    await page.getByText("The task list may be out of date. Load tasks to restore task actions.").waitFor();
+    assert.equal(await task.getByRole("button", { name: "Withdraw offer" }).isDisabled(), true);
+    await page.unroute("**/api/tasks/*/actions");
+    await page.getByRole("button", { name: "Load tasks" }).click();
+    await page.getByText("The task list may be out of date. Load tasks to restore task actions.").waitFor({ state: "hidden" });
+    assert.equal(await task.getByRole("button", { name: "Withdraw offer" }).isEnabled(), true);
+    await task.getByLabel("Evidence title").waitFor();
     await task.getByText("Task history", { exact: true }).click();
     await task.getByText(/handoff offered · .* → Second demo receptionist/).waitFor();
     assert.deepEqual(await page.getByLabel("Colleague for handoff or escalation").locator("option").allTextContents(), ["Choose a colleague", "Second demo receptionist"]);
 
     await otherPage.getByRole("button", { name: "Load tasks" }).click();
-    await otherPage.getByRole("button", { name: "Show task" }).click();
+    const inboxItem = otherPage.getByRole("heading", { name: "Notification intents for you" }).locator("xpath=following-sibling::ul[1]/li").first();
+    const acknowledge = inboxItem.getByRole("button", { name: "Acknowledge", exact: true });
+    await acknowledge.waitFor();
+    await otherPage.waitForFunction(button => !button.disabled, await acknowledge.elementHandle());
+    await acknowledge.click();
+    await inboxItem.getByRole("button", { name: "Acknowledged", exact: true }).waitFor();
+    assert.equal(await inboxItem.getByRole("button", { name: "Acknowledged", exact: true }).isDisabled(), true, "acknowledged notifications cannot be acknowledged again");
+    await inboxItem.getByRole("button", { name: "Show task" }).click();
     await otherPage.getByText("Showing the task linked to the notification. Load tasks to return to the worklist.").waitFor();
     const offered = otherPage.getByRole("listitem").filter({ hasText: "Call the family about the rebooked visit" });
     await offered.getByText(/Visit: Hari Example · Demo Patient 6644/).waitFor();
@@ -376,7 +427,7 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     await offered.getByRole("button", { name: "Accept" }).click();
     await otherPage.getByText(/You are now accountable/).waitFor();
     await otherPage.getByLabel("Note (required to complete or cancel)").fill("Family reached by phone");
-    await offered.getByRole("button", { name: "Complete" }).click();
+    await offered.getByRole("button", { name: "Complete task: Call the family about the rebooked visit" }).click();
     await otherPage.getByText("Task completed.").waitFor();
   } finally {
     await browser.close();

@@ -664,6 +664,163 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	if _, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=true WHERE id=$1::uuid`, escalator); err != nil {
 		t.Fatal(err)
 	}
+	escalatorTok = session("task-escalator")
+
+	t.Run("UnavailableReceiverPreservesAccountabilityAndDeduplicatesNotifications", func(t *testing.T) {
+		call := func(method, path, body, token, key string, want int) string {
+			t.Helper()
+			r := httptest.NewRequest(method, path, strings.NewReader(body)).WithContext(ctx)
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Demo-Instance", instance)
+			r.Header.Set("Idempotency-Key", key)
+			r.AddCookie(staffSessionCookie(token))
+			r.Header.Set("X-CSRF-Token", csrfToken(token))
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			if w.Code != want {
+				t.Fatalf("%s %s got %d want %d: %s", method, path, w.Code, want, w.Body)
+			}
+			return w.Body.String()
+		}
+		parse := func(body string) workTask {
+			t.Helper()
+			var task workTask
+			if err := json.Unmarshal([]byte(body), &task); err != nil {
+				t.Fatal(err)
+			}
+			return task
+		}
+		intents := func(path, token string) []notificationIntent {
+			t.Helper()
+			var result []notificationIntent
+			if err := json.Unmarshal([]byte(call("GET", path, "", token, "", 200)), &result); err != nil {
+				t.Fatal(err)
+			}
+			return result
+		}
+		taskList := func(path, token string) []workTask {
+			t.Helper()
+			var result []workTask
+			if err := json.Unmarshal([]byte(call("GET", path, "", token, "", 200)), &result); err != nil {
+				t.Fatal(err)
+			}
+			return result
+		}
+		newTask := func(key, escalation, due string) workTask {
+			t.Helper()
+			body := fmt.Sprintf(`{"kind":"callback","title":"Call back about a moved visit","dueAt":%q,"escalationStaffId":%q}`, due, escalation)
+			return parse(call("POST", "/api/tasks", body, reception, key, 201))
+		}
+		act := func(task workTask, token, key, action, extra string, want int) string {
+			t.Helper()
+			return call("POST", fmt.Sprintf("/api/tasks/%d/actions", task.ID), fmt.Sprintf(`{"action":%q,"expectedVersion":%d%s}`, action, task.Version, extra), token, key, want)
+		}
+		attempt := func(n notificationIntent, outcome, key string, want int) notificationIntent {
+			t.Helper()
+			body := call("POST", fmt.Sprintf("/api/task-notifications/%d/attempts", n.ID), fmt.Sprintf(`{"outcome":%q,"reviewCycle":%d}`, outcome, n.ReviewCycle), reception, key, want)
+			var result notificationIntent
+			if err := json.Unmarshal([]byte(body), &result); err != nil {
+				t.Fatal(err)
+			}
+			return result
+		}
+		item := newTask("criterion-unavailable", escalator, future)
+		beforeOffer := item
+		offerBody := act(beforeOffer, reception, "criterion-offer", "handoff", fmt.Sprintf(`,"targetStaffId":%q`, receiver), 201)
+		item = parse(offerBody)
+		if replay := act(beforeOffer, reception, "criterion-offer", "handoff", fmt.Sprintf(`,"targetStaffId":%q`, receiver), 200); replay != offerBody {
+			t.Fatal("duplicate offer changed its result")
+		}
+		if _, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=false WHERE id=$1::uuid`, receiver); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if _, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=true WHERE id=$1::uuid`, receiver); err != nil {
+				t.Error(err)
+			}
+		})
+		list := intents(fmt.Sprintf("/api/tasks/%d/notifications", item.ID), reception)
+		if len(list) != 1 {
+			t.Fatalf("expected one notification, got %+v", list)
+		}
+		notice := list[0]
+		for i := 1; i <= 3; i++ {
+			key := fmt.Sprintf("criterion-failure-%d", i)
+			notice = attempt(notice, "failed", key, 201)
+			if replay := attempt(notice, "failed", key, 200); replay.Attempts != i {
+				t.Fatalf("duplicate failure counted twice: %+v", replay)
+			}
+		}
+		current := taskList(fmt.Sprintf("/api/tasks?taskId=%d", item.ID), reception)
+		list = intents(fmt.Sprintf("/api/tasks/%d/notifications", item.ID), reception)
+		if len(current) != 1 || current[0].Status != "open" || current[0].OwnerStaffID != owner || current[0].PendingOwnerID == nil || *current[0].PendingOwnerID != receiver || current[0].EscalationStaffID == nil || *current[0].EscalationStaffID != escalator || current[0].Version != item.Version {
+			t.Fatalf("accountability changed after delivery failures: %+v", current)
+		}
+		if len(list) != 1 || list[0].State != "review" || list[0].Attempts != 3 {
+			t.Fatalf("failure did not produce exactly one review item: %+v", list)
+		}
+		for _, token := range []string{reception, escalatorTok} {
+			matches := 0
+			for _, entry := range intents("/api/task-notification-review", token) {
+				if entry.ID == notice.ID {
+					matches++
+				}
+			}
+			if matches != 1 {
+				t.Fatalf("owner or escalation contact cannot see the review exactly once: %d", matches)
+			}
+		}
+		var events, reports int
+		if err := db.QueryRow(ctx, `SELECT count(*) FROM work_task_events WHERE task_id=$1`, item.ID).Scan(&events); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow(ctx, `SELECT count(*) FROM task_notification_attempts WHERE intent_id=$1`, notice.ID).Scan(&reports); err != nil {
+			t.Fatal(err)
+		}
+		if events != item.Version || reports != 3 {
+			t.Fatalf("duplicate reports created business effects: events=%d version=%d reports=%d", events, item.Version, reports)
+		}
+
+		// Exercise the actual inbox worker on a separate offered task while the
+		// receiver is disabled, rather than simulating its delivery reports.
+		workerTask := newTask("criterion-worker", escalator, future)
+		// Offer creation checks eligibility, so temporarily restore the receiver.
+		if _, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=true WHERE id=$1::uuid`, receiver); err != nil {
+			t.Fatal(err)
+		}
+		workerTask = parse(act(workerTask, reception, "criterion-worker-offer", "handoff", fmt.Sprintf(`,"targetStaffId":%q`, receiver), 201))
+		if _, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=false WHERE id=$1::uuid`, receiver); err != nil {
+			t.Fatal(err)
+		}
+		workerNotices := intents(fmt.Sprintf("/api/tasks/%d/notifications", workerTask.ID), reception)
+		if len(workerNotices) != 1 {
+			t.Fatalf("expected one worker notification: %+v", workerNotices)
+		}
+		workerNotice := workerNotices[0]
+		for i := 1; i <= 3; i++ {
+			if _, err := db.Exec(ctx, `UPDATE task_notifications SET updated_at=clock_timestamp()-interval '1 minute' WHERE id=$1`, workerNotice.ID); err != nil {
+				t.Fatal(err)
+			}
+			for j := 0; j < 100 && workerNotice.Attempts < i; j++ {
+				processed, err := staff.deliverTaskInbox(ctx)
+				if err != nil || !processed {
+					t.Fatalf("worker attempt %d: processed=%v err=%v", i, processed, err)
+				}
+				workerNotice = intents(fmt.Sprintf("/api/tasks/%d/notifications", workerTask.ID), reception)[0]
+			}
+			if workerNotice.Attempts != i {
+				t.Fatalf("worker did not record attempt %d: %+v", i, workerNotice)
+			}
+		}
+		workerCurrent := taskList(fmt.Sprintf("/api/tasks?taskId=%d", workerTask.ID), reception)
+		var workerAttempts int
+		if err := db.QueryRow(ctx, `SELECT count(*) FROM task_inbox_delivery_attempts WHERE intent_id=$1 AND outcome='unavailable'`, workerNotice.ID).Scan(&workerAttempts); err != nil {
+			t.Fatal(err)
+		}
+		if len(workerCurrent) != 1 || workerCurrent[0].Status != "open" || workerCurrent[0].OwnerStaffID != owner || workerCurrent[0].PendingOwnerID == nil || *workerCurrent[0].PendingOwnerID != receiver || workerCurrent[0].EscalationStaffID == nil || *workerCurrent[0].EscalationStaffID != escalator || workerCurrent[0].Version != workerTask.Version || workerNotice.State != "review" || workerAttempts != 3 {
+			t.Fatalf("worker changed accountability or failed to preserve review: task=%+v notice=%+v attempts=%d", workerCurrent, workerNotice, workerAttempts)
+		}
+	})
 
 	// The history is complete and append-only.
 	var events []struct {

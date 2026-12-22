@@ -17,14 +17,18 @@ const words = (value: string) => value.replaceAll("_", " ");
 export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string; instance: string; csrf: string; onExpired: () => void }) {
   const { t } = useT();
   const keys = useRef(new Map<string, string>());
+  const refreshGeneration = useRef(0);
   const [status, setStatus] = useState("open");
   const [mine, setMine] = useState(true);
   const [overdue, setOverdue] = useState(false);
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
   const [tasks, setTasks] = useState<Task[] | null>(null);
+  const [tasksStale, setTasksStale] = useState(false);
   const [inbox, setInbox] = useState<Intent[]>([]);
   const [review, setReview] = useState<Intent[]>([]);
+  const [inboxError, setInboxError] = useState(false);
+  const [reviewError, setReviewError] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -51,48 +55,57 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
     if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? "Could not load tasks.");
     return response.json();
   }
+  async function refreshNotifications(generation: number, isActive: () => boolean = () => true) {
+    const [inboxResult, reviewResult] = await Promise.allSettled([
+      read<Intent[]>("/api/task-notifications"), read<Intent[]>("/api/task-notification-review"),
+    ]);
+    if (!isActive() || generation !== refreshGeneration.current) return;
+    if (inboxResult.status === "fulfilled") { setInbox(inboxResult.value); setInboxError(false); }
+    else setInboxError(true);
+    if (reviewResult.status === "fulfilled") { setReview(reviewResult.value); setReviewError(false); }
+    else setReviewError(true);
+  }
   async function load() {
+    const generation = ++refreshGeneration.current;
     setBusy(true); setError("");
     try {
-      const [list, mineIntents, reviewIntents] = await Promise.all([
-        read<Task[]>(`/api/tasks?status=${status}${mine ? "&mine=1" : ""}${overdue ? "&overdue=1" : ""}${search.trim() ? `&title=${encodeURIComponent(search.trim())}` : ""}`), read<Intent[]>("/api/task-notifications"), read<Intent[]>("/api/task-notification-review"),
+      const [list] = await Promise.allSettled([
+        read<Task[]>(`/api/tasks?status=${status}${mine ? "&mine=1" : ""}${overdue ? "&overdue=1" : ""}${search.trim() ? `&title=${encodeURIComponent(search.trim())}` : ""}`),
+        refreshNotifications(generation),
       ]);
-      setTasks(list); setInbox(mineIntents); setReview(reviewIntents); setAppliedSearch(search.trim());
-    } catch (failure) { setError(failure instanceof Error ? failure.message : "Could not load tasks."); }
+      if (list.status === "rejected") throw list.reason;
+      setTasks(list.value); setTasksStale(false); setAppliedSearch(search.trim());
+    } catch (failure) { setTasksStale(true); setError(failure instanceof Error ? failure.message : "Could not load tasks."); }
     finally { setBusy(false); }
   }
-  // Delivery is asynchronous, so refresh the inbox after the worklist is opened.
+  // Delivery and review can change asynchronously after the worklist is opened.
   useEffect(() => {
-    if (tasks === null) return;
+    if (tasks === null || busy) return;
     let active = true;
-    const refreshInbox = async () => {
-      try {
-        const response = await fetch("/api/task-notifications", { cache: "no-store" });
-        if (response.status === 401) { if (active) onExpired(); return; }
-        if (!response.ok) return;
-        const notifications = await response.json() as Intent[];
-        if (active) setInbox(notifications);
-      } catch {
-        // The existing inbox remains visible; Load tasks reports refresh errors.
-      }
-    };
-    const timer = window.setInterval(() => void refreshInbox(), 2000);
+    let refreshing = false;
+    const timer = window.setInterval(() => {
+      if (refreshing) return;
+      refreshing = true;
+      void refreshNotifications(refreshGeneration.current, () => active).finally(() => { refreshing = false; });
+    }, 2000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [tasks === null, onExpired]);
+  }, [tasks === null, onExpired, busy]);
 
   async function openNotificationTask(taskId: number) {
+    refreshGeneration.current++;
     setBusy(true); setError(""); setMessage("");
     try {
       const list = await read<Task[]>(`/api/tasks?taskId=${taskId}`);
       if (!list.length) throw new Error("This task is no longer available.");
-      setStatus(list[0].status); setMine(false); setOverdue(false); setSearch(""); setAppliedSearch(""); setTasks(list);
+      setStatus(list[0].status); setMine(false); setOverdue(false); setSearch(""); setAppliedSearch(""); setTasks(list); setTasksStale(false);
       setMessage("Showing the task linked to the notification. Load tasks to return to the worklist.");
-    } catch (failure) { setError(failure instanceof Error ? failure.message : "Could not load tasks."); }
+    } catch (failure) { setTasksStale(true); setError(failure instanceof Error ? failure.message : "Could not load tasks."); }
     finally { setBusy(false); }
   }
   // A retried identical request reuses its key and so cannot apply twice.
   async function send(path: string, body: object | null, success: string, reset: () => void, keyed = true) {
     if (busy) return;
+    refreshGeneration.current++;
     const signature = `${path} ${JSON.stringify(body)}`;
     const key = keys.current.get(signature) ?? crypto.randomUUID();
     keys.current.set(signature, key);
@@ -102,15 +115,22 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
       if (response.status === 401) { onExpired(); return; }
       if (!response.ok) {
         if (response.status >= 400 && response.status < 500) keys.current.delete(signature);
+        // A conflict may mean another staff member changed ownership or the
+        // task version. Keep the last known accountability visible, but do
+        // not offer further task actions until the worklist is refreshed.
+        if (response.status === 409 && /^\/api\/tasks\/\d+\/actions$/.test(path)) setTasksStale(true);
         throw new Error((await response.json().catch(() => null))?.error ?? "The result is unknown. Submit the same request again to confirm it.");
       }
       keys.current.delete(signature); reset(); setMessage(success);
       try {
-      const [list, mineIntents, reviewIntents] = await Promise.all([
-        read<Task[]>(`/api/tasks?status=${status}${mine ? "&mine=1" : ""}${overdue ? "&overdue=1" : ""}${appliedSearch ? `&title=${encodeURIComponent(appliedSearch)}` : ""}`), read<Intent[]>("/api/task-notifications"), read<Intent[]>("/api/task-notification-review"),
-      ]);
-      setTasks(list); setInbox(mineIntents); setReview(reviewIntents);
+        const [list] = await Promise.allSettled([
+          read<Task[]>(`/api/tasks?status=${status}${mine ? "&mine=1" : ""}${overdue ? "&overdue=1" : ""}${appliedSearch ? `&title=${encodeURIComponent(appliedSearch)}` : ""}`),
+          refreshNotifications(refreshGeneration.current),
+        ]);
+        if (list.status === "rejected") throw list.reason;
+        setTasks(list.value); setTasksStale(false);
       } catch {
+        setTasksStale(true);
         setError("The action succeeded, but the task list could not be refreshed. Load tasks to see the latest state.");
       }
     } catch (failure) { setError(failure instanceof Error ? failure.message : "The result is unknown. Submit the same request again."); }
@@ -156,6 +176,7 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
     {error && <p role="alert">{t(error)}</p>}{message && <p role="status">{t(message)}</p>}
     {!tasks && !busy && <p>Choose filters and select Load tasks to view your work and notifications.</p>}
     {tasks && <>
+      {tasksStale && <p role="status">The task list may be out of date. Load tasks to restore task actions.</p>}
       <p className="help">The selected colleague and note apply to the task action you choose below. Results show up to 200 tasks.</p>
       <label>{t("Note (required to complete or cancel)")} <input value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} /></label>
       <PersonSelect label={t("Colleague for handoff or escalation")} value={receiver} onChange={setReceiver} people={people} exclude={staffId} emptyLabel={t("Choose a colleague")} />
@@ -165,8 +186,8 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
           {task.visit && <span> · {t("Visit")}: {patientLabel(task.visit)} · {t(services[task.visit.service as keyof typeof services] ?? task.visit.service)} · {clock ? clock.event(new Date(task.visit.startsAt)) : new Date(task.visit.startsAt).toISOString()} · {t(words(task.visit.status))}</span>}
           {" "}· {t("owner")} {owner ? t("you") : nameOf(task.ownerStaffId)} · {t("escalation contact")} {task.escalationStaffId ? nameOf(task.escalationStaffId) : t("none")}{task.pendingOwnerId && <> · {t("offered to")} {offered ? t("you") : nameOf(task.pendingOwnerId)}</>}{task.escalatedAt && <> · {t("escalated")}</>}{task.evidence && <> · {task.evidence}</>}
           <TaskHistory taskId={task.id} nameOf={nameOf} onExpired={onExpired} />
-          <TaskEvidence taskId={task.id} canUpload={owner && open} instance={instance} csrf={csrf} onExpired={onExpired} />
-          {open && <>
+          <TaskEvidence taskId={task.id} canUpload={owner && open && !tasksStale && !busy} instance={instance} csrf={csrf} onExpired={onExpired} />
+          {open && <fieldset disabled={tasksStale} aria-label={`Actions for ${task.title}`}>
             {owner && !task.pendingOwnerId && <button className="secondary" disabled={busy || !receiver.trim()} onClick={() => act(task, "handoff", "Handoff offered. You stay accountable until it is accepted.", { targetStaffId: receiver.trim() })}>{t("Offer handoff")}</button>}
             {owner && task.pendingOwnerId && <button className="secondary" disabled={busy} onClick={() => act(task, "withdraw", "Offer withdrawn.")}>{t("Withdraw offer")}</button>}
             {offered && <><button disabled={busy} onClick={() => act(task, "accept", "Task accepted. You are now accountable.")}>{t("Accept")}</button><button className="secondary" disabled={busy} onClick={() => act(task, "decline", "Offer declined.")}>{t("Decline")}</button></>}
@@ -174,16 +195,18 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
             {owner && (task.overdue || task.pendingOwnerId) && task.escalationStaffId && !task.escalatedAt && <button className="secondary" disabled={busy} onClick={() => act(task, "escalate", "Escalation recorded for the contact.")}>{t("Escalate")}</button>}
             {owner && <button aria-label={`Complete task: ${task.title}`} disabled={busy || !note.trim()} onClick={() => act(task, "complete", "Task completed.")}>{t("Complete")}</button>}
             {(owner || task.originStaffId === staffId) && <button aria-label={`Cancel task: ${task.title}`} className="secondary" disabled={busy || !note.trim()} onClick={() => { if (window.confirm(t("Cancel \"{title}\"?", { title: task.title }))) act(task, "cancel", "Task cancelled."); }}>{t("Cancel task")}</button>}
-          </>}
+          </fieldset>}
         </li>; })}</ul>}
       <h3>{t("Notification intents for you")}</h3>
-      {inbox.length === 0 ? <p>{t("None waiting.")}</p> : <ul>{inbox.map((item) => <li key={item.id}>{t("Task")} {item.taskId} · {t(words(item.purpose))} · {t(item.state)}
+      {inboxError && <p role="status">Notifications could not be refreshed. This list may be out of date; select Load tasks to retry.</p>}
+      {inbox.length === 0 ? <p>{inboxError ? "Notification status is unavailable." : t("None waiting.")}</p> : <ul>{inbox.map((item) => <li key={item.id}>{t("Task")} {item.taskId} · {t(words(item.purpose))} · {t(item.state)}
         <button type="button" className="secondary" disabled={busy} onClick={() => void openNotificationTask(item.taskId)}>{t("Show task")}</button>
-        <button className="secondary" disabled={busy || item.state === "review"} onClick={() => void send(`/api/task-notifications/${item.id}/acknowledge`, null, "Acknowledged.", () => {}, false)}>{t("Acknowledge")}</button></li>)}</ul>}
+        <button className="secondary" disabled={busy || inboxError || item.state !== "delivered"} onClick={() => void send(`/api/task-notifications/${item.id}/acknowledge`, null, "Acknowledged.", () => {}, false)}>{item.state === "acknowledged" ? "Acknowledged" : t("Acknowledge")}</button></li>)}</ul>}
       <h3>{t("Notifications waiting for your review")}</h3>
-      {review.length === 0 ? <p>{t("None waiting.")}</p> : <ul>{review.map((item) => <li key={item.id}>{t("Task")} {item.taskId} · {t(words(item.purpose))} · {t("{n} failed attempts", { n: item.attempts })}
+      {reviewError && <p role="status">Notification review could not be refreshed. This list may be out of date; select Load tasks to retry.</p>}
+      {review.length === 0 ? <p>{reviewError ? "Review status is unavailable." : t("None waiting.")}</p> : <ul>{review.map((item) => <li key={item.id}>{t("Task")} {item.taskId} · {t(words(item.purpose))} · {t("{n} failed attempts", { n: item.attempts })}
         <button type="button" className="secondary" disabled={busy} onClick={() => void openNotificationTask(item.taskId)}>{t("Show task")}</button>
-        <button disabled={busy} onClick={() => void send(`/api/task-notifications/${item.id}/requeue`, { reviewCycle: item.reviewCycle }, "Requeued for a fresh run of attempts.", () => {})}>{t("Requeue")}</button></li>)}</ul>}
+        <button disabled={busy || reviewError} onClick={() => void send(`/api/task-notifications/${item.id}/requeue`, { reviewCycle: item.reviewCycle }, "Requeued for a fresh run of attempts.", () => {})}>{t("Requeue")}</button></li>)}</ul>}
     </>}
   </section>;
 }
