@@ -342,6 +342,15 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     const replayReport = await api.post(baseURL + `/api/task-notifications/${handoff.id}/attempts`, report);
     assert.equal(replayReport.status(), 200);
     assert.deepEqual(await replayReport.json(), await firstReport.json());
+    const afterReplay = await (await api.get(baseURL + `/api/tasks?taskId=${currentTask.id}`)).json();
+    assert.equal(afterReplay.length, 1);
+    assert.equal(afterReplay[0].version, currentTask.version);
+    assert.equal(afterReplay[0].status, "open");
+    assert.equal(afterReplay[0].ownerStaffId, currentTask.ownerStaffId);
+    assert.equal(afterReplay[0].pendingOwnerId, currentTask.pendingOwnerId);
+    assert.equal(afterReplay[0].escalationStaffId, currentTask.escalationStaffId);
+    const afterReplayIntents = await (await api.get(baseURL + `/api/tasks/${currentTask.id}/notifications`)).json();
+    assert.equal(afterReplayIntents.filter(item => item.purpose === "handoff_offered").length, 1);
     await page.getByRole("button", { name: "Load tasks" }).click();
     await task.getByText("owner you").waitFor();
     await task.getByText(/offered to Second demo receptionist/).waitFor();
