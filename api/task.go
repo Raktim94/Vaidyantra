@@ -15,6 +15,13 @@ import (
 
 const maxNotificationAttempts = 3
 
+// Defaults apply only when a creator omits a due time. Explicit due times and
+// already-created tasks retain their original deadline.
+var taskDueDefaults = map[string]time.Duration{
+	"callback": 4 * time.Hour, "handoff": time.Hour,
+	"follow_up": 24 * time.Hour, "other": 24 * time.Hour,
+}
+
 type workTask struct {
 	ID                int64      `json:"id"`
 	Kind              string     `json:"kind"`
@@ -78,7 +85,11 @@ func (a app) createTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.Title = strings.TrimSpace(input.Title)
-	due, perr := time.Parse(time.RFC3339, input.DueAt)
+	var due time.Time
+	var perr error
+	if input.DueAt != "" {
+		due, perr = time.Parse(time.RFC3339, input.DueAt)
+	}
 	switch {
 	case instance == "" || !requestKey.MatchString(key):
 		problem(w, 400, "Select the current database and provide a request key.")
@@ -99,9 +110,35 @@ func (a app) createTask(w http.ResponseWriter, r *http.Request) {
 	actor := requestStaffPrincipal(r).StaffID
 	saved, err := scanTask(tx.QueryRow(ctx, `SELECT `+taskColumns+` FROM work_tasks t WHERE t.instance_id=$1::text::uuid AND t.origin_staff_id=$2::text::uuid AND t.request_key=$3`, instance, actor, key))
 	if err == nil {
-		same := saved.Kind == input.Kind && saved.Title == input.Title && saved.DueAt.Equal(due) &&
+		var originalEscalation *string
+		var hasSnapshot bool
+		if err = tx.QueryRow(ctx, `SELECT creation_request IS NOT NULL, creation_request->>'escalationStaffId' FROM work_task_events WHERE task_id=$1 AND version=1 AND action='created'`, saved.ID).Scan(&hasSnapshot, &originalEscalation); err != nil {
+			databaseError(w, err)
+			return
+		}
+		if !hasSnapshot {
+			// Legacy events did not retain the initial contact; after an escalation
+			// change, reject replay rather than accept a request we cannot verify.
+			var changed bool
+			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM work_task_events WHERE task_id=$1 AND action='escalation_changed')`, saved.ID).Scan(&changed); err != nil {
+				databaseError(w, err)
+				return
+			}
+			if changed {
+				problem(w, 409, "The original escalation contact for this older task cannot be verified.")
+				return
+			}
+			originalEscalation = saved.EscalationStaffID
+		}
+		var originalDue *string
+		if err = tx.QueryRow(ctx, `SELECT creation_request->>'dueAt' FROM work_task_events WHERE task_id=$1 AND version=1`, saved.ID).Scan(&originalDue); err != nil {
+			databaseError(w, err)
+			return
+		}
+		sameDue := (input.DueAt == "" && originalDue != nil && *originalDue == "") || (input.DueAt != "" && (originalDue == nil || *originalDue != "") && saved.DueAt.Equal(due))
+		same := saved.Kind == input.Kind && saved.Title == input.Title && sameDue &&
 			(saved.AppointmentID == nil) == (input.AppointmentID == nil) && (saved.AppointmentID == nil || *saved.AppointmentID == *input.AppointmentID) &&
-			(saved.EscalationStaffID == nil) == (input.EscalationStaffID == nil) && (saved.EscalationStaffID == nil || *saved.EscalationStaffID == *input.EscalationStaffID)
+			(originalEscalation == nil) == (input.EscalationStaffID == nil) && (originalEscalation == nil || *originalEscalation == *input.EscalationStaffID)
 		if !same {
 			problem(w, 409, "This task key was already used for different details.")
 			return
@@ -135,11 +172,20 @@ func (a app) createTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if input.DueAt == "" {
+		minutes := int(taskDueDefaults[input.Kind] / time.Minute)
+		err = tx.QueryRow(ctx, `SELECT minutes FROM task_due_policies WHERE instance_id=$1::uuid AND kind=$2 ORDER BY id DESC LIMIT 1`, instance, input.Kind).Scan(&minutes)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			databaseError(w, err)
+			return
+		}
+		due = time.Now().UTC().Add(time.Duration(minutes) * time.Minute)
+	}
 	created, err := scanTask(tx.QueryRow(ctx, `WITH t AS (INSERT INTO work_tasks(kind,title,appointment_id,origin_staff_id,owner_staff_id,escalation_staff_id,due_at,instance_id,request_key)
  VALUES($1,$2,$3,$4::text::uuid,$4::text::uuid,$5::text::uuid,$6,$7::text::uuid,$8) RETURNING *) SELECT `+taskColumns+` FROM t`,
 		input.Kind, input.Title, input.AppointmentID, actor, input.EscalationStaffID, due, instance, key))
 	if err == nil {
-		_, err = tx.Exec(ctx, `INSERT INTO work_task_events(task_id,version,action,actor_staff_id,instance_id,request_key) VALUES($1,1,'created',$2::text::uuid,$3::text::uuid,$4)`, created.ID, actor, instance, key)
+		_, err = tx.Exec(ctx, `INSERT INTO work_task_events(task_id,version,action,actor_staff_id,instance_id,request_key,creation_request) VALUES($1,1,'created',$2::text::uuid,$3::text::uuid,$4,jsonb_build_object('escalationStaffId',$5::text,'dueAt',$6::text))`, created.ID, actor, instance, key, input.EscalationStaffID, input.DueAt)
 	}
 	if err != nil {
 		databaseError(w, err)
@@ -265,12 +311,13 @@ func (a app) changeTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var priorTask int64
+	var priorVersion int
 	var priorEvent, priorNote string
 	var priorTarget *string
-	err = tx.QueryRow(ctx, `SELECT task_id,action,note,target_staff_id::text FROM work_task_events WHERE instance_id=$1::text::uuid AND actor_staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).
-		Scan(&priorTask, &priorEvent, &priorNote, &priorTarget)
+	err = tx.QueryRow(ctx, `SELECT task_id,version,action,note,target_staff_id::text FROM work_task_events WHERE instance_id=$1::text::uuid AND actor_staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).
+		Scan(&priorTask, &priorVersion, &priorEvent, &priorNote, &priorTarget)
 	if err == nil {
-		if priorTask != id || priorEvent != event || priorNote != input.Note || (input.TargetStaffID != "" && (priorTarget == nil || *priorTarget != input.TargetStaffID)) {
+		if priorTask != id || priorVersion != input.ExpectedVersion+1 || priorEvent != event || priorNote != input.Note || (input.TargetStaffID != "" && (priorTarget == nil || *priorTarget != input.TargetStaffID)) {
 			problem(w, 409, "This task key was already used for different details.")
 			return
 		}
@@ -372,15 +419,8 @@ func (a app) changeTask(w http.ResponseWriter, r *http.Request) {
 			problem(w, 409, "This task has no escalation contact left to notify.")
 			return
 		}
-		ok, eerr := eligibleReceiver(ctx, tx, *cur.EscalationStaffID)
-		if eerr != nil {
-			databaseError(w, eerr)
-			return
-		}
-		if !ok {
-			problem(w, 409, "The escalation contact is not available. Escalation cannot be recorded.")
-			return
-		}
+		// The intent must survive an unavailable contact; the delivery worker
+		// retries and routes exhausted attempts to the owned review queue.
 		now := time.Now()
 		escalated, target, intentRecipient, intentPurpose = &now, cur.EscalationStaffID, *cur.EscalationStaffID, "escalated"
 	case "complete":
@@ -458,7 +498,7 @@ func (a app) taskEvents(w http.ResponseWriter, r *http.Request) {
 		TaskID     int64     `json:"taskId"`
 		Version    int       `json:"version"`
 		Action     string    `json:"action"`
-		ActorID    string    `json:"actorId"`
+		ActorID    *string   `json:"actorId"`
 		TargetID   *string   `json:"targetId"`
 		Note       string    `json:"note"`
 		RecordedAt time.Time `json:"recordedAt"`
@@ -509,7 +549,7 @@ func (a app) taskNotifications(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a app) myNotifications(w http.ResponseWriter, r *http.Request) {
-	a.queryIntents(w, r, `n.recipient_staff_id::text=$1 AND n.state NOT IN ('actioned','cancelled')`, requestStaffPrincipal(r).StaffID)
+	a.queryIntents(w, r, `n.recipient_staff_id::text=$1 AND n.state IN ('delivered','acknowledged')`, requestStaffPrincipal(r).StaffID)
 }
 
 // Notifications that exhausted their retries wait with the task's accountable
@@ -764,6 +804,10 @@ func (a app) touchIntent(w http.ResponseWriter, r *http.Request, action string) 
 		}
 		if n.State == "review" {
 			problem(w, 409, "This notification is waiting for its owner to review it.")
+			return
+		}
+		if n.State != "delivered" {
+			problem(w, 409, "This notification has not been delivered yet.")
 			return
 		}
 		n.State = "acknowledged"

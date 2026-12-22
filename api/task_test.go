@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -89,6 +90,33 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 		}
 		return parse(call("POST", "/api/tasks", fmt.Sprintf(`{"kind":"callback","title":"Call back about a moved visit","dueAt":%q,"escalationStaffId":%s}`, due, esc), reception, key, 201))
 	}
+	// Publication requires a scheduling grant, is idempotent, and changes only
+	// future implicit deadlines. Explicit deadlines and replay remain stable.
+	policyPath := "/api/task-due-policies"
+	call("POST", policyPath, `{"kind":"callback","minutes":7}`, reception, "policy-denied", 403)
+	call("POST", policyPath, `{"kind":"callback","minutes":0}`, admin, "policy-invalid", 400)
+	call("POST", policyPath, `{"kind":"callback","minutes":7}`, admin, "policy-seven", 201)
+	call("POST", policyPath, `{"kind":"callback","minutes":7}`, admin, "policy-seven", 200)
+	call("POST", policyPath, `{"kind":"callback","minutes":8}`, admin, "policy-seven", 409)
+	implicitBody := `{"kind":"callback","title":"Policy deadline"}`
+	beforePolicyTask := time.Now()
+	policyTask := parse(call("POST", "/api/tasks", implicitBody, reception, "policy-task", 201))
+	if policyTask.DueAt.Before(beforePolicyTask.Add(6*time.Minute)) || policyTask.DueAt.After(time.Now().Add(8*time.Minute)) {
+		t.Fatalf("unexpected policy deadline: %v", policyTask.DueAt)
+	}
+	call("POST", policyPath, `{"kind":"callback","minutes":240}`, admin, "policy-restore", 201)
+	replayed := parse(call("POST", "/api/tasks", implicitBody, reception, "policy-task", 200))
+	if replayed.ID != policyTask.ID || !replayed.DueAt.Equal(policyTask.DueAt) {
+		t.Fatal("policy change altered replayed task")
+	}
+
+	closePath := fmt.Sprintf("/api/tasks/%d/actions", policyTask.ID)
+	closeBody := fmt.Sprintf(`{"action":"cancel","expectedVersion":%d,"note":"Fixture complete"}`, policyTask.Version)
+	closed := call("POST", closePath, closeBody, reception, "policy-task-close", 201)
+	if replay := call("POST", closePath, closeBody, reception, "policy-task-close", 200); replay != closed {
+		t.Fatal("task cancellation replay changed")
+	}
+
 	act := func(task workTask, token, key, action, extra string, want int) string {
 		t.Helper()
 		return call("POST", fmt.Sprintf("/api/tasks/%d/actions", task.ID), fmt.Sprintf(`{"action":%q,"expectedVersion":%d%s}`, action, task.Version, extra), token, key, want)
@@ -119,6 +147,68 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	}
 	call("POST", "/api/tasks", fmt.Sprintf(`{"kind":"callback","title":"Another","dueAt":%q}`, future), reception, "t-1", 409)
 	task := parse(first)
+	// Evidence is immutable and retry-safe, and does not change ownership or status.
+	evidencePath := fmt.Sprintf("/api/tasks/%d/evidence", task.ID)
+	upload := func(token, key, title, content string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest("POST", evidencePath, strings.NewReader(content)).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/pdf")
+		r.Header.Set("X-Attachment-Title", title)
+		r.Header.Set("Demo-Instance", instance)
+		r.Header.Set("Idempotency-Key", key)
+		r.Header.Set("X-CSRF-Token", csrfToken(token))
+		r.AddCookie(staffSessionCookie(token))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("evidence upload got %d want %d: %s", w.Code, want, w.Body)
+		}
+		return w.Body.String()
+	}
+	upload(receiverTok, "evidence-forbidden", "Proof", "%PDF-synthetic", 403)
+	upload(reception, "evidence-invalid", "Proof", "not a PDF", 400)
+	firstEvidence := upload(reception, "evidence-one", "Proof", "%PDF-synthetic", 201)
+	if replay := upload(reception, "evidence-one", "Proof", "%PDF-synthetic", 200); replay != firstEvidence {
+		t.Fatal("evidence replay changed")
+	}
+	upload(reception, "evidence-one", "Changed", "%PDF-synthetic", 409)
+	upload(reception, "evidence-oversize", "Proof", "%PDF-"+strings.Repeat("x", maxTaskEvidenceSize), 413)
+	concurrentStatuses := make(chan int, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			r := httptest.NewRequest("POST", evidencePath, strings.NewReader("%PDF-concurrent")).WithContext(ctx)
+			r.Header.Set("Content-Type", "application/pdf")
+			r.Header.Set("X-Attachment-Title", "Concurrent")
+			r.Header.Set("Demo-Instance", instance)
+			r.Header.Set("Idempotency-Key", "evidence-concurrent")
+			r.Header.Set("X-CSRF-Token", csrfToken(reception))
+			r.AddCookie(staffSessionCookie(reception))
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			concurrentStatuses <- w.Code
+		}()
+	}
+	firstStatus, secondStatus := <-concurrentStatuses, <-concurrentStatuses
+	if !((firstStatus == 201 && secondStatus == 200) || (firstStatus == 200 && secondStatus == 201)) {
+		t.Fatalf("concurrent evidence replay: %d and %d", firstStatus, secondStatus)
+	}
+	var evidenceCount int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM task_evidence_attachments WHERE task_id=$1 AND request_key='evidence-concurrent'`, task.ID).Scan(&evidenceCount); err != nil || evidenceCount != 1 {
+		t.Fatalf("concurrent evidence count=%d err=%v", evidenceCount, err)
+	}
+	var evidence struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(firstEvidence), &evidence); err != nil {
+		t.Fatal(err)
+	}
+	if body := call("GET", fmt.Sprintf("%s/%d", evidencePath, evidence.ID), "", reception, "", 200); body != "%PDF-synthetic" {
+		t.Fatalf("incorrect evidence content: %q", body)
+	}
+	call("GET", fmt.Sprintf("%s/%d", evidencePath, evidence.ID+1000000), "", reception, "", 404)
+	if _, err := db.Exec(ctx, `UPDATE task_evidence_attachments SET title='changed' WHERE id=$1`, evidence.ID); err == nil {
+		t.Fatal("evidence was mutable")
+	}
 	if found := taskList("/api/tasks?title=MOVED", reception); len(found) != 1 || found[0].ID != task.ID {
 		t.Fatalf("case-insensitive task title search: %+v", found)
 	}
@@ -159,6 +249,9 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 		t.Fatal("handoff replay changed")
 	}
 	act(task, reception, "t-h-1", "handoff", fmt.Sprintf(`,"targetStaffId":%q`, escalator), 409)
+	changedVersion := task
+	changedVersion.Version++
+	act(changedVersion, reception, "t-h-1", "handoff", fmt.Sprintf(`,"targetStaffId":%q`, receiver), 409)
 	task = parse(offered)
 	if task.OwnerStaffID != owner || task.PendingOwnerID == nil || *task.PendingOwnerID != receiver || task.Version != 2 {
 		t.Fatalf("offer %+v", task)
@@ -168,12 +261,13 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	if len(queued) != 1 || queued[0].State != "queued" || queued[0].RecipientID != receiver || queued[0].Purpose != "handoff_offered" {
 		t.Fatalf("intent %+v", queued)
 	}
-	if mine := intents("/api/task-notifications", receiverTok); len(mine) != 1 {
-		t.Fatalf("recipient inbox %+v", mine)
+	if mine := intents("/api/task-notifications", receiverTok); len(mine) != 0 {
+		t.Fatalf("undelivered intent appeared in recipient inbox: %+v", mine)
 	}
 
 	// Delivery trouble never closes or moves the work.
 	n := queued[0]
+	call("POST", fmt.Sprintf("/api/task-notifications/%d/acknowledge", n.ID), "", receiverTok, "", 409)
 	call("POST", fmt.Sprintf("/api/task-notifications/%d/attempts", n.ID), fmt.Sprintf(`{"outcome":"delivered","reviewCycle":%d}`, n.ReviewCycle), receiverTok, "n-unauthorized", 403)
 	if current := intents(fmt.Sprintf("/api/tasks/%d/notifications", task.ID), reception); len(current) != 1 || current[0].State != "queued" {
 		t.Fatalf("unauthorized report changed notification: %+v", current)
@@ -262,6 +356,8 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	act(task, reception, "t-esc-cant", "accept", ``, 403)
 	// The escalation contact acknowledges, which is not the same as taking the work.
 	var ack notificationIntent
+	escalationIntent := intents(fmt.Sprintf("/api/tasks/%d/notifications", task.ID), reception)[1]
+	attempt(escalationIntent, "delivered", "n-esc-delivered", 201)
 	escIntent := intents("/api/task-notifications", escalatorTok)
 	if len(escIntent) != 1 {
 		t.Fatalf("escalator inbox %+v", escIntent)
@@ -300,6 +396,8 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	act(task, reception, "t-c-former", "complete", `,"note":"done"`, 403)
 	act(task, escalatorTok, "t-c-blank", "complete", ``, 400)
 	done := parse(act(task, escalatorTok, "t-c-1", "complete", `,"note":"Patient reached and rebooked."`, 201))
+	upload(escalatorTok, "evidence-closed", "Proof", "%PDF-synthetic", 409)
+	upload(reception, "evidence-one", "Proof", "%PDF-synthetic", 200)
 	if done.Status != "completed" || done.Evidence == nil || *done.Evidence != "Patient reached and rebooked." {
 		t.Fatalf("completed %+v", done)
 	}
@@ -357,6 +455,14 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	act(recovery, receiverTok, "t-recovery-denied", "change_escalation", extra, 403)
 	old := recovery
 	recovery = parse(act(recovery, reception, "t-recovery-change", "change_escalation", extra, 201))
+	// Creation retries compare the original request, not the mutable contact.
+	replayBody := fmt.Sprintf(`{"kind":"callback","title":"Call back about a moved visit","dueAt":%q,"escalationStaffId":%q}`, past, escalator)
+	replay := parse(call("POST", "/api/tasks", replayBody, reception, "t-recovery", 200))
+	if replay.ID != recovery.ID || replay.EscalationStaffID == nil || *replay.EscalationStaffID != receiver {
+		t.Fatalf("creation replay returned wrong current task: %+v", replay)
+	}
+	changedBody := fmt.Sprintf(`{"kind":"callback","title":"Call back about a moved visit","dueAt":%q,"escalationStaffId":%q}`, past, receiver)
+	call("POST", "/api/tasks", changedBody, reception, "t-recovery", 409)
 	act(old, reception, "t-recovery-change", "change_escalation", extra, 200)
 	act(old, reception, "t-recovery-stale", "change_escalation", extra, 409)
 	if recovery.OwnerStaffID != owner || recovery.EscalatedAt != nil || recovery.EscalationStaffID == nil || *recovery.EscalationStaffID != receiver {
@@ -368,6 +474,195 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	recovery = parse(act(recovery, reception, "t-recovery-new-esc", "escalate", ``, 201))
 	if got := intents(fmt.Sprintf("/api/tasks/%d/notifications", recovery.ID), reception); len(got) != 2 || got[1].RecipientID != receiver || got[1].State != "queued" {
 		t.Fatalf("replacement intent %+v", got)
+	}
+
+	// Unavailable recipients exhaust bounded in-app delivery retries without
+	// changing ownership. Requeue starts a new cycle and delivers only once.
+	delivery := intents(fmt.Sprintf("/api/tasks/%d/notifications", recovery.ID), reception)[1]
+	if _, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=false WHERE id=$1::uuid`, receiver); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 3; i++ {
+		if _, err := db.Exec(ctx, `UPDATE task_notifications SET updated_at=clock_timestamp()-interval '1 minute' WHERE id=$1`, delivery.ID); err != nil {
+			t.Fatal(err)
+		}
+		for j := 0; j < 50; j++ {
+			processed, err := staff.deliverTaskInbox(ctx)
+			if err != nil || !processed {
+				t.Fatalf("delivery worker: processed=%v err=%v", processed, err)
+			}
+			delivery = intents(fmt.Sprintf("/api/tasks/%d/notifications", recovery.ID), reception)[1]
+			if delivery.Attempts == i {
+				break
+			}
+		}
+		if delivery.Attempts != i {
+			t.Fatalf("attempt %d: %+v", i, delivery)
+		}
+	}
+	if delivery.State != "review" || taskList(fmt.Sprintf("/api/tasks?taskId=%d", recovery.ID), reception)[0].OwnerStaffID != owner {
+		t.Fatalf("failed delivery changed ownership or missed review: %+v", delivery)
+	}
+	if _, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=true WHERE id=$1::uuid`, receiver); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", fmt.Sprintf("/api/task-notifications/%d/requeue", delivery.ID), fmt.Sprintf(`{"reviewCycle":%d}`, delivery.ReviewCycle), reception, "worker-requeue", 200)
+	if _, err := db.Exec(ctx, `UPDATE task_notifications SET updated_at=clock_timestamp()-interval '1 minute' WHERE id=$1`, delivery.ID); err != nil {
+		t.Fatal(err)
+	}
+	for j := 0; j < 50; j++ {
+		processed, err := staff.deliverTaskInbox(ctx)
+		if err != nil || !processed {
+			t.Fatalf("requeued delivery: processed=%v err=%v", processed, err)
+		}
+		delivery = intents(fmt.Sprintf("/api/tasks/%d/notifications", recovery.ID), reception)[1]
+		if delivery.State == "delivered" {
+			break
+		}
+	}
+	var delivered int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM task_inbox_delivery_attempts WHERE intent_id=$1 AND outcome='delivered'`, delivery.ID).Scan(&delivered); err != nil || delivery.State != "delivered" || delivered != 1 {
+		t.Fatalf("in-app delivery: %+v, count=%d, err=%v", delivery, delivered, err)
+	}
+
+	// Multiple delivery workers must not duplicate an inbox delivery or alter
+	// accountability, even when they pick up the same pending offer.
+	concurrent := newTask("t-worker-race", escalator, future)
+	concurrent = parse(act(concurrent, reception, "t-worker-race-offer", "handoff", fmt.Sprintf(`,"targetStaffId":%q`, receiver), 201))
+	raceIntent := intents(fmt.Sprintf("/api/tasks/%d/notifications", concurrent.ID), reception)[0]
+	if _, err := db.Exec(ctx, `UPDATE task_notifications SET updated_at=clock_timestamp()-interval '1 minute' WHERE id=$1`, raceIntent.ID); err != nil {
+		t.Fatal(err)
+	}
+	var deliveryWorkers sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		deliveryWorkers.Add(1)
+		go func() {
+			defer deliveryWorkers.Done()
+			for j := 0; j < 50; j++ {
+				processed, err := staff.deliverTaskInbox(ctx)
+				if err != nil {
+					t.Errorf("concurrent delivery: %v", err)
+					return
+				}
+				if !processed {
+					return
+				}
+			}
+		}()
+	}
+	deliveryWorkers.Wait()
+	raceCurrent := taskList(fmt.Sprintf("/api/tasks?taskId=%d", concurrent.ID), reception)[0]
+	raceIntent = intents(fmt.Sprintf("/api/tasks/%d/notifications", concurrent.ID), reception)[0]
+	var raceDeliveries int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM task_inbox_delivery_attempts WHERE intent_id=$1 AND outcome='delivered'`, raceIntent.ID).Scan(&raceDeliveries); err != nil || raceDeliveries != 1 || raceIntent.State != "delivered" || raceCurrent.Status != "open" || raceCurrent.OwnerStaffID != owner || raceCurrent.PendingOwnerID == nil || *raceCurrent.PendingOwnerID != receiver {
+		t.Fatalf("concurrent delivery changed work or duplicated delivery: task=%+v intent=%+v count=%d err=%v", raceCurrent, raceIntent, raceDeliveries, err)
+	}
+
+	// Default deadlines are calculated once; an identical retry must not extend them.
+	defaultBody := `{"kind":"handoff","title":"Default deadline"}`
+	before := time.Now()
+	defaultTask := parse(call("POST", "/api/tasks", defaultBody, reception, "t-default-due", 201))
+	if defaultTask.DueAt.Before(before.Add(59*time.Minute)) || defaultTask.DueAt.After(time.Now().Add(61*time.Minute)) {
+		t.Fatalf("unexpected default deadline: %v", defaultTask.DueAt)
+	}
+	if replay := parse(call("POST", "/api/tasks", defaultBody, reception, "t-default-due", 200)); !replay.DueAt.Equal(defaultTask.DueAt) {
+		t.Fatal("retry changed default deadline")
+	}
+	call("POST", "/api/tasks", fmt.Sprintf(`{"kind":"handoff","title":"Default deadline","dueAt":%q}`, defaultTask.DueAt.Format(time.RFC3339Nano)), reception, "t-default-due", 409)
+
+	// Concurrent retries of one creation key produce one task and a successful
+	// replay for every caller, including when the deadline is defaulted.
+	const createRaceBody = `{"kind":"callback","title":"Concurrent creation"}`
+	var createWorkers sync.WaitGroup
+	type createResult struct {
+		status int
+		body   string
+	}
+	results := make(chan createResult, 8)
+	for i := 0; i < cap(results); i++ {
+		createWorkers.Add(1)
+		go func() {
+			defer createWorkers.Done()
+			r := httptest.NewRequest("POST", "/api/tasks", strings.NewReader(createRaceBody)).WithContext(ctx)
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Demo-Instance", instance)
+			r.Header.Set("Idempotency-Key", "t-concurrent-create")
+			r.Header.Set("X-CSRF-Token", csrfToken(reception))
+			r.AddCookie(staffSessionCookie(reception))
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			results <- createResult{w.Code, w.Body.String()}
+		}()
+	}
+	createWorkers.Wait()
+	close(results)
+	var createdID int64
+	createdCount := 0
+	for result := range results {
+		if result.status != 200 && result.status != 201 {
+			t.Fatalf("concurrent create returned %d: %s", result.status, result.body)
+		}
+		if result.status == 201 {
+			createdCount++
+		}
+		got := parse(result.body)
+		if createdID == 0 {
+			createdID = got.ID
+		}
+		if got.ID != createdID {
+			t.Fatalf("concurrent create produced different tasks: %d and %d", createdID, got.ID)
+		}
+	}
+	if createdCount != 1 {
+		t.Fatalf("concurrent create produced %d creations", createdCount)
+	}
+	call("POST", "/api/tasks", `{"kind":"callback","title":"Different details"}`, reception, "t-concurrent-create", 409)
+
+	// Concurrent timers serialize on the task and create one event and one intent.
+	timed := newTask("t-timer", escalator, past)
+	var workers sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for j := 0; j < 50; j++ {
+				processed, err := staff.escalateDueTask(ctx)
+				if err != nil {
+					t.Errorf("timer: %v", err)
+					return
+				}
+				if !processed {
+					return
+				}
+			}
+		}()
+	}
+	workers.Wait()
+	current := taskList(fmt.Sprintf("/api/tasks?taskId=%d", timed.ID), reception)[0]
+	timedIntents := intents(fmt.Sprintf("/api/tasks/%d/notifications", timed.ID), reception)
+	if current.Status != "open" || current.OwnerStaffID != owner || current.EscalatedAt == nil || len(timedIntents) != 1 || timedIntents[0].RecipientID != escalator {
+		t.Fatalf("timer changed accountability or duplicated notification: task=%+v intents=%+v", current, timedIntents)
+	}
+	var timerEvents int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM work_task_events WHERE task_id=$1 AND action='automatically_escalated' AND actor_staff_id IS NULL`, timed.ID).Scan(&timerEvents); err != nil || timerEvents != 1 {
+		t.Fatalf("timer events=%d err=%v", timerEvents, err)
+	}
+
+	// A contact can become unavailable after selection. Manual escalation still
+	// records the request and retains the owner and contact for review.
+	unavailable := newTask("t-unavailable-escalator", escalator, past)
+	if _, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=false WHERE id=$1::uuid`, escalator); err != nil {
+		t.Fatal(err)
+	}
+	beforeEscalation := unavailable
+	unavailable = parse(act(unavailable, reception, "t-unavailable-escalate", "escalate", ``, 201))
+	act(beforeEscalation, reception, "t-unavailable-escalate", "escalate", ``, 200)
+	unavailableIntents := intents(fmt.Sprintf("/api/tasks/%d/notifications", unavailable.ID), reception)
+	if unavailable.Status != "open" || unavailable.OwnerStaffID != owner || unavailable.EscalationStaffID == nil || *unavailable.EscalationStaffID != escalator || unavailable.EscalatedAt == nil || len(unavailableIntents) != 1 || unavailableIntents[0].RecipientID != escalator {
+		t.Fatalf("unavailable escalation lost accountability or duplicated intent: task=%+v intents=%+v", unavailable, unavailableIntents)
+	}
+	if _, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=true WHERE id=$1::uuid`, escalator); err != nil {
+		t.Fatal(err)
 	}
 
 	// The history is complete and append-only.

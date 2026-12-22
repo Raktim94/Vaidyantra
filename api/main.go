@@ -126,6 +126,9 @@ func main() {
 		log.Fatal(err)
 	}
 	a := app{db: db, zone: zone, staffAccess: mode == "staff" || !demo, demoSignIn: demo && os.Getenv("FRONT_DESK_DEMO_STAFF_LOGIN") == "1", real: !demo, setup: &setupGate{}}
+	workerContext, stopWorker := context.WithCancel(context.Background())
+	defer stopWorker()
+	go a.runTaskInboxWorker(workerContext)
 	if a.demoSignIn {
 		if !a.staffAccess {
 			log.Fatal("FRONT_DESK_DEMO_STAFF_LOGIN=1 requires FRONT_DESK_ACCESS_MODE=staff")
@@ -252,10 +255,15 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("POST /api/appointments/{id}/sensitivity", a.requireStaff(receptionWrite, a.setAppointmentSensitivity))
 		mux.HandleFunc("GET /api/proxy-access/appointments", a.proxyAppointments)
 		mux.HandleFunc("GET /api/proxy-access/appointments/{id}/events", a.proxyAppointmentEvents)
+		mux.HandleFunc("GET /api/task-due-policies", a.requireStaff(scheduleRead, a.listTaskDuePolicies))
+		mux.HandleFunc("POST /api/task-due-policies", a.requireStaff(schedulePublish, a.publishTaskDuePolicy))
 		mux.HandleFunc("POST /api/tasks", a.requireStaff(receptionWrite, a.createTask))
 		mux.HandleFunc("GET /api/tasks", a.requireStaff(receptionRead, a.listTasks))
 		mux.HandleFunc("POST /api/tasks/{id}/actions", a.requireStaff(receptionWrite, a.changeTask))
 		mux.HandleFunc("GET /api/tasks/{id}/events", a.requireStaff(receptionRead, a.taskEvents))
+		mux.HandleFunc("GET /api/tasks/{id}/evidence", a.requireStaff(receptionRead, a.listTaskEvidence))
+		mux.HandleFunc("POST /api/tasks/{id}/evidence", a.requireStaff(receptionWrite, a.addTaskEvidence))
+		mux.HandleFunc("GET /api/tasks/{id}/evidence/{evidenceId}", a.requireStaff(receptionRead, a.downloadTaskEvidence))
 		mux.HandleFunc("GET /api/tasks/{id}/notifications", a.requireStaff(receptionRead, a.taskNotifications))
 		mux.HandleFunc("GET /api/task-notifications", a.requireStaff(receptionRead, a.myNotifications))
 		mux.HandleFunc("GET /api/task-notification-review", a.requireStaff(receptionRead, a.notificationReview))
