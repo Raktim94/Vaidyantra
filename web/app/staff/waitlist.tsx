@@ -19,6 +19,7 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
   const [date, setDate] = useState(today());
   const [service, setService] = useState<Service>("general");
   const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [released, setReleased] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Patient[]>([]);
@@ -28,24 +29,51 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
   const [error, setError] = useState("");
   // A retried submit reuses its key, so it cannot add a person or an invitation twice.
   const keys = useRef(new Map<string, string>());
+  const loadVersion = useRef(0);
+  const filterVersion = useRef(0);
+  const [refresh, setRefresh] = useState(0);
+  const callbacks = useRef({ onExpired, t });
+  callbacks.current = { onExpired, t };
   const keyFor = (name: string) => { if (!keys.current.has(name)) keys.current.set(name, newKey()); return keys.current.get(name)!; };
 
   const load = useCallback(async () => {
-    const response = await fetch(`/api/waitlist?date=${date}`, { cache: "no-store" });
-    if (response.status === 401) { onExpired(); return; }
-    if (!response.ok) { setError(t("The waitlist could not be loaded.")); return; }
-    setEntries(await response.json());
-    // Cancelled times that are free again; advice only, the offer rechecks capacity.
-    const free = await fetch(`/api/waitlist/released?date=${date}&service=${service}`, { cache: "no-store" });
-    setReleased(free.ok ? await free.json() : []);
-  }, [date, service, onExpired, t]);
-  useEffect(() => { void load(); }, [load]);
+    const version = ++loadVersion.current;
+    setEntries(null); setReleased([]); setLoadFailed(false);
+    let rowsLoaded = false;
+    try {
+      const response = await fetch(`/api/waitlist?date=${date}`, { cache: "no-store" });
+      if (version !== loadVersion.current) return;
+      if (response.status === 401) { callbacks.current.onExpired(); return; }
+      if (!response.ok) throw new Error();
+      const rows = await response.json();
+      if (version !== loadVersion.current) return;
+      setEntries(rows);
+      rowsLoaded = true;
+      // Cancelled times are advisory; the offer rechecks capacity.
+      const free = await fetch(`/api/waitlist/released?date=${date}&service=${service}`, { cache: "no-store" });
+      if (version !== loadVersion.current) return;
+      if (free.status === 401) { callbacks.current.onExpired(); return; }
+      const times = free.ok ? await free.json() : [];
+      if (version === loadVersion.current) setReleased(times);
+    } catch {
+      if (version === loadVersion.current) { if (!rowsLoaded) setLoadFailed(true); setError(callbacks.current.t("The waitlist could not be loaded.")); }
+    }
+  }, [date, service]);
+  useEffect(() => { void load(); return () => { loadVersion.current++; }; }, [load, refresh]);
+  function clearFilterResults() {
+    filterVersion.current++; loadVersion.current++; setEntries(null); setReleased([]); setError(""); setMessage("");
+  }
 
-  async function send(path: string, body: unknown, key?: string): Promise<Response | null> {
+  async function send(path: string, body: unknown, context: number, key?: string): Promise<Response | null> {
     setError(""); setMessage("");
     const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, ...(key ? { "Idempotency-Key": key } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
     if (response.status === 401) { onExpired(); return null; }
-    if (!response.ok) { setError((await response.clone().json().catch(() => ({}))).error ?? t("That could not be saved.")); await load(); return null; }
+    if (!response.ok) {
+      const detail = (await response.clone().json().catch(() => ({}))).error ?? t("That could not be saved.");
+      if (context === filterVersion.current) setError(detail);
+      setRefresh((value) => value + 1);
+      return null;
+    }
     return response;
   }
   async function search(event: FormEvent) {
@@ -57,40 +85,45 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
     setFound(await response.json());
   }
   async function join(patient: Patient) {
+    const context = filterVersion.current;
     const name = `join-${patient.id}-${service}-${date}`;
-    if (await send("/api/waitlist", { patientId: patient.id, service, date }, keyFor(name))) {
-      keys.current.delete(name); setMessage(`${patientLabel(patient)} ${t("was added to the waitlist.")}`); setFound([]); setQuery("");
-      await load();
+    if (await send("/api/waitlist", { patientId: patient.id, service, date }, context, keyFor(name))) {
+      keys.current.delete(name);
+      if (context === filterVersion.current) { setMessage(`${patientLabel(patient)} ${t("was added to the waitlist.")}`); setFound([]); setQuery(""); }
+      setRefresh((value) => value + 1);
     }
   }
   async function offer(event: FormEvent) { event.preventDefault(); await inviteAt(time); }
   async function inviteAt(at: string) {
+    const context = filterVersion.current;
     const name = `offer-${service}-${date}-${at}`;
-    const response = await send("/api/waitlist/offers", { service, localTime: `${date}T${at}`, minutes: Number(minutes) }, keyFor(name));
-    if (response) { keys.current.delete(name); setMessage(t("The next person in line was invited. Tell them, then record that you did.")); await load(); }
+    const response = await send("/api/waitlist/offers", { service, localTime: `${date}T${at}`, minutes: Number(minutes) }, context, keyFor(name));
+    if (response) { keys.current.delete(name); if (context === filterVersion.current) setMessage(t("The next person in line was invited. Tell them, then record that you did.")); setRefresh((value) => value + 1); }
   }
   async function act(entry: Entry, action: "delivered" | "accept" | "decline" | "withdraw") {
     if (!entry.offer) return;
-    const response = await send(`/api/waitlist/offers/${entry.offer.id}/actions`, { action });
+    const context = filterVersion.current;
+    const response = await send(`/api/waitlist/offers/${entry.offer.id}/actions`, { action }, context);
     if (response) {
-      setMessage(action === "accept" ? t("Booked from the waitlist.") : action === "delivered" ? t("Recorded that the person was told.") : t("The invitation was closed. The person keeps their place."));
-      await load();
+      if (context === filterVersion.current) setMessage(action === "accept" ? t("Booked from the waitlist.") : action === "delivered" ? t("Recorded that the person was told.") : t("The invitation was closed. The person keeps their place."));
+      setRefresh((value) => value + 1);
     }
   }
   async function remove(entry: Entry) {
-    if (await send(`/api/waitlist/${entry.id}/remove`, undefined)) { setMessage(t("Removed from the waitlist.")); await load(); }
+    const context = filterVersion.current;
+    if (await send(`/api/waitlist/${entry.id}/remove`, undefined, context)) { if (context === filterVersion.current) setMessage(t("Removed from the waitlist.")); setRefresh((value) => value + 1); }
   }
 
   return <section aria-labelledby="waitlist-h">
     <h2 id="waitlist-h">{t("Waitlist")}</h2>
     <p className="help">{t("People waiting for a full day, in arrival order. Offer a released time to the next person; an invitation holds nothing and ends when it expires.")}</p>
     <div className="queue-filters">
-      <div className="field"><label htmlFor="wl-date">{t("Date")}</label><input id="wl-date" type="date" value={date} min={today()} onChange={(e) => setDate(e.target.value)} /></div>
-      <div className="field"><label htmlFor="wl-service">{t("Service")}</label><select id="wl-service" value={service} onChange={(e) => setService(e.target.value as Service)}>{Object.entries(services).map(([id, name]) => <option key={id} value={id}>{t(name)}</option>)}</select></div>
+      <div className="field"><label htmlFor="wl-date">{t("Date")}</label><input id="wl-date" type="date" value={date} min={today()} onChange={(e) => { clearFilterResults(); setDate(e.target.value); }} /></div>
+      <div className="field"><label htmlFor="wl-service">{t("Service")}</label><select id="wl-service" value={service} onChange={(e) => { clearFilterResults(); setService(e.target.value as Service); }}>{Object.entries(services).map(([id, name]) => <option key={id} value={id}>{t(name)}</option>)}</select></div>
     </div>
     {error && <p role="alert" className="error">{error}</p>}
     {message && <p role="status" className="help">{message}</p>}
-    {entries === null ? <p role="status">{t("Loading")}…</p> : (() => {
+    {entries === null ? !loadFailed && <p role="status">{t("Loading")}…</p> : (() => {
       const mine = entries.filter((e) => e.service === service);
       return mine.length === 0 ? <p className="help">{t("Nobody is waiting for this day and service.")}</p> :
         <ol className="request-list">{mine.map((e) => <li key={e.id}>

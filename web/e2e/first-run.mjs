@@ -336,6 +336,60 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     // Waitlist: add the patient, invite them to a released time, record the outcome.
     await page.getByRole("tab", { name: "Waitlist", exact: true }).click();
     const waitlist = page.getByRole("tabpanel", { name: "Waitlist", exact: true });
+    // A slow response for an older date must not replace the current list.
+    let releaseOld, oldStarted, oldFinished, oldSeen = false;
+    const oldResponse = new Promise(resolve => { releaseOld = resolve; });
+    const oldRequest = new Promise(resolve => { oldStarted = resolve; });
+    const oldDelivered = new Promise(resolve => { oldFinished = resolve; });
+    await page.route("**/api/waitlist?*", async route => {
+      const date = new URL(route.request().url()).searchParams.get("date");
+      if (date === "2090-01-01" && !oldSeen) { oldSeen = true; oldStarted(); await oldResponse; }
+      const alias = date === "2090-01-01" ? "Old synthetic patient" : "Current synthetic patient";
+      await route.fulfill({ json: [{ id: 1, patientId: 1, alias, service: "general", date, status: "waiting", position: 1 }] });
+      if (date === "2090-01-01") oldFinished();
+    });
+    await page.route("**/api/waitlist/released?*", route => route.fulfill({ json: [] }));
+    await waitlist.getByLabel("Date", { exact: true }).fill("2090-01-01");
+    await oldRequest;
+    await waitlist.getByLabel("Date", { exact: true }).fill("2090-01-02");
+    await waitlist.getByText("Current synthetic patient").waitFor();
+    releaseOld();
+    await oldDelivered;
+    await page.waitForTimeout(100);
+    assert.equal(await waitlist.getByText("Old synthetic patient").count(), 0);
+    assert.equal(await waitlist.getByText("Current synthetic patient").count(), 1);
+    // A write started under an old filter must refresh the current filter without an old message.
+    for (const status of [200, 409]) {
+      let releaseWrite, writeStarted;
+      const writeGate = new Promise(resolve => { releaseWrite = resolve; });
+      const writeRequest = new Promise(resolve => { writeStarted = resolve; });
+      await page.route("**/api/waitlist/offers", async route => {
+        writeStarted();
+        await writeGate;
+        await route.fulfill({ status, json: status === 200 ? {} : { error: "Old invitation failed" } });
+      });
+      await waitlist.getByLabel("Date", { exact: true }).fill("2090-01-01");
+      await waitlist.getByText("Old synthetic patient").waitFor();
+      await waitlist.getByRole("button", { name: "Invite next person" }).click();
+      await writeRequest;
+      await waitlist.getByLabel("Date", { exact: true }).fill("2090-01-02");
+      await waitlist.getByText("Current synthetic patient").waitFor();
+      const refreshed = page.waitForResponse(response => response.url().includes("/api/waitlist?date=2090-01-02"));
+      releaseWrite();
+      await refreshed;
+      await waitlist.getByText("Current synthetic patient").waitFor();
+      assert.equal(await waitlist.getByText("Old synthetic patient").count(), 0);
+      assert.equal(await waitlist.getByText("Old invitation failed").count(), 0);
+      assert.equal(await waitlist.getByText("The next person in line was invited.", { exact: false }).count(), 0);
+      await page.unroute("**/api/waitlist/offers");
+    }
+    await page.unroute("**/api/waitlist?*");
+    await page.unroute("**/api/waitlist/released?*");
+    await page.route("**/api/waitlist?*", route => route.fulfill({ status: 503 }));
+    await waitlist.getByLabel("Date", { exact: true }).fill("2090-01-03");
+    await waitlist.getByRole("alert").filter({ hasText: "The waitlist could not be loaded." }).waitFor();
+    assert.equal(await waitlist.getByText("Nobody is waiting for this day and service.").count(), 0, "a failed load is not an empty waitlist");
+    await page.unroute("**/api/waitlist?*");
     await waitlist.getByLabel("Date", { exact: true }).fill(new Date(Date.now() + 2 * 86400000).toLocaleDateString("en-CA"));
     await waitlist.getByText("Nobody is waiting for this day and service.").waitFor();
     await waitlist.getByRole("button", { name: "Invite next person" }).click();
