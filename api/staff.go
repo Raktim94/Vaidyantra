@@ -64,6 +64,12 @@ func requestStaffPrincipal(r *http.Request) staffPrincipal {
 	return principal
 }
 
+// Recheck password state after acquiring the session and account locks: an
+// administrator may have required a password change after middleware ran.
+func (p staffPrincipal) mayUsePermission(required permission) bool {
+	return (required == staffSelf || !p.MustChangePassword) && p.allows(required)
+}
+
 func (p staffPrincipal) allows(required permission) bool {
 	switch p.Role {
 	case "facility_admin":
@@ -213,7 +219,7 @@ func (a app) authorizeStaffWrite(w http.ResponseWriter, r *http.Request, tx pgx.
 		return false
 	}
 	if current.StaffID != expected.StaffID || current.FacilityID != expected.FacilityID ||
-		current.instanceID != expected.instanceID || current.AssignmentID != expected.AssignmentID || !current.allows(required) {
+		current.instanceID != expected.instanceID || current.AssignmentID != expected.AssignmentID || !current.mayUsePermission(required) {
 		problem(w, 403, "This staff role cannot perform this action.")
 		return false
 	}

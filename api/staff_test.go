@@ -531,3 +531,17 @@ func TestStaffAuthorizationDefaultsToDeny(t *testing.T) {
 		}
 	}
 }
+
+func TestPasswordChangeRequirementBlocksGovernedWrites(t *testing.T) {
+	p := staffPrincipal{Role: "receptionist", MustChangePassword: true}
+	if p.mayUsePermission(receptionWrite) {
+		t.Fatal("password change requirement must block reception writes")
+	}
+	if !p.mayUsePermission(staffSelf) {
+		t.Fatal("staff must retain access to their own account")
+	}
+	p.MustChangePassword = false
+	if !p.mayUsePermission(receptionWrite) {
+		t.Fatal("receptionist should be able to write after changing password")
+	}
+}
