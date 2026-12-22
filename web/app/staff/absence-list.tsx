@@ -38,7 +38,11 @@ export function AbsenceList({ actor, csrf, instance, onExpired }: { actor: strin
     if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? "Could not load absences.");
     const today = response.headers.get("X-Facility-Date");
     if (!today || !/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new Error("Could not determine the facility date. Try loading absences again.");
-    setItems(await response.json()); setFacilityDate(today); setLoaded(day);
+    const result: unknown = await response.json().catch(() => { throw new Error("The absence list was invalid. Try loading absences again."); });
+    if (!Array.isArray(result) || !result.every((item) => item && Number.isSafeInteger(item.id) && item.id > 0 && typeof item.provider === "string" && item.provider.trim().length > 0 && item.date === day && typeof item.reason === "string" && ["active", "withdrawn", "returned"].includes(item.status) && (item.status === "active" ? item.note === null : typeof item.note === "string" && item.note.trim().length > 0)) || new Set(result.map((item) => item.id)).size !== result.length) {
+      throw new Error("The absence list was invalid. Try loading absences again.");
+    }
+    setItems(result as Absence[]); setFacilityDate(today); setLoaded(day);
     return true;
   }
   async function show() {
@@ -59,6 +63,8 @@ export function AbsenceList({ actor, csrf, instance, onExpired }: { actor: strin
       sessionStorage.removeItem(recoveryKey); setPending(null); setNotes((current) => ({ ...current, [item.id]: "" }));
       setMessage(item.kind === "withdrawn" ? "Absence withdrawn. Drafts already written are kept." : "Return recorded.");
       setDate(item.date);
+      // Do not leave the pre-update actions visible if refreshing fails or the session expires.
+      setLoaded(""); setItems([]);
       try { await load(item.date); }
       catch { setLoaded(""); setItems([]); setError("The change was saved, but the list could not be refreshed. Load absences again."); }
     } catch (failure) { setError(failure instanceof Error ? failure.message : "The result is unknown. Retry the original request."); }
@@ -73,7 +79,7 @@ export function AbsenceList({ actor, csrf, instance, onExpired }: { actor: strin
   }
   return <section aria-labelledby="absence-list-heading" aria-busy={busy}><h3 id="absence-list-heading">Declared absences</h3>
     <p>Withdraw a declaration made in error, or record that the clinician came back early. The declaration stays on record, and no booking or draft changes.</p>
-    <label>Show absences on <input type="date" disabled={busy} value={date} onChange={(event) => { setDate(event.target.value); setLoaded(""); setItems([]); }} /></label>
+    <label>Show absences on <input type="date" disabled={busy} value={date} onChange={(event) => { setDate(event.target.value); setLoaded(""); setItems([]); if (ready) setError(""); setMessage(""); }} /></label>
     <button type="button" disabled={busy || !date} onClick={() => void show()}>Show absences</button>
     {busy && <p role="status">Loading or updating absences…</p>}
     {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}

@@ -957,7 +957,10 @@ test("recovering a draft after changing date does not show it in the new context
     await page.getByLabel("Facility date").fill("2031-02-01");
     await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByLabel("Delay message template").selectOption("1");
-    await page.getByRole("button", { name: "Prepare delay message" }).click();
+    const delayAction = page.getByRole("button", { name: "Prepare delay message" });
+    assert.match(await delayAction.getAttribute("aria-describedby"), /^delay-context-44$/);
+    assert.match(await page.locator("#delay-context-44").innerText(), /Demo Patient 0044.*Appointment 44/);
+    await delayAction.click();
     await page.getByRole("region", { name: "Unconfirmed follow-up" }).waitFor();
     await page.getByLabel("Facility date").fill("2031-02-02");
     await page.getByRole("button", { name: "Retry follow-up" }).click();

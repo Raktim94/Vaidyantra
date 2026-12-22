@@ -22,6 +22,51 @@ async function signOut(page) {
   await page.getByRole("heading", { name: "Sign in with a synthetic staff account" }).waitFor();
 }
 
+test("absence worklist rejects invalid and wrong-date responses", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await signIn(page, "Demo scheduling administrator", "Policy and absences");
+    const list = page.getByRole("region", { name: "Declared absences" });
+    let body = {};
+    await page.route("**/api/provider-absences?date=2031-05-05", route => route.fulfill(typeof body === "string"
+      ? { body, contentType: "application/json", headers: { "X-Facility-Date": "2031-05-05" } }
+      : { json: body, headers: { "X-Facility-Date": "2031-05-05" } }));
+    await list.getByLabel("Show absences on").fill("2031-05-05");
+    await list.getByRole("button", { name: "Show absences" }).click();
+    await list.getByRole("alert").getByText("The absence list was invalid. Try loading absences again.").waitFor();
+    await list.getByLabel("Show absences on").fill("2031-05-06");
+    assert.equal(await list.getByRole("alert").count(), 0);
+    await list.getByLabel("Show absences on").fill("2031-05-05");
+    body = [];
+    await list.getByRole("button", { name: "Show absences" }).click();
+    await list.getByText("No absences declared for 2031-05-05.").waitFor();
+    body = [{ id: 1, provider: "general", date: "2031-05-06", reason: "sick", status: "active", note: null }];
+    const retry = page.waitForResponse(response => response.url().includes("/api/provider-absences?date=2031-05-05"));
+    await list.getByRole("button", { name: "Show absences" }).click();
+    await retry;
+    await list.getByRole("alert").getByText("The absence list was invalid. Try loading absences again.").waitFor();
+    assert.equal(await list.getByRole("button", { name: "Withdraw general absence" }).count(), 0);
+    body = "{";
+    await list.getByRole("button", { name: "Show absences" }).click();
+    await list.getByRole("alert").getByText("The absence list was invalid. Try loading absences again.").waitFor();
+    assert.equal(await list.getByRole("button", { name: "Withdraw general absence" }).count(), 0);
+    body = [];
+    await list.getByRole("button", { name: "Show absences" }).click();
+    await list.getByText("No absences declared for 2031-05-05.").waitFor();
+    body = [1, 1].map(id => ({ id, provider: "general", date: "2031-05-05", reason: "sick", status: "active", note: null }));
+    await list.getByRole("button", { name: "Show absences" }).click();
+    await list.getByRole("alert").getByText("The absence list was invalid. Try loading absences again.").waitFor();
+    assert.equal(await list.getByRole("button", { name: "Withdraw general absence" }).count(), 0);
+    body = [{ id: 1, provider: "general", date: "2031-05-05", reason: "sick", status: "withdrawn", note: null }];
+    await list.getByRole("button", { name: "Show absences" }).click();
+    await list.getByRole("alert").getByText("The absence list was invalid. Try loading absences again.").waitFor();
+    assert.equal(await list.getByText(/withdrawn \(/).count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("staff sign in, declare an absence, and draft an absence notice", { timeout: 90_000 }, async () => {
   const browser = await chromium.launch();
   try {
