@@ -180,6 +180,9 @@ func TestReceptionStaffSessions(t *testing.T) {
 		t.Fatal("logout did not expire the secure session cookie")
 	}
 	call("POST", "/api/appointments", receptionist, receptionistCSRF, 401)
+	// Revocation must block new writes as well as replay of a committed booking.
+	call("POST", "/api/patients", receptionist, receptionistCSRF, 401)
+	call("PATCH", fmt.Sprintf("/api/appointments/%d", appointment.ID), receptionist, receptionistCSRF, 401)
 	exec("UPDATE staff_grants SET role = 'receptionist' WHERE staff_id = (SELECT id FROM staff_accounts WHERE issuer = $1 AND subject = 'demo-viewer')", issuer)
 	session(viewer, "receptionist")
 	appointmentPath := fmt.Sprintf("/api/appointments/%d", appointment.ID)
