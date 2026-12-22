@@ -5,6 +5,32 @@ import { chromium, request } from "playwright";
 const baseURL = "http://127.0.0.1:8080";
 const json = { "Content-Type": "application/json" };
 
+test("public queue clears stale tickets when connectivity is lost and refreshes on return", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const ticket = "12345678-1234-4234-8234-123456789abc";
+    let requests = 0;
+    let release;
+    const refreshed = new Promise(resolve => { release = resolve; });
+    await page.route("**/api/public-queue", async route => {
+      const sequence = ++requests;
+      if (sequence > 1) await refreshed;
+      await route.fulfill({ json: sequence === 1 ? [{ ticket, service: "general", status: "checked_in" }] : [] }).catch(() => {});
+    });
+    await page.goto(`${baseURL}/queue-display`);
+    await page.getByText(ticket).waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    await page.getByRole("alert").filter({ hasText: "Queue unavailable" }).waitFor();
+    assert.equal(await page.getByText(ticket).count(), 0);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await page.getByText("Loading the queue…").waitFor();
+    release();
+    await page.getByText("No tickets are waiting.").waitFor();
+    assert(requests >= 2);
+  } finally { await browser.close(); }
+});
+
 test("public queue hides identity and clears stale tickets on refresh failure", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch();
   try {

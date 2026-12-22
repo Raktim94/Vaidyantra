@@ -30,11 +30,24 @@ export default function QueueDisplay() {
       setDisplay({ kind: "loading" });
       if (!document.hidden) setRevision((value) => value + 1);
     }
+    function connectionLost() {
+      visibilityEpoch.current += 1;
+      setDisplay({ kind: "error" });
+    }
+    function connectionRestored() {
+      visibilityEpoch.current += 1;
+      setDisplay({ kind: "loading" });
+      if (!document.hidden) setRevision((value) => value + 1);
+    }
     document.addEventListener("visibilitychange", visibilityChanged);
     window.addEventListener("pageshow", pageRestored);
+    window.addEventListener("offline", connectionLost);
+    window.addEventListener("online", connectionRestored);
     return () => {
       document.removeEventListener("visibilitychange", visibilityChanged);
       window.removeEventListener("pageshow", pageRestored);
+      window.removeEventListener("offline", connectionLost);
+      window.removeEventListener("online", connectionRestored);
     };
   }, []);
 
