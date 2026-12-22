@@ -146,6 +146,11 @@ func TestReceptionStaffSessions(t *testing.T) {
 	}
 	viewerCSRF := session(viewer, "reception_viewer")
 	receptionistCSRF := session(receptionist, "receptionist")
+	// Clinical routes must enforce their own permission even when the caller has
+	// a valid reception session and CSRF token. Check both reads and writes.
+	call("GET", "/api/appointments/1/visit-note", receptionist, receptionistCSRF, 403)
+	call("POST", "/api/appointments/1/visit-note", receptionist, receptionistCSRF, 403)
+	call("GET", "/api/lab/orders", receptionist, receptionistCSRF, 403)
 	call("GET", "/api/patients", viewer, "", 200)
 	call("POST", "/api/patients", viewer, viewerCSRF, 403)
 	call("POST", "/api/patients", receptionist, "", 403)
