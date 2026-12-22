@@ -277,13 +277,13 @@ func TestFirstRunSetupAndStaffManagement(t *testing.T) {
 		}()
 	}
 	close(start)
-	first, second := <-results, <-results
-	changed, rejected := first, second
-	if second.Code == http.StatusNoContent {
-		changed, rejected = second, first
+	firstResult, secondResult := <-results, <-results
+	changed, rejectedResult := firstResult, secondResult
+	if secondResult.Code == http.StatusNoContent {
+		changed, rejectedResult = secondResult, firstResult
 	}
-	if changed.Code != http.StatusNoContent || (rejected.Code != http.StatusUnauthorized && rejected.Code != http.StatusForbidden && rejected.Code != http.StatusConflict) {
-		t.Fatalf("concurrent password changes: got %d and %d; want one success and one rejection", first.Code, second.Code)
+	if changed.Code != http.StatusNoContent || (rejectedResult.Code != http.StatusUnauthorized && rejectedResult.Code != http.StatusForbidden && rejectedResult.Code != http.StatusConflict) {
+		t.Fatalf("concurrent password changes: got %d and %d; want one success and one rejection", firstResult.Code, secondResult.Code)
 	}
 	expect(changed, 204)
 	expect(do("GET", "/api/patients", "", ravi, ""), 401) // the old session ended

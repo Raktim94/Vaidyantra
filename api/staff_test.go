@@ -233,6 +233,7 @@ func TestReceptionStaffSessions(t *testing.T) {
 	}{
 		{"registration after logout", "POST", "/api/patients", `{"code":"9985"}`, a.register, true},
 		{"booking replay after logout", "POST", "/api/appointments", bookingBody, a.book, true},
+		{"transition after logout", "PATCH", appointmentPath, `{"status":"handed_off"}`, a.transition, true},
 		{"transition after downgrade", "PATCH", appointmentPath, `{"status":"handed_off"}`, a.transition, false},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
