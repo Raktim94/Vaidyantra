@@ -315,6 +315,24 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     await task.getByText("owner you").waitFor();
     await task.getByText(/offered to Second demo receptionist/).waitFor();
     await task.getByText(/escalation contact Second demo receptionist/).waitFor();
+    // Replay the same channel report and check that it cannot transfer or close
+    // the unanswered handoff. The inbox worker may already have delivered it.
+    const matchingTasks = await (await api.get(baseURL + "/api/tasks?status=open&title=rebooked")).json();
+    const currentTask = matchingTasks.find(item => item.title === "Call the family about the rebooked visit");
+    assert.ok(currentTask);
+    const intents = await (await api.get(baseURL + `/api/tasks/${currentTask.id}/notifications`)).json();
+    const handoff = intents.find(item => item.purpose === "handoff_offered");
+    assert.ok(handoff);
+    const report = { headers: { ...headers, "Idempotency-Key": `browser-delivery-${currentTask.id}` }, data: { outcome: "delivered", reviewCycle: handoff.reviewCycle } };
+    const firstReport = await api.post(baseURL + `/api/task-notifications/${handoff.id}/attempts`, report);
+    assert.equal(firstReport.status(), 201);
+    const replayReport = await api.post(baseURL + `/api/task-notifications/${handoff.id}/attempts`, report);
+    assert.equal(replayReport.status(), 200);
+    assert.deepEqual(await replayReport.json(), await firstReport.json());
+    await page.getByRole("button", { name: "Load tasks" }).click();
+    await task.getByText("owner you").waitFor();
+    await task.getByText(/offered to Second demo receptionist/).waitFor();
+    await task.getByText(/escalation contact Second demo receptionist/).waitFor();
     await task.getByRole("button", { name: "Escalate", exact: true }).click();
     await page.getByText("Escalation recorded for the contact.").waitFor();
     await task.getByText(/owner you/).waitFor();
