@@ -178,6 +178,12 @@ func TestLabOrderPermissionsAndTransitions(t *testing.T) {
 	if linked[0].Result == nil || *linked[0].Result != "Synthetic result" || linked[0].AppointmentID != int64(visit) {
 		t.Fatalf("linked order lost its result or original encounter: %+v", linked[0])
 	}
+	// Linking two charts must not make their orders appear in an unrelated
+	// patient's search, even when the order contains a resulted report.
+	var unrelated []labOrderRecord
+	if err := json.Unmarshal([]byte(call("GET", "/api/lab/orders?patient=unrelated-synthetic-chart&status=resulted", "", tech, http.StatusOK)), &unrelated); err != nil || len(unrelated) != 0 {
+		t.Fatalf("unrelated chart search exposed linked orders: %+v %v", unrelated, err)
+	}
 	var original []labOrderRecord
 	if err := json.Unmarshal([]byte(call("GET", "/api/lab/orders?patient=9972", "", tech, http.StatusOK)), &original); err != nil {
 		t.Fatal(err)
