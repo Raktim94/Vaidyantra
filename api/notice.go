@@ -122,6 +122,9 @@ func (a app) recordNoticeAttempt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a app) pendingNotices(w http.ResponseWriter, r *http.Request) {
+	// The worklist contains patient names and contact outcomes, including on
+	// error paths. Do not allow browsers or intermediaries to retain it.
+	w.Header().Set("Cache-Control", "no-store")
 	day, err := parseFacilityDate(r.URL.Query().Get("date"), a.zone)
 	if err != nil {
 		problem(w, 400, "Choose a facility date.")
