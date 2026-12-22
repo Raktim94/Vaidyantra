@@ -386,6 +386,20 @@ func TestDemoStaffSignIn(t *testing.T) {
 	}
 }
 
+func TestReceptionistPermissionBoundary(t *testing.T) {
+	receptionist := staffPrincipal{Role: "receptionist"}
+	for _, p := range []permission{receptionRead, receptionWrite, scheduleRead, staffSelf} {
+		if !receptionist.allows(p) {
+			t.Errorf("receptionist must be allowed %s", p)
+		}
+	}
+	for _, p := range []permission{clinicalRead, clinicalWrite, labRead, labOrder, labResult, pharmacyRead, staffManage, permission("finance.read"), permission("finance.write")} {
+		if receptionist.allows(p) {
+			t.Errorf("receptionist must not be allowed %s", p)
+		}
+	}
+}
+
 func TestFacilityAdminPermissionsAreExplicit(t *testing.T) {
 	admin := staffPrincipal{Role: "facility_admin"}
 	for _, p := range []permission{receptionRead, receptionWrite, scheduleRead, schedulePublish, staffSelf, identityResolve, inventoryRead, inventoryWrite, staffManage, operationsRead} {
