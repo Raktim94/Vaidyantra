@@ -652,6 +652,26 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
  WHERE o.id=$1 AND o.status='resulted' AND o.result='Synthetic result' AND r.target_patient_id=$2 AND r.instance_id=$3::uuid`, orderID, real, instance).Scan(&linkedOrders); err != nil || linkedOrders != 1 {
 		t.Fatalf("order was lost or disconnected from the target chart: count=%d err=%v", linkedOrders, err)
 	}
+	// The review remains available after reconciliation and still describes the
+	// source's original encounter and result, rather than suggesting a move.
+	var afterPreview struct {
+		Source struct {
+			ID         int  `json:"id"`
+			Linked     bool `json:"linked"`
+			Visits     int  `json:"visits"`
+			LabOrders  int  `json:"labOrders"`
+			LabResults int  `json:"labResults"`
+		} `json:"source"`
+		Target struct {
+			ID int `json:"id"`
+		} `json:"target"`
+	}
+	if err := json.Unmarshal([]byte(call("GET", previewPath, "", steward, "", 200)), &afterPreview); err != nil {
+		t.Fatal(err)
+	}
+	if afterPreview.Source.ID != temp || !afterPreview.Source.Linked || afterPreview.Source.Visits != 1 || afterPreview.Source.LabOrders != 1 || afterPreview.Source.LabResults != 1 || afterPreview.Target.ID != real {
+		t.Fatalf("reconciliation preview lost original references: %+v", afterPreview)
+	}
 	// Both charts expose the link; new bookings on the superseded chart are refused.
 	for _, id := range []int{temp, real} {
 		if got := call("GET", fmt.Sprintf("/api/patients/%d/reconciliation", id), "", reception, "unused", 200); strings.Count(got, `"temporaryPatientId"`) != 1 {
