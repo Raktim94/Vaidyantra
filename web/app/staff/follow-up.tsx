@@ -137,7 +137,7 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
     setBusy(true); setError(""); setBulk(null); setDraft(null);
     const result = { drafted: 0, already: 0, failed: [] as string[], drafts: [] as { id: number; patient: string; text: string }[] };
     try {
-      for (const item of targets) {
+      for (const [index, item] of targets.entries()) {
         const key = `absence-${item.absenceId}-template-${absenceTemplateId}-visit-${item.id}`;
         let response: Response;
         try {
@@ -146,7 +146,12 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
           result.failed.push(`${patientLabel(item)} · Appointment ${item.id}: result unknown; run the batch again to confirm`);
           continue;
         }
-        if (response.status === 401) { setBulk(result); onExpired(); return; }
+        if (response.status === 401) {
+          for (const remaining of targets.slice(index)) {
+            result.failed.push(`${patientLabel(remaining)} · Appointment ${remaining.id}: session expired; sign in and run the batch again`);
+          }
+          setBulk(result); onExpired(); return;
+        }
         if (response.ok) {
           const receipt = await response.json().catch(() => null);
           if (typeof receipt?.content !== "string") {
