@@ -128,6 +128,17 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 	}
 	// Same first name and birth date (a possible twin or typo) is flagged too.
 	post(`{"code":"7702","fullName":"Asha Rau","birthDate":"2015-06-01"}`, 409)
+	if count() != before {
+		t.Fatal("a possible twin must not create or merge a chart without review")
+	}
+	// Spelling variants also require review, including when the birth date is
+	// missing. A candidate is a warning, not an automatic identity decision.
+	post(`{"code":"7798","fullName":"Meera Das"}`, 201)
+	beforeVariant := count()
+	variantReview := post(`{"code":"7799","fullName":"Mira Das"}`, 409)
+	if !strings.Contains(variantReview, "Demo Patient 7798") || count() != beforeVariant {
+		t.Fatalf("spelling variant must prompt review without creating a chart: %s", variantReview)
+	}
 	// A reviewer can confirm the exact reviewed set: two charts, never merged.
 	var firstReview struct {
 		Candidates []struct {
@@ -300,7 +311,7 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 		t.Fatal("registration replay changed")
 	}
 	keyed(`{"code":"7707","fullName":"Retry Test"}`, 409)
-	if count() != before+5 {
+	if count() != before+6 {
 		t.Fatalf("unexpected patient count %d", count())
 	}
 }
