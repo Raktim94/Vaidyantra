@@ -197,7 +197,8 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
         <label>{t("Corrected birth date")} <input type="date" value={birthDate} onChange={(event) => setBirthDate(event.target.value)} required /></label>
         <label>{t("Reason")} <input value={birthReason} maxLength={500} onChange={(event) => setBirthReason(event.target.value)} required /></label>
         <button disabled={busy || !birthDate || !birthReason.trim()}>{t("Record correction")}</button></form>}
-      {amendments.length > 0 && <ul>{amendments.map((item) => <li key={item.id}>{item.priorValue ?? "none"} → {item.newValue} · {item.reason} · Staff ID: {item.actorId} · {new Date(item.recordedAt).toLocaleString()}</li>)}</ul>}
+      <h5>Birth date history</h5>
+      {amendments.length > 0 ? <ul>{amendments.map((item) => <li key={item.id}>{item.priorValue ?? "none"} → {item.newValue} · {item.reason} · Staff ID: {item.actorId} · {new Date(item.recordedAt).toLocaleString()}</li>)}</ul> : <p>No birth date corrections recorded.</p>}
 
       <h4>{t("Phone numbers")}</h4>
       <p>{t("A shared number never identifies a single chart.")}</p>

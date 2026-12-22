@@ -213,6 +213,11 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByRole("button", { name: "Record correction" }).click();
     await page.getByText("Birth date recorded.", { exact: true }).waitFor();
     await page.getByText("Recorded: 1990-05-17").waitFor();
+    await page.getByLabel("Corrected birth date").fill("1990-05-18");
+    await page.getByLabel("Reason", { exact: true }).first().fill("Corrected the day after reviewing the form");
+    await page.getByRole("button", { name: "Record correction" }).click();
+    await page.getByText("Recorded: 1990-05-18").waitFor();
+    await page.locator("li", { hasText: "1990-05-17 → 1990-05-18" }).filter({ hasText: "Staff ID:" }).waitFor();
     await page.getByLabel("Phone number").fill("+919800000001");
     await page.getByRole("button", { name: "Add phone number" }).click();
     await page.getByText("Phone number recorded.").waitFor();
@@ -252,7 +257,7 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.route(`**/api/patients/${temporary.id}/amendments`, route => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Synthetic load failure" }) }));
     await open("6602");
     await page.getByText("Synthetic load failure").waitFor();
-    assert.equal(await page.getByText("Recorded: 1990-05-17").count(), 0);
+    assert.equal(await page.getByText("Recorded: 1990-05-18").count(), 0);
     assert.equal(await page.getByLabel("Corrected birth date").count(), 0);
     await page.unroute(`**/api/patients/${temporary.id}/amendments`);
     await page.getByRole("button", { name: "Open record" }).click();
