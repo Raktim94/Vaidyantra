@@ -291,8 +291,11 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	if review := intents("/api/task-notification-review", receiverTok); len(review) != 0 {
 		t.Fatalf("receiver should not own the review: %+v", review)
 	}
-	if mine := taskList("/api/tasks?mine=1", reception); len(mine) != 1 || mine[0].Status != "open" || mine[0].OwnerStaffID != owner || mine[0].EscalationStaffID == nil || *mine[0].EscalationStaffID != escalator || mine[0].PendingOwnerID == nil || *mine[0].PendingOwnerID != receiver {
+	if mine := taskList("/api/tasks?mine=1", reception); len(mine) != 1 || mine[0].Status != "open" || mine[0].Version != task.Version || mine[0].OwnerStaffID != owner || mine[0].EscalationStaffID == nil || *mine[0].EscalationStaffID != escalator || mine[0].PendingOwnerID == nil || *mine[0].PendingOwnerID != receiver {
 		t.Fatalf("task moved while delivery failed: %+v", mine)
+	}
+	if current := intents(fmt.Sprintf("/api/tasks/%d/notifications", task.ID), reception); len(current) != 1 || current[0].ID != n.ID {
+		t.Fatalf("failed or duplicate delivery created another notification: %+v", current)
 	}
 	path := fmt.Sprintf("/api/task-notifications/%d/requeue", n.ID)
 	body := fmt.Sprintf(`{"reviewCycle":%d}`, n.ReviewCycle)
