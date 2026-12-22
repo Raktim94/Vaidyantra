@@ -51,6 +51,11 @@ func TestReconciliationRequiresReviewAndValidInput(t *testing.T) {
 		{"invalid target", "1", `{"targetPatientId":0,"identityReviewed":true,"reason":"reviewed"}`, "key-1", "instance"},
 		{"missing instance", "1", `{"targetPatientId":2,"identityReviewed":true,"reason":"reviewed"}`, "key-1", ""},
 		{"missing key", "1", `{"targetPatientId":2,"identityReviewed":true,"reason":"reviewed"}`, "", "instance"},
+		{"malformed json", "1", `{"targetPatientId":`, "key-1", "instance"},
+		{"wrong target type", "1", `{"targetPatientId":"2","identityReviewed":true,"reason":"reviewed"}`, "key-1", "instance"},
+		{"explicitly unreviewed", "1", `{"targetPatientId":2,"identityReviewed":false,"reason":"reviewed"}`, "key-1", "instance"},
+		{"overlong reason", "1", `{"targetPatientId":2,"identityReviewed":true,"reason":"` + strings.Repeat("x", 501) + `"}`, "key-1", "instance"},
+		{"invalid request key", "1", `{"targetPatientId":2,"identityReviewed":true,"reason":"reviewed"}`, "invalid key with spaces", "instance"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
