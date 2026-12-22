@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -22,5 +23,18 @@ func TestReconciliationPreviewRejectsInvalidCharts(t *testing.T) {
 				t.Fatalf("got status %d, want 400", w.Code)
 			}
 		})
+	}
+}
+
+func TestReconciliationRejectsOutOfRangeTarget(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"targetPatientId":2147483648,"identityReviewed":true,"reason":"reviewed"}`))
+	r.SetPathValue("id", "1")
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Idempotency-Key", "reconcile-test")
+	r.Header.Set("Demo-Instance", "instance")
+	w := httptest.NewRecorder()
+	(app{}).reconcilePatient(w, r)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("got status %d, want 400", w.Code)
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -100,7 +101,7 @@ func (a app) reconcilePatient(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.Reason = strings.TrimSpace(input.Reason)
-	if err != nil || id < 1 || input.TargetPatientID < 1 || instance == "" || !requestKey.MatchString(key) {
+	if err != nil || id < 1 || input.TargetPatientID < 1 || input.TargetPatientID > math.MaxInt32 || instance == "" || !requestKey.MatchString(key) {
 		problem(w, 400, "Select the temporary patient, the real patient and a request key.")
 		return
 	}
