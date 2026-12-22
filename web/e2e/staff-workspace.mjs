@@ -196,8 +196,12 @@ test("receptionist and identity steward split identity and caregiver decisions",
     const candidates = page.getByRole("button", { name: "Open record" });
     await candidates.first().waitFor();
     assert.equal(await candidates.count(), 2);
+    await page.locator("li", { hasText: "6601" }).getByRole("button", { name: "Open record" }).waitFor();
+    await page.locator("li", { hasText: "6602" }).getByRole("button", { name: "Open record" }).waitFor();
     assert.equal(await page.getByRole("heading", { name: /Kiran Example/ }).count(), 0);
     await page.locator("li", { hasText: "6602" }).getByRole("button", { name: "Open record" }).click();
+    await page.getByRole("heading", { name: /6602/ }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: /Kiran Example/ }).count(), 0);
     await page.getByText("No birth date recorded.").waitFor();
     const open = async (code) => {
       await page.getByLabel("Name, patient code or phone").fill(code);
