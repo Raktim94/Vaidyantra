@@ -1288,3 +1288,24 @@ test("a nurse sees only reception handoffs in the read-only worklist", { timeout
     await page.getByText("Demo Patient 1001").waitFor();
   } finally { await browser.close(); }
 });
+
+test("a spelling variant without a birth date requires identity review", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(10_000);
+    await signIn(page, "Demo receptionist", "Patients");
+    const register = page.getByRole("region", { name: "Register a patient" });
+    await register.getByLabel("Code for the new chart").fill("7786");
+    await register.getByLabel("Full name").fill("Meera Das");
+    await register.getByRole("button", { name: "Register patient" }).click();
+    await page.getByText("Registered Demo Patient 7786.").waitFor();
+    await register.getByLabel("Code for the new chart").fill("7787");
+    await register.getByLabel("Full name").fill("Mira Das");
+    await register.getByRole("button", { name: "Register patient" }).click();
+    await register.getByRole("heading", { name: "Possible existing patient" }).waitFor();
+    await register.getByText("Demo Patient 7786").waitFor();
+    assert.equal(await page.getByText("Registered Demo Patient 7787.").count(), 0);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  } finally { await browser.close(); }
+});
