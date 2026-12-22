@@ -183,6 +183,22 @@ test("receptionist and identity steward split identity and caregiver decisions",
     };
     const permanent = await create({ code: "6601", fullName: "Kiran Example" });
     const temporary = await create({ code: "6602", temporary: true });
+    // A shared family number identifies candidates, never a chart to open automatically.
+    for (const patient of [permanent, temporary]) {
+      const response = await api.post(`${baseURL}/api/patients/${patient.id}/contacts`, {
+        headers: { ...headers, "Idempotency-Key": `e2e-shared-phone-${patient.id}` },
+        data: { phone: "+919800000099", relationship: "parent" },
+      });
+      assert.equal(response.status(), 201, await response.text());
+    }
+    await page.getByLabel("Name, patient code or phone").fill("+919800000099");
+    await page.getByRole("button", { name: "Find patient" }).click();
+    const candidates = page.getByRole("button", { name: "Open record" });
+    await candidates.first().waitFor();
+    assert.equal(await candidates.count(), 2);
+    assert.equal(await page.getByRole("heading", { name: /Kiran Example/ }).count(), 0);
+    await page.locator("li", { hasText: "6602" }).getByRole("button", { name: "Open record" }).click();
+    await page.getByText("No birth date recorded.").waitFor();
     const open = async (code) => {
       await page.getByLabel("Name, patient code or phone").fill(code);
       await page.getByRole("button", { name: "Find patient" }).click();
@@ -216,7 +232,8 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByLabel("Reason to remove or replace a number").fill("Wrong person");
     await page.getByRole("button", { name: "Remove +919800000002" }).click();
     await page.getByText("Phone number removed.").waitFor();
-    await page.getByText("No current phone numbers.").waitFor();
+    await page.getByText("+919800000099 · parent").waitFor();
+    assert.equal(await page.getByText("+919800000002 · self").count(), 0);
     await page.getByLabel("Caregiver (Demo Caregiver 0000)").fill("Demo Caregiver 0001");
     await page.locator("label", { hasText: "Relationship" }).locator("select").selectOption("spouse");
     await page.getByLabel("Verification reference").fill("Synthetic consent form 1");
