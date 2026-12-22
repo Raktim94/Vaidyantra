@@ -1,0 +1,64 @@
+name: Windows MSIX build
+
+on:
+  push:
+    branches: [main]
+    paths: ['windows/**', '.github/workflows/vaidyantra-msix.yml']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Package version (4 parts, e.g. 1.0.1.0)'
+        default: '1.0.0.0'
+
+concurrency:
+  group: msix-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: api/go.mod
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build sideload package
+        shell: pwsh
+        run: ./windows/msix/build-windows-msix.ps1 -Mode Sideload -Version '${{ inputs.version || '1.0.0.0' }}' -OutDir "$PWD/windows/out/sideload"
+      - name: Build Store package (unsigned, test identity)
+        shell: pwsh
+        run: ./windows/msix/build-windows-msix.ps1 -Mode Store -Version '${{ inputs.version || '1.0.0.0' }}' -OutDir "$PWD/windows/out/store"
+      - name: Validate packages
+        shell: pwsh
+        run: |
+          Get-ChildItem windows/out -Recurse -Filter *.msix | ForEach-Object { ./windows/msix/validate-msix.ps1 -Msix $_.FullName }
+      - name: Install, start, set up and uninstall
+        shell: pwsh
+        run: |
+          $d = "$PWD/windows/out/sideload"
+          Import-Certificate -FilePath "$d/Vaidyantra-test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          Add-AppxPackage -Path (Get-ChildItem $d -Filter *.msix).FullName
+          $pkg = Get-AppxPackage -Name 'NodeDR.Vaidyantra'
+          if (-not $pkg) { throw 'package did not install' }
+          Write-Host "Installed $($pkg.PackageFullName)"
+          # Start the packaged app and wait for the staff page on the preferred loopback port.
+          Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!Vaidyantra"
+          $ok = $false
+          foreach ($i in 1..90) { try { $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:18080/healthz -TimeoutSec 2; if ($r.StatusCode -eq 200) { $ok = $true; break } } catch { }; Start-Sleep 2 }
+          if (-not $ok) { Get-ChildItem "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)\LocalCache\Local\Vaidyantra\logs" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== $($_.Name)"; Get-Content $_.FullName -Tail 40 }; throw 'server did not become healthy' }
+          $page = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:18080/staff/
+          if ($page.Content -notmatch 'Vaidyantra|staff') { throw 'staff page content unexpected' }
+          Get-Process Vaidyantra, front-desk, postgres -ErrorAction SilentlyContinue | Stop-Process -Force
+          Get-AppxPackage -Name 'NodeDR.Vaidyantra' | Remove-AppxPackage
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: vaidyantra-msix
+          path: windows/out/
+          retention-days: 30
