@@ -1440,7 +1440,8 @@ test("bulk absence drafts show each patient and keep unreadable receipts retryab
     await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [] }));
     await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
     await page.route("**/api/scheduling-providers?*", route => route.fulfill({ json: [{ provider: "general", service: "general" }] }));
-    await page.route("**/api/message-templates", route => route.fulfill({ json: [{ id: 7, purpose: "absence", body: "Clinician absent: " + "Please contact reception for a replacement appointment. ".repeat(2) }] }));
+    let absenceTemplateAvailable = false;
+    await page.route("**/api/message-templates", route => route.fulfill({ json: absenceTemplateAvailable ? [{ id: 7, purpose: "absence", body: "Clinician absent: " + "Please contact reception for a replacement appointment. ".repeat(2) }] : [] }));
     await page.route("**/api/appointments/affected?*", route => route.fulfill({ json: [
       { id: 61, instance: "instance", alias: "Demo Patient 0061", service: "general", status: "scheduled", absenceId: 9, latestDelayId: 0, latestNoticeId: 0 },
       { id: 62, instance: "instance", alias: "Demo Patient 0062", service: "general", status: "scheduled", absenceId: 9, latestDelayId: 0, latestNoticeId: 0 },
@@ -1454,6 +1455,10 @@ test("bulk absence drafts show each patient and keep unreadable receipts retryab
     await page.goto(baseURL + "/staff/#follow-up");
     await page.getByLabel("Facility date").fill("2031-02-01");
     await page.getByLabel("Provider for affected visits").selectOption("general");
+    await page.getByRole("button", { name: "Load follow-up" }).click();
+    await page.getByText("No absence template is available. Ask a scheduling administrator to publish one.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Draft absence notices for all 2 affected visits" }).isDisabled(), true);
+    absenceTemplateAvailable = true;
     await page.getByRole("button", { name: "Load follow-up" }).click();
     assert.match(await page.getByLabel("Absence message template").locator('option[value="7"]').textContent(), /replacement appointment.*replacement appointment/);
     await page.getByLabel("Absence message template").selectOption("7");
