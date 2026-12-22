@@ -267,6 +267,10 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	}
 
 	// Delivery trouble never closes or moves the work.
+	var eventsBeforeReports int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM work_task_events WHERE task_id=$1`, task.ID).Scan(&eventsBeforeReports); err != nil {
+		t.Fatal(err)
+	}
 	n := queued[0]
 	call("POST", fmt.Sprintf("/api/task-notifications/%d/acknowledge", n.ID), "", receiverTok, "", 409)
 	call("POST", fmt.Sprintf("/api/task-notifications/%d/attempts", n.ID), fmt.Sprintf(`{"outcome":"delivered","reviewCycle":%d}`, n.ReviewCycle), receiverTok, "n-unauthorized", 403)
@@ -297,6 +301,13 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	}
 	if current := intents(fmt.Sprintf("/api/tasks/%d/notifications", task.ID), reception); len(current) != 1 || current[0].ID != n.ID {
 		t.Fatalf("failed or duplicate delivery created another notification: %+v", current)
+	}
+	var eventsAfterReports int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM work_task_events WHERE task_id=$1`, task.ID).Scan(&eventsAfterReports); err != nil {
+		t.Fatal(err)
+	}
+	if eventsAfterReports != eventsBeforeReports {
+		t.Fatalf("failed or duplicate reports created task events: before=%d after=%d", eventsBeforeReports, eventsAfterReports)
 	}
 	path := fmt.Sprintf("/api/task-notifications/%d/requeue", n.ID)
 	body := fmt.Sprintf(`{"reviewCycle":%d}`, n.ReviewCycle)
