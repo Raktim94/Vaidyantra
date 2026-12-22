@@ -18,10 +18,14 @@ func nameMatch(left, right string, sameBirthDate bool) bool {
 		return true
 	}
 	// Cross-script equivalents only add candidates for human review.
-	if roman := bengaliRomanKey(left); roman != "" && similarNameKeys(roman, r) {
+	leftRoman, rightRoman := bengaliRomanKey(left), bengaliRomanKey(right)
+	if leftRoman != "" && rightRoman != "" && similarNameKeys(leftRoman, rightRoman) {
 		return true
 	}
-	if roman := bengaliRomanKey(right); roman != "" && similarNameKeys(roman, l) {
+	if roman := leftRoman; roman != "" && similarNameKeys(roman, r) {
+		return true
+	}
+	if roman := rightRoman; roman != "" && similarNameKeys(roman, l) {
 		return true
 	}
 	if sameBirthDate && strings.Fields(l)[0] == strings.Fields(r)[0] {

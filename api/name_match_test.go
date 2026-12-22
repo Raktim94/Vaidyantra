@@ -61,6 +61,16 @@ func TestCrossScriptNamesAreReviewCandidates(t *testing.T) {
 	}
 }
 
+func TestSameScriptPhoneticVariantsAreReviewCandidates(t *testing.T) {
+	// Two distinct spellings can have the same limited review key even when
+	// their native-script edit distance exceeds the matching threshold.
+	for _, pair := range [][2]string{{"\u09b6\u09b6\u09c0", "\u09b7\u09b7\u09c0"}, {"\u09b7\u09b7\u09c0", "\u09b6\u09b6\u09c0"}} {
+		if !nameMatch(pair[0], pair[1], false) {
+			t.Errorf("expected %q and %q to prompt review", pair[0], pair[1])
+		}
+	}
+}
+
 func TestBengaliNuktaReviewKeys(t *testing.T) {
 	for _, tc := range []struct{ name, want string }{
 		{"রায়", "ray"},
