@@ -23,6 +23,9 @@ func TestOutpatientQueueResponsesAreNotCached(t *testing.T) {
 			if w.Code != 400 || w.Header().Get("Cache-Control") != "no-store" {
 				t.Fatalf("status = %d, Cache-Control = %q", w.Code, w.Header().Get("Cache-Control"))
 			}
+			if name == "public" && w.Header().Get("X-Robots-Tag") != "noindex, nofollow" {
+				t.Fatalf("public queue X-Robots-Tag = %q", w.Header().Get("X-Robots-Tag"))
+			}
 		})
 	}
 }

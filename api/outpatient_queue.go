@@ -271,6 +271,7 @@ func (a app) admitOutpatient(w http.ResponseWriter, r *http.Request) {
 // times, admission reasons or staff identity. Tickets are random and stable.
 func (a app) publicOutpatientQueue(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	a.renderOutpatientQueue(w, r, false)
 }
 func (a app) outpatientQueue(w http.ResponseWriter, r *http.Request) {
