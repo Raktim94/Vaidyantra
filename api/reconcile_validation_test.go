@@ -38,3 +38,31 @@ func TestReconciliationRejectsOutOfRangeTarget(t *testing.T) {
 		t.Fatalf("got status %d, want 400", w.Code)
 	}
 }
+
+// Invalid or unreviewed requests must be rejected before any database work.
+func TestReconciliationRequiresReviewAndValidInput(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, body, key, instance string
+	}{
+		{"same chart", "1", `{"targetPatientId":1,"identityReviewed":true,"reason":"reviewed"}`, "key-1", "instance"},
+		{"missing review", "1", `{"targetPatientId":2,"reason":"reviewed"}`, "key-1", "instance"},
+		{"empty reason", "1", `{"targetPatientId":2,"identityReviewed":true,"reason":"  "}`, "key-1", "instance"},
+		{"invalid source", "0", `{"targetPatientId":2,"identityReviewed":true,"reason":"reviewed"}`, "key-1", "instance"},
+		{"invalid target", "1", `{"targetPatientId":0,"identityReviewed":true,"reason":"reviewed"}`, "key-1", "instance"},
+		{"missing instance", "1", `{"targetPatientId":2,"identityReviewed":true,"reason":"reviewed"}`, "key-1", ""},
+		{"missing key", "1", `{"targetPatientId":2,"identityReviewed":true,"reason":"reviewed"}`, "", "instance"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
+			r.SetPathValue("id", tc.source)
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Idempotency-Key", tc.key)
+			r.Header.Set("Demo-Instance", tc.instance)
+			w := httptest.NewRecorder()
+			(app{}).reconcilePatient(w, r)
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("got status %d, want 400: %s", w.Code, w.Body.String())
+			}
+		})
+	}
+}
