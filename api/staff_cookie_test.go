@@ -37,3 +37,21 @@ func TestSessionCookieRejectsAmbiguousAndMalformedCredentials(t *testing.T) {
 		})
 	}
 }
+
+func TestExpireStaffCookiesClearsBothTransportVariants(t *testing.T) {
+	w := httptest.NewRecorder()
+	expireStaffCookies(w)
+	cookies := w.Result().Cookies()
+	if len(cookies) != 2 {
+		t.Fatalf("got %d cookies, want 2", len(cookies))
+	}
+	for i, name := range []string{staffCookie, staffCookiePlain} {
+		c := cookies[i]
+		if c.Name != name || c.Value != "" || c.MaxAge >= 0 || c.Path != "/" || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode {
+			t.Errorf("cookie %s was not expired safely: %+v", name, c)
+		}
+		if c.Secure != (name == staffCookie) {
+			t.Errorf("cookie %s has unexpected Secure flag", name)
+		}
+	}
+}

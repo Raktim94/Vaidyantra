@@ -292,13 +292,19 @@ func (a app) logoutStaff(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	cookie := staffSessionCookie("")
-	if len(r.CookiesNamed(staffCookiePlain)) > 0 {
-		cookie = &http.Cookie{Name: staffCookiePlain, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode}
-	}
-	cookie.MaxAge = -1
-	cookie.Expires = time.Unix(1, 0)
-	http.SetCookie(w, cookie)
+	expireStaffCookies(w)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// Clear both variants: a browser can retain a cookie from an earlier transport.
+func expireStaffCookies(w http.ResponseWriter) {
+	for _, cookie := range []*http.Cookie{
+		staffSessionCookie(""),
+		{Name: staffCookiePlain, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode},
+	} {
+		cookie.MaxAge = -1
+		cookie.Expires = time.Unix(1, 0)
+		http.SetCookie(w, cookie)
+	}
 }
