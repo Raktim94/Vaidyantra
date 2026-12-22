@@ -109,6 +109,22 @@ func TestCustomerAccountsDependentsAndBookingRequests(t *testing.T) {
 	if rec := call(me, "GET", "/api/customer/me", "", alice); rec.Code != 200 || !strings.Contains(rec.Body.String(), "alice@customer-test.example") {
 		t.Fatalf("me: %d %s", rec.Code, rec.Body)
 	}
+	// The account view must read the authoritative row on each request, rather
+	// than a snapshot captured when the session was issued.
+	exec(`UPDATE customer_accounts SET display_name='Updated Synthetic Patient' WHERE email=$1`, "alice@customer-test.example")
+	if rec := call(me, "GET", "/api/customer/me", "", alice); rec.Code != 200 || !strings.Contains(rec.Body.String(), "Updated Synthetic Patient") {
+		t.Fatalf("account view did not reflect persisted change: %d %s", rec.Code, rec.Body)
+	}
+	if rec := call(me, "GET", "/api/customer/me", "", bob); rec.Code != 200 || strings.Contains(rec.Body.String(), "Updated Synthetic Patient") {
+		t.Fatalf("another account must not see Alice's data: %d %s", rec.Code, rec.Body)
+	}
+	// Expire Bob's session in the database and verify it cannot read the view.
+	exec(`UPDATE customer_sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE account_id=(SELECT id FROM customer_accounts WHERE email=$1)`, "bob@customer-test.example")
+	if rec := call(me, "GET", "/api/customer/me", "", bob); rec.Code != 401 {
+		t.Fatalf("expired session must be 401, got %d", rec.Code)
+	}
+	// The remaining isolation checks require Bob's session to be valid.
+	exec(`UPDATE customer_sessions SET expires_at=clock_timestamp()+interval '1 hour' WHERE account_id=(SELECT id FROM customer_accounts WHERE email=$1)`, "bob@customer-test.example")
 	if rec := call(me, "GET", "/api/customer/me", ""); rec.Code != 401 {
 		t.Fatalf("no cookie must be 401, got %d", rec.Code)
 	}
