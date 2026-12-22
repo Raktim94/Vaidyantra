@@ -1156,6 +1156,10 @@ test("staff can begin follow-up for an affected visit without overwriting existi
     let contact;
     await page.route("**/api/appointments/47/notice-attempts", async route => { contact = route.request().postDataJSON(); await route.fulfill({ json: { id: 10 } }); });
     await page.getByRole("button", { name: "Load follow-up" }).click();
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("button", { name: "Needs assisted contact" }).click();
+    assert.equal(contact, undefined);
+    page.once("dialog", dialog => dialog.accept());
     const contactResponse = page.waitForResponse((result) => result.url().endsWith("/api/appointments/47/notice-attempts") && result.request().method() === "POST");
     await page.getByRole("button", { name: "Needs assisted contact" }).click();
     await contactResponse;
