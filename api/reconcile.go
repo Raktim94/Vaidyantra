@@ -22,6 +22,12 @@ type reconciliation struct {
 
 const reconciliationColumns = `id,temporary_patient_id,target_patient_id,reason,staff_id::text,recorded_at`
 
+// Reconciliation reasons are bounded by UTF-8 bytes, matching the browser's
+// request validation and the limit communicated to the steward.
+func validReconciliationReason(reason string) bool {
+	return len(reason) > 0 && len(reason) <= 500
+}
+
 // reconciliationPreview exposes identifiers and aggregate references only; it
 // deliberately does not expose clinical content to identity stewards.
 func (a app) reconciliationPreview(w http.ResponseWriter, r *http.Request) {
@@ -113,7 +119,7 @@ func (a app) reconcilePatient(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Confirm that the patient identities were reviewed.")
 		return
 	}
-	if len(input.Reason) < 1 || len(input.Reason) > 500 {
+	if !validReconciliationReason(input.Reason) {
 		problem(w, 400, "Provide a reconciliation reason of 1–500 bytes.")
 		return
 	}

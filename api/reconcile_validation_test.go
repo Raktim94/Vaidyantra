@@ -39,6 +39,26 @@ func TestReconciliationRejectsOutOfRangeTarget(t *testing.T) {
 	}
 }
 
+func TestReconciliationReasonByteLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason string
+		valid        bool
+	}{
+		{"empty", "", false},
+		{"one byte", "x", true},
+		{"500 ASCII bytes", strings.Repeat("x", 500), true},
+		{"501 ASCII bytes", strings.Repeat("x", 501), false},
+		{"500 UTF-8 bytes", strings.Repeat("é", 250), true},
+		{"502 UTF-8 bytes", strings.Repeat("é", 251), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := validReconciliationReason(tc.reason); got != tc.valid {
+				t.Fatalf("validReconciliationReason: got %v, want %v", got, tc.valid)
+			}
+		})
+	}
+}
+
 // Invalid or unreviewed requests must be rejected before any database work.
 func TestReconciliationRequiresReviewAndValidInput(t *testing.T) {
 	for _, tc := range []struct {
