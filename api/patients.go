@@ -186,17 +186,15 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 		// Hash the complete ordered set while keeping only one page in memory.
 		// A changed set restarts review and cannot be confirmed from a stale page.
 		rows, qerr := tx.Query(r.Context(), `SELECT p.id, p.alias, p.full_name, to_char(p.birth_date,'YYYY-MM-DD'),
- CASE WHEN $3 THEN (SELECT to_char(max(a.starts_at) AT TIME ZONE $4::text,'YYYY-MM-DD')
+ CASE WHEN $1 THEN (SELECT to_char(max(a.starts_at) AT TIME ZONE $2::text,'YYYY-MM-DD')
       FROM appointments a WHERE a.patient_id=p.id AND a.status='handed_off') END,
  ARRAY(SELECT DISTINCT right(c.value,4) FROM patient_contacts c JOIN demo_instance d ON d.id=c.instance_id
-       WHERE $3 AND c.patient_id=p.id AND c.kind='phone'
+       WHERE $1 AND c.patient_id=p.id AND c.kind='phone'
          AND NOT EXISTS (SELECT 1 FROM patient_contact_events e WHERE e.contact_id=c.id)
        ORDER BY 1 LIMIT 3)
  FROM patients p
- WHERE lower(regexp_replace(btrim(full_name),'\s+',' ','g')) = lower($1)
-    OR ($2::date IS NOT NULL AND birth_date = $2::date AND full_name IS NOT NULL
-        AND split_part(lower(btrim(full_name)),' ',1) = split_part(lower($1),' ',1))
- ORDER BY p.id`, *name, born, principal.StaffID != "", a.zone.String())
+ WHERE p.full_name IS NOT NULL
+ ORDER BY p.id`, principal.StaffID != "", a.zone.String())
 		if qerr != nil {
 			databaseError(w, qerr)
 			return
@@ -220,6 +218,9 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 			var item candidate
 			if qerr = rows.Scan(&item.ID, &item.Alias, &item.FullName, &item.BirthDate, &item.LastHandoff, &item.PhoneSuffixes); qerr != nil {
 				break
+			}
+			if item.FullName == nil || !nameMatch(*name, *item.FullName, born != nil && item.BirthDate != nil && *born == *item.BirthDate) {
+				continue
 			}
 			data, _ := json.Marshal(item)
 			hash.Write(data)
