@@ -56,7 +56,7 @@ func (a app) searchPatients(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a app) listPatients(w http.ResponseWriter, r *http.Request, code, name, phone string) {
-	rows, err := a.db.Query(r.Context(), `SELECT p.id, p.alias, d.id::text, p.full_name
+	rows, err := a.db.Query(r.Context(), `SELECT p.id, p.alias, d.id::text, CASE WHEN $3 = '' THEN p.full_name ELSE NULL END
  FROM patients p CROSS JOIN demo_instance d
  WHERE ($1 = '' OR p.alias IN ('Demo Patient ' || $1, 'Patient ' || $1))
    AND ($2 = '' OR strpos(lower(p.full_name), lower($2)) > 0)
@@ -141,6 +141,7 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 	principal, key := requestStaffPrincipal(r), r.Header.Get("Idempotency-Key")
 	var digest string
 	var distinctReason *string
+	var reviewedPatientIDs []int32
 	input.DistinctReason = strings.TrimSpace(input.DistinctReason)
 	if key != "" && principal.StaffID != "" {
 		if !requestKey.MatchString(key) {
@@ -222,6 +223,7 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 			if item.FullName == nil || !nameMatch(*name, *item.FullName, born != nil && item.BirthDate != nil && *born == *item.BirthDate) {
 				continue
 			}
+			reviewedPatientIDs = append(reviewedPatientIDs, int32(item.ID))
 			data, _ := json.Marshal(item)
 			hash.Write(data)
 			hash.Write([]byte{'\n'})
@@ -310,7 +312,10 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if digest != "" {
-		if _, err = tx.Exec(r.Context(), `INSERT INTO patient_registration_requests(instance_id,staff_id,request_key,payload_hash,patient_id,distinct_reason) VALUES($1::text::uuid,$2::text::uuid,$3,$4,$5,$6)`, principal.instanceID, principal.StaffID, key, digest, p.ID, distinctReason); err != nil {
+		if distinctReason == nil {
+			reviewedPatientIDs = nil
+		}
+		if _, err = tx.Exec(r.Context(), `INSERT INTO patient_registration_requests(instance_id,staff_id,request_key,payload_hash,patient_id,distinct_reason,reviewed_patient_ids,reviewed_at) VALUES($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7,CASE WHEN $6::text IS NOT NULL THEN clock_timestamp() END)`, principal.instanceID, principal.StaffID, key, digest, p.ID, distinctReason, reviewedPatientIDs); err != nil {
 			databaseError(w, err)
 			return
 		}

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useT } from "../i18n";
 import { facilityClock } from "../front-desk/model";
 
-type PriorNote = { id: number; appointmentId: number; body: string; signedAt: string; startsAt: string };
+type PriorNote = { id: number; appointmentId: number; body: string; signedAt: string; startsAt: string; sourceChart: string };
 
 export function VisitHistory({ appointmentId, timeZone, onExpired }: { appointmentId: number; timeZone: string; onExpired: () => void }) {
   const { t } = useT();
@@ -31,10 +31,12 @@ export function VisitHistory({ appointmentId, timeZone, onExpired }: { appointme
     <button type="button" className="secondary" aria-expanded={open} onClick={toggle}>{t(open ? "Hide previous notes" : "View previous notes")}</button>
     {open && <div>
       <p className="help">{t("Only earlier signed notes from your department are shown.")}</p>
+      <p className="help">Reviewed temporary charts are included. Each entry shows its original chart.</p>
       {busy && <p role="status">{t("Loading previous notes…")}</p>}
       {error && <p role="alert" className="error">{error} <button type="button" onClick={() => void load()}>{t("Try again")}</button></p>}
       {!busy && !error && notes && (notes.length === 0 ? <p className="empty-state">{t("No earlier signed notes in your department.")}</p> : <ul>{notes.map((note) => <li key={note.id}>
         <strong>{t("Visit")} {note.appointmentId}</strong> · {clock.event(new Date(note.startsAt))}
+        <p className="help">Original chart: {note.sourceChart}</p>
         <p className="visit-note-body">{note.body}</p>
         <p className="help">{t("Signed")} {clock.event(new Date(note.signedAt))}</p>
       </li>)}</ul>)}

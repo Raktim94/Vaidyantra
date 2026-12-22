@@ -75,5 +75,23 @@ CREATE TABLE IF NOT EXISTS patient_registration_requests (
 );
 ALTER TABLE patient_registration_requests ADD COLUMN IF NOT EXISTS distinct_reason text
  CHECK (distinct_reason IS NULL OR length(btrim(distinct_reason)) BETWEEN 1 AND 500);
+-- Null on older registrations: their reviewed candidates and time are unknown.
+ALTER TABLE patient_registration_requests ADD COLUMN IF NOT EXISTS reviewed_patient_ids integer[];
+ALTER TABLE patient_registration_requests ADD COLUMN IF NOT EXISTS reviewed_at timestamptz;
 CREATE OR REPLACE TRIGGER immutable_patient_registration_requests BEFORE UPDATE OR DELETE ON patient_registration_requests
+ FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
+
+-- A steward's subsequent decision is separate from the registration attestation.
+CREATE TABLE IF NOT EXISTS patient_registration_steward_reviews (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ patient_id integer NOT NULL UNIQUE REFERENCES patients(id),
+ decision text NOT NULL CHECK (decision IN ('distinct', 'needs_investigation')),
+ reason text NOT NULL CHECK (length(btrim(reason)) BETWEEN 1 AND 500 AND octet_length(reason) <= 500),
+ staff_id uuid NOT NULL REFERENCES staff_accounts(id),
+ instance_id uuid NOT NULL,
+ request_key text NOT NULL CHECK (length(request_key) BETWEEN 1 AND 128),
+ recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(instance_id, staff_id, request_key)
+);
+CREATE OR REPLACE TRIGGER immutable_registration_steward_reviews BEFORE UPDATE OR DELETE ON patient_registration_steward_reviews
  FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();

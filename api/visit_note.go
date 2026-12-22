@@ -62,7 +62,8 @@ func (a app) getVisitNote(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, note)
 }
 
-// Prior notes are restricted to the same patient and the doctor's current department.
+// Prior notes include charts reviewed into the current permanent chart, without
+// changing ownership of the original records or widening department access.
 func (a app) getVisitHistory(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseVisitID(r)
 	if !ok {
@@ -82,8 +83,11 @@ func (a app) getVisitHistory(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	principal := requestStaffPrincipal(r)
-	rows, err := a.db.Query(r.Context(), `SELECT n.id,n.appointment_id,n.body,n.signed_at,prior.starts_at
- FROM appointments current_visit JOIN appointments prior ON prior.patient_id=current_visit.patient_id
+	rows, err := a.db.Query(r.Context(), `SELECT n.id,n.appointment_id,n.body,n.signed_at,prior.starts_at,p.alias
+ FROM appointments current_visit JOIN appointments prior ON (prior.patient_id=current_visit.patient_id OR EXISTS (
+   SELECT 1 FROM patient_reconciliations x JOIN demo_instance d ON d.id=x.instance_id
+   WHERE x.target_patient_id=current_visit.patient_id AND x.temporary_patient_id=prior.patient_id))
+ JOIN patients p ON p.id=prior.patient_id
  JOIN visit_notes n ON n.appointment_id=prior.id
  WHERE current_visit.id=$1 AND (prior.starts_at,prior.id)<(current_visit.starts_at,current_visit.id)
  AND EXISTS (SELECT 1 FROM staff_grants g WHERE g.id=$2::text::uuid AND g.active AND g.facility_id=$3::text::uuid
@@ -97,12 +101,13 @@ func (a app) getVisitHistory(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	type historyNote struct {
 		visitNote
-		StartsAt time.Time `json:"startsAt"`
+		StartsAt    time.Time `json:"startsAt"`
+		SourceChart string    `json:"sourceChart"`
 	}
 	notes := []historyNote{}
 	for rows.Next() {
 		var note historyNote
-		if err := rows.Scan(&note.ID, &note.AppointmentID, &note.Body, &note.SignedAt, &note.StartsAt); err != nil {
+		if err := rows.Scan(&note.ID, &note.AppointmentID, &note.Body, &note.SignedAt, &note.StartsAt, &note.SourceChart); err != nil {
 			databaseError(w, err)
 			return
 		}
@@ -135,8 +140,11 @@ func (a app) getPriorLabResults(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	principal := requestStaffPrincipal(r)
-	rows, err := a.db.Query(r.Context(), `SELECT o.id,prior.id,prior.starts_at,o.test_code,o.result,o.resulted_at
- FROM appointments current_visit JOIN appointments prior ON prior.patient_id=current_visit.patient_id
+	rows, err := a.db.Query(r.Context(), `SELECT o.id,prior.id,prior.starts_at,o.test_code,o.result,o.resulted_at,p.alias
+ FROM appointments current_visit JOIN appointments prior ON (prior.patient_id=current_visit.patient_id OR EXISTS (
+   SELECT 1 FROM patient_reconciliations x JOIN demo_instance d ON d.id=x.instance_id
+   WHERE x.target_patient_id=current_visit.patient_id AND x.temporary_patient_id=prior.patient_id))
+ JOIN patients p ON p.id=prior.patient_id
  JOIN lab_orders o ON o.appointment_id=prior.id
  WHERE current_visit.id=$1 AND (prior.starts_at,prior.id)<(current_visit.starts_at,current_visit.id)
  AND o.status='resulted'
@@ -157,11 +165,12 @@ func (a app) getPriorLabResults(w http.ResponseWriter, r *http.Request) {
 		TestName      string    `json:"testName"`
 		Result        string    `json:"result"`
 		ResultedAt    time.Time `json:"resultedAt"`
+		SourceChart   string    `json:"sourceChart"`
 	}
 	results := []priorResult{}
 	for rows.Next() {
 		var result priorResult
-		if err := rows.Scan(&result.ID, &result.AppointmentID, &result.StartsAt, &result.TestCode, &result.Result, &result.ResultedAt); err != nil {
+		if err := rows.Scan(&result.ID, &result.AppointmentID, &result.StartsAt, &result.TestCode, &result.Result, &result.ResultedAt, &result.SourceChart); err != nil {
 			databaseError(w, err)
 			return
 		}

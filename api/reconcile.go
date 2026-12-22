@@ -57,6 +57,14 @@ func (a app) reconcilePatient(w http.ResponseWriter, r *http.Request) {
 	if !checkDemoInstance(w, r, tx, instance) || !a.authorizeStaffWrite(w, r, tx, identityResolve) {
 		return
 	}
+	actor := requestStaffPrincipal(r).StaffID
+	// Different chart pairs do not share row locks. Serialize reuse of the same
+	// actor's request key before locking charts so concurrent requests can
+	// reliably replay or report a conflict instead of violating the unique key.
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('patient-reconciliation'), hashtext($1))`, instance+":"+actor+":"+key); err != nil {
+		databaseError(w, err)
+		return
+	}
 	// Lock both charts in id order so opposing reconciliations cannot deadlock or form a cycle.
 	rows, err := tx.Query(ctx, `SELECT id,is_temporary FROM patients WHERE id IN ($1,$2) ORDER BY id FOR UPDATE`, id, input.TargetPatientID)
 	if err != nil {
@@ -83,7 +91,6 @@ func (a app) reconcilePatient(w http.ResponseWriter, r *http.Request) {
 		problem(w, 404, "Patient not found.")
 		return
 	}
-	actor := requestStaffPrincipal(r).StaffID
 	var saved reconciliation
 	err = tx.QueryRow(ctx, `SELECT `+reconciliationColumns+` FROM patient_reconciliations WHERE instance_id=$1::text::uuid AND staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).
 		Scan(&saved.ID, &saved.TemporaryPatientID, &saved.TargetPatientID, &saved.Reason, &saved.ActorID, &saved.RecordedAt)

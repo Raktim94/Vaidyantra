@@ -59,6 +59,7 @@ func checkPatientAmendments(t *testing.T, ctx context.Context, db *pgxpool.Pool,
 		t.Fatal("amendment replay changed")
 	}
 	call("POST", path, `{"birthDate":"1990-02-04","reason":"Entered from the registration form."}`, reception, "birth-1", instance, 409)
+	call("POST", path, `{"birthDate":"1990-02-03","reason":"Entered from the registration form.","expectedPrior":"1980-01-01"}`, reception, "birth-1", instance, 409)
 	// A stale form still showing "no birth date" cannot overwrite the recorded value.
 	call("POST", path, `{"birthDate":"1991-01-01","reason":"Stale screen."}`, reception, "birth-stale", instance, 409)
 	call("POST", path, `{"birthDate":"1990-02-03","reason":"Same.","expectedPrior":"1990-02-03"}`, reception, "birth-same", instance, 400)
@@ -144,6 +145,62 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 	if err := db.QueryRow(ctx, `SELECT q.distinct_reason FROM patient_registration_requests q JOIN patients p ON p.id=q.patient_id WHERE p.alias='Demo Patient 7702'`).Scan(&reason); err != nil || reason != "Confirmed a different birth date" {
 		t.Fatalf("missing separate registration reason: %q, %v", reason, err)
 	}
+	var createdID int
+	if err := db.QueryRow(ctx, `SELECT id FROM patients WHERE alias='Demo Patient 7702'`).Scan(&createdID); err != nil {
+		t.Fatal(err)
+	}
+	read := httptest.NewRequest("GET", fmt.Sprintf("/api/patients/%d/amendments", createdID), nil).WithContext(ctx)
+	read.AddCookie(staffSessionCookie(reception))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, read)
+	var history struct {
+		RegistrationReview *registrationReview `json:"registrationReview"`
+	}
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &history) != nil || history.RegistrationReview == nil {
+		t.Fatalf("registration review not available: %d %s", response.Code, response.Body)
+	}
+	if len(history.RegistrationReview.CandidateIDs) != 1 || int(history.RegistrationReview.CandidateIDs[0]) != firstReview.Candidates[0].ID || history.RegistrationReview.Reason != reason || history.RegistrationReview.ActorID == "" || history.RegistrationReview.RecordedAt.IsZero() {
+		t.Fatalf("incorrect registration review: %+v", history.RegistrationReview)
+	}
+	if _, err := db.Exec(ctx, `UPDATE patient_registration_requests SET reviewed_patient_ids=ARRAY[]::integer[] WHERE patient_id=$1`, createdID); err == nil {
+		t.Fatal("registration review must be immutable")
+	}
+	steward := stewardSession(t, ctx, db, staff)
+	reviewPath := fmt.Sprintf("/api/patients/%d/registration-review", createdID)
+	reviewCall := func(token, key, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", reviewPath, strings.NewReader(body)).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Demo-Instance", instance)
+		r.Header.Set("Idempotency-Key", key)
+		r.AddCookie(staffSessionCookie(token))
+		r.Header.Set("X-CSRF-Token", csrfToken(token))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	decision := `{"decision":"distinct","reason":"Compared the two charts"}`
+	if w := reviewCall(reception, "review-denied", decision); w.Code != 403 {
+		t.Fatalf("reception review: %d %s", w.Code, w.Body)
+	}
+	if w := reviewCall(steward, "review-invalid", `{"decision":"merge","reason":"x"}`); w.Code != 400 {
+		t.Fatalf("invalid decision: %d %s", w.Code, w.Body)
+	}
+	first := reviewCall(steward, "review-one", decision)
+	if first.Code != 201 {
+		t.Fatalf("steward review: %d %s", first.Code, first.Body)
+	}
+	if w := reviewCall(steward, "review-one", decision); w.Code != 200 || w.Body.String() != first.Body.String() {
+		t.Fatalf("review replay: %d %s", w.Code, w.Body)
+	}
+	if w := reviewCall(steward, "review-one", `{"decision":"needs_investigation","reason":"Compared the two charts"}`); w.Code != 409 {
+		t.Fatalf("changed replay: %d %s", w.Code, w.Body)
+	}
+	if w := reviewCall(steward, "review-another", decision); w.Code != 409 {
+		t.Fatalf("second decision: %d %s", w.Code, w.Body)
+	}
+	if _, err := db.Exec(ctx, `UPDATE patient_registration_steward_reviews SET reason='edited' WHERE patient_id=$1`, createdID); err == nil {
+		t.Fatal("steward decision must be immutable")
+	}
 	// Pages are complete before confirmation; a changed match set restarts review.
 	func() {
 		defer func() {
@@ -202,6 +259,10 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 		}
 		last = second.Candidates[len(second.Candidates)-1].ID
 		post(fmt.Sprintf(`{"code":"7815","fullName":"Common Test Name","confirmDistinct":true,"distinctReason":"Confirmed a different birth date","reviewToken":%q,"reviewAfter":%d}`, second.ReviewToken, last), 201)
+		var reviewed int
+		if err := db.QueryRow(ctx, `SELECT cardinality(q.reviewed_patient_ids) FROM patient_registration_requests q JOIN patients p ON p.id=q.patient_id WHERE p.alias='Demo Patient 7815'`).Scan(&reviewed); err != nil || reviewed != 12 {
+			t.Fatalf("review must retain all pages: count %d, error %v", reviewed, err)
+		}
 	}()
 
 	// Unrelated people and legacy code-only registration are unaffected.
@@ -300,6 +361,19 @@ func checkSharedPhoneContacts(t *testing.T, ctx context.Context, db *pgxpool.Poo
 	}
 	if !lookup.Shared || len(lookup.Candidates) != 2 {
 		t.Fatalf("shared number must list every patient: %s", raw)
+	}
+	search := call("POST", "/api/patients/search", `{"query":"+919876543210"}`, reception, "unused", 200)
+	var results []struct {
+		ID       int     `json:"id"`
+		FullName *string `json:"fullName"`
+	}
+	if err := json.Unmarshal([]byte(search), &results); err != nil || len(results) != 2 {
+		t.Fatalf("shared phone search must return both candidates: %s (%v)", search, err)
+	}
+	for _, candidate := range results {
+		if candidate.FullName != nil || (candidate.ID != parent && candidate.ID != child) {
+			t.Fatalf("phone search exposed a name or unexpected chart: %s", search)
+		}
 	}
 	for _, banned := range []string{"appointment", "birth", "reason", "status"} {
 		if strings.Contains(strings.ToLower(raw), banned) {
@@ -440,6 +514,36 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
 	}
 	call("POST", path, strings.Replace(body, "photo ID", "passport", 1), steward, "rec-1", 409)
 	call("POST", path, body, steward, "rec-2", 409) // already reconciled
+
+	// The same key used concurrently for different chart pairs must result in
+	// one recorded link and one conflict, never a uniqueness-error response.
+	raceA, raceB := register("7714", true), register("7715", true)
+	raceTarget := register("7716", false)
+	start := make(chan struct{})
+	results := make(chan int, 2)
+	for _, source := range []int{raceA, raceB} {
+		go func(source int) {
+			<-start
+			request := httptest.NewRequest("POST", fmt.Sprintf("/api/patients/%d/reconcile", source), strings.NewReader(fmt.Sprintf(`{"targetPatientId":%d,"reason":"reviewed"}`, raceTarget))).WithContext(ctx)
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Demo-Instance", instance)
+			request.Header.Set("Idempotency-Key", "rec-race")
+			request.Header.Set("X-CSRF-Token", csrfToken(steward))
+			request.AddCookie(staffSessionCookie(steward))
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			results <- response.Code
+		}(source)
+	}
+	close(start)
+	firstStatus, secondStatus := <-results, <-results
+	if !((firstStatus == 201 && secondStatus == 409) || (firstStatus == 409 && secondStatus == 201)) {
+		t.Fatalf("concurrent reuse returned %d and %d; want 201 and 409", firstStatus, secondStatus)
+	}
+	var raceLinks int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM patient_reconciliations WHERE temporary_patient_id IN ($1,$2)`, raceA, raceB).Scan(&raceLinks); err != nil || raceLinks != 1 {
+		t.Fatalf("concurrent reuse recorded %d links: %v", raceLinks, err)
+	}
 
 	// Nothing is rewritten: the earlier visit stays on the temporary chart.
 	var owner int

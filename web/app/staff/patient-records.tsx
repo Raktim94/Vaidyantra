@@ -7,7 +7,9 @@ import { useT } from "../i18n";
 
 import { patientLabel, patientSearch, type Patient } from "../front-desk/model";
 import { useSite } from "../site";
-type Amendment = { id: number; field: string; priorValue: string | null; newValue: string; reason: string; recordedAt: string };
+type Amendment = { id: number; field: string; priorValue: string | null; newValue: string; reason: string; actorId: string; recordedAt: string };
+type RegistrationReview = { candidateIds: number[]; reason: string; actorId: string; recordedAt: string };
+type StewardReview = { decision: "distinct" | "needs_investigation"; reason: string; actorId: string; recordedAt: string };
 type Contact = { id: number; phone: string; relationship: string; recordedAt: string; status: "current" | "removed" | "replaced"; reason: string | null };
 type Link = { id: number; temporaryPatientId: number; targetPatientId: number; reason: string; recordedAt: string };
 type Grant = { id: number; caregiver: string; relationship: string; scopes: string[]; verificationMethod: string; expiresAt: string; status: string; version: number };
@@ -31,6 +33,10 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
   const [patients, setPatients] = useState<Patient[]>([]);
   const [patient, setPatient] = useState<Patient | null>(null);
   const [amendments, setAmendments] = useState<Amendment[]>([]);
+  const [registrationReview, setRegistrationReview] = useState<RegistrationReview | null>(null);
+  const [stewardReview, setStewardReview] = useState<StewardReview | null>(null);
+  const [reviewDecision, setReviewDecision] = useState("distinct");
+  const [reviewReason, setReviewReason] = useState("");
   const [recordedBirth, setRecordedBirth] = useState<string | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [links, setLinks] = useState<Link[]>([]);
@@ -63,16 +69,16 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
   }
   async function load(current: Patient, generation: number) {
     const [a, c, l, g] = await Promise.all([
-      read<{ birthDate: string | null; amendments: Amendment[] }>(`/api/patients/${current.id}/amendments`), read<Contact[]>(`/api/patients/${current.id}/contacts`),
+      read<{ birthDate: string | null; amendments: Amendment[]; registrationReview: RegistrationReview | null; stewardReview: StewardReview | null }>(`/api/patients/${current.id}/amendments`), read<Contact[]>(`/api/patients/${current.id}/contacts`),
       read<Link[]>(`/api/patients/${current.id}/reconciliation`), read<Grant[]>(`/api/patients/${current.id}/proxy-grants`),
     ]);
     if (selection.current !== generation) return false;
-    setAmendments(a.amendments ?? []); setRecordedBirth(a.birthDate); setContacts(c); setLinks(l); setGrants(g);
+    setAmendments(a.amendments ?? []); setRegistrationReview(a.registrationReview); setStewardReview(a.stewardReview); setRecordedBirth(a.birthDate); setContacts(c); setLinks(l); setGrants(g);
     return true;
   }
   function clearPatient() {
     const generation = ++selection.current;
-    setPatient(null); setAmendments([]); setRecordedBirth(null); setContacts([]); setLinks([]); setGrants([]);
+    setPatient(null); setAmendments([]); setRegistrationReview(null); setStewardReview(null); setReviewDecision("distinct"); setReviewReason(""); setRecordedBirth(null); setContacts([]); setLinks([]); setGrants([]);
     setBirthDate(""); setBirthReason(""); setPhone(""); setPhoneKind("self"); setPhoneReason("");
     setNewPhone(""); setNewPhoneKind("self"); setTarget(""); setLinkReason("");
     setCaregiver(""); setRelationship("parent"); setMethod("identity_document"); setReference("");
@@ -128,10 +134,24 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
       <button disabled={busy || code.trim().length < 2}>{t("Find patient")}</button>
     <p className="help">{t("Enter a name, a four-digit chart code or a full phone number. Confirm the patient before opening the chart.")}</p>
     </form>
+    {busy && <p role="status">Loading patient records…</p>}
     {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
     {!patient && patients.length > 0 && <ul>{patients.map((item) => <li key={item.id}>{patientLabel(item)} <button className="secondary" disabled={busy} onClick={() => void choose(item)}>{t("Open record")}</button></li>)}</ul>}
     {patient && <>
       <h3>{patientLabel(patient)}</h3>
+      {registrationReview && <section aria-labelledby="registration-review-heading"><h4 id="registration-review-heading">Registration match review</h4>
+        <p>Registration recorded a separate chart after these possible matches were presented: patient IDs {registrationReview.candidateIds.join(", ")}.</p>
+        <p>Reason: {registrationReview.reason} · Staff ID: {registrationReview.actorId} · {new Date(registrationReview.recordedAt).toLocaleString()}</p>
+        {stewardReview ? <p>Steward decision: {stewardReview.decision === "distinct" ? "Separate patients" : "Needs investigation"} · {stewardReview.reason} · Staff ID: {stewardReview.actorId} · {new Date(stewardReview.recordedAt).toLocaleString()}</p> : <>
+          <p>No steward decision has been recorded.</p>
+          {steward && <form onSubmit={(event) => { event.preventDefault(); void submit(`/api/patients/${patient.id}/registration-review`, { decision: reviewDecision, reason: reviewReason.trim() }, "Steward decision recorded.", () => setReviewReason("")); }}>
+            <p>Compare each listed chart before recording a decision. This decision does not merge charts.</p>
+            <label>Decision <select value={reviewDecision} onChange={(event) => setReviewDecision(event.target.value)}><option value="distinct">Separate patients</option><option value="needs_investigation">Needs investigation</option></select></label>
+            <label>Reason <textarea value={reviewReason} maxLength={500} required onChange={(event) => setReviewReason(event.target.value)} /></label>
+            <button disabled={busy || !reviewReason.trim()}>Record steward decision</button>
+          </form>}
+        </>}
+      </section>}
       <Attachments key={patient.id} patientId={patient.id} instance={instance} csrf={csrf} canWrite={canWrite} onExpired={onExpired} />
       <h4>{t("Birth date")}</h4>
       <p>{latestBirth ? `Recorded: ${latestBirth}` : "No birth date recorded."}</p>
@@ -139,7 +159,7 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
         <label>{t("Corrected birth date")} <input type="date" value={birthDate} onChange={(event) => setBirthDate(event.target.value)} required /></label>
         <label>{t("Reason")} <input value={birthReason} maxLength={500} onChange={(event) => setBirthReason(event.target.value)} required /></label>
         <button disabled={busy || !birthDate || !birthReason.trim()}>{t("Record correction")}</button></form>}
-      {amendments.length > 0 && <ul>{amendments.map((item) => <li key={item.id}>{item.priorValue ?? "none"} → {item.newValue} · {item.reason} · {new Date(item.recordedAt).toLocaleString()}</li>)}</ul>}
+      {amendments.length > 0 && <ul>{amendments.map((item) => <li key={item.id}>{item.priorValue ?? "none"} → {item.newValue} · {item.reason} · Staff ID: {item.actorId} · {new Date(item.recordedAt).toLocaleString()}</li>)}</ul>}
 
       <h4>{t("Phone numbers")}</h4>
       <p>{t("A shared number never identifies a single chart.")}</p>
@@ -157,11 +177,12 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
         <button disabled={busy || !phone.trim()}>{t("Add phone number")}</button></form>}
 
       <h4>{t("Temporary chart reconciliation")}</h4>
+      <p>Review both records and verify the patient identifiers before linking. This action is permanent; existing records remain on the temporary chart.</p>
       {links.length > 0 ? <ul>{links.map((item) => <li key={item.id}>Temporary patient {item.temporaryPatientId} linked to patient {item.targetPatientId} · {item.reason}</li>)}</ul> : <p>{t("No reconciliation recorded.")}</p>}
       {steward ? <form onSubmit={(event) => { event.preventDefault(); void submit(`/api/patients/${patient.id}/reconcile`, { targetPatientId: Number(target), reason: linkReason.trim() }, "Charts linked. No record was rewritten.", () => { setTarget(""); setLinkReason(""); }); }}>
-        <label>{t("Link this temporary chart to patient ID")} <input type="number" min={1} value={target} onChange={(event) => setTarget(event.target.value)} required /></label>
+        <label>{t("Link this temporary chart to patient ID")} <input type="number" min={1} step={1} value={target} onChange={(event) => setTarget(event.target.value)} required /></label>
         <label>{t("Reason")} <input value={linkReason} maxLength={500} onChange={(event) => setLinkReason(event.target.value)} required /></label>
-        <button disabled={busy || !target || !linkReason.trim()}>{t("Link charts")}</button></form> : <p>{t("Only an identity steward can reconcile a temporary chart.")}</p>}
+        <button disabled={busy || !Number.isSafeInteger(Number(target)) || Number(target) < 1 || Number(target) === patient.id || !linkReason.trim()}>{t("Link charts")}</button></form> : <p>{t("Only an identity steward can reconcile a temporary chart.")}</p>}
 
       <h4>{t("Caregiver access")}</h4>
       {grants.length > 0 ? <ul>{grants.map((grant) => <li key={grant.id}><strong>{grant.caregiver}</strong> · {words(grant.relationship)} · {grant.scopes.map(words).join(", ")} · verified by {words(grant.verificationMethod)} · {grant.status} · expires {new Date(grant.expiresAt).toLocaleDateString()}

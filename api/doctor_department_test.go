@@ -35,15 +35,18 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	exec(schema)
 	const issuer = "https://doctor-department.invalid"
 	defer func() {
+		exec(`ALTER TABLE patient_reconciliations DISABLE TRIGGER immutable_patient_reconciliations`)
+		exec(`DELETE FROM patient_reconciliations WHERE temporary_patient_id IN (SELECT id FROM patients WHERE alias='Demo Patient 9974')`)
+		exec(`ALTER TABLE patient_reconciliations ENABLE TRIGGER immutable_patient_reconciliations`)
 		exec(`ALTER TABLE visit_notes DISABLE TRIGGER immutable_visit_notes`)
-		exec(`DELETE FROM visit_notes WHERE appointment_id IN (SELECT id FROM appointments WHERE patient_id IN (SELECT id FROM patients WHERE alias='Demo Patient 9973'))`)
+		exec(`DELETE FROM visit_notes WHERE appointment_id IN (SELECT id FROM appointments WHERE patient_id IN (SELECT id FROM patients WHERE alias IN ('Demo Patient 9973','Demo Patient 9974')))`)
 		exec(`ALTER TABLE visit_notes ENABLE TRIGGER immutable_visit_notes`)
-		exec(`DELETE FROM lab_orders WHERE appointment_id IN (SELECT id FROM appointments WHERE patient_id IN (SELECT id FROM patients WHERE alias='Demo Patient 9973'))`)
+		exec(`DELETE FROM lab_orders WHERE appointment_id IN (SELECT id FROM appointments WHERE patient_id IN (SELECT id FROM patients WHERE alias IN ('Demo Patient 9973','Demo Patient 9974')))`)
 		exec(`DELETE FROM staff_reception_audit WHERE staff_id IN (SELECT id FROM staff_accounts WHERE issuer=$1)`, issuer)
 		exec(`DELETE FROM staff_grants WHERE staff_id IN (SELECT id FROM staff_accounts WHERE issuer=$1)`, issuer)
 		exec(`DELETE FROM staff_accounts WHERE issuer=$1`, issuer)
-		exec(`DELETE FROM appointments WHERE patient_id IN (SELECT id FROM patients WHERE alias='Demo Patient 9973')`)
-		exec(`DELETE FROM patients WHERE alias='Demo Patient 9973'`)
+		exec(`DELETE FROM appointments WHERE patient_id IN (SELECT id FROM patients WHERE alias IN ('Demo Patient 9973','Demo Patient 9974'))`)
+		exec(`DELETE FROM patients WHERE alias IN ('Demo Patient 9973','Demo Patient 9974')`)
 		exec(`DELETE FROM facility_departments WHERE name LIKE 'Doctor Scope Fixture %'`)
 	}()
 	var first, second int64
@@ -172,6 +175,34 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	}
 	call("GET", priorResults+"?offset=-1", "", one, "", http.StatusBadRequest)
 	call("GET", priorResults+"?offset=1", "", two, "", http.StatusForbidden)
+	// Linked history is visible only after review, retains its source chart, and
+	// remains subject to the same department and role restrictions.
+	exec(`INSERT INTO patients(alias,is_temporary) VALUES ('Demo Patient 9974',true)`)
+	var linkedVisit int64
+	if err := db.QueryRow(ctx, `INSERT INTO appointments(patient_id,service,starts_at,status,scheduling_policy_version,department_id)
+ SELECT id,'general',timestamptz '2031-03-04 09:00:00+05:30','handed_off',1,$1 FROM patients WHERE alias='Demo Patient 9974' RETURNING id`, first).Scan(&linkedVisit); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", note(linkedVisit), `{"body":"Linked synthetic note"}`, one, "linked-note", http.StatusCreated)
+	exec(`INSERT INTO lab_orders(appointment_id,test_code,status,result,ordered_by,collected_by,collected_at,resulted_by,resulted_at)
+ SELECT $1,'cbc','resulted','Linked synthetic result',id,id,now(),id,now() FROM staff_accounts WHERE issuer=$2 AND subject='one'`, linkedVisit, issuer)
+	if body := call("GET", history(v4), "", one, "", http.StatusOK); strings.Contains(body, "Linked synthetic note") {
+		t.Fatalf("unlinked chart exposed: %s", body)
+	}
+	if body := call("GET", priorResults, "", one, "", http.StatusOK); strings.Contains(body, "Linked synthetic result") {
+		t.Fatalf("unlinked result exposed: %s", body)
+	}
+	exec(`INSERT INTO patient_reconciliations(temporary_patient_id,target_patient_id,reason,staff_id,instance_id,request_key)
+ SELECT temp.id,target.id,'Reviewed fixture',s.id,d.id,'linked-history' FROM patients temp,patients target,staff_accounts s,demo_instance d
+ WHERE temp.alias='Demo Patient 9974' AND target.alias='Demo Patient 9973' AND s.issuer=$1 AND s.subject='one'`, issuer)
+	for _, check := range []struct{ path, content string }{{history(v4), "Linked synthetic note"}, {priorResults, "Linked synthetic result"}} {
+		body := call("GET", check.path, "", one, "", http.StatusOK)
+		if !strings.Contains(body, check.content) || !strings.Contains(body, `"sourceChart":"Demo Patient 9974"`) {
+			t.Fatalf("linked history missing source: %s", body)
+		}
+		call("GET", check.path, "", two, "", http.StatusForbidden)
+		call("GET", check.path, "", nurse, "", http.StatusForbidden)
+	}
 	if body := call("GET", "/api/lab/orders", "", two, "", http.StatusOK); strings.Contains(body, `"appointmentId":`+strconv.FormatInt(v1, 10)) {
 		t.Fatalf("other department lab order exposed: %s", body)
 	}

@@ -23,3 +23,44 @@ func TestNameMatchRequiresReview(t *testing.T) {
 		}
 	}
 }
+
+func TestNameKeyPreservesNonLatinMarks(t *testing.T) {
+	if nameKey("José") != nameKey("Jose") {
+		t.Fatal("Latin accents should be ignored for review")
+	}
+	if nameKey("की") == nameKey("क") {
+		t.Fatal("non-Latin vowel marks must not be discarded")
+	}
+	if nameKey("কি") == nameKey("ক") {
+		t.Fatal("non-Latin combining vowel marks must not be discarded")
+	}
+	if nameKey("É क़") != nameKey("E क़") {
+		t.Fatal("script handling must reset between words")
+	}
+}
+
+func TestCrossScriptNamesAreReviewCandidates(t *testing.T) {
+	for _, pair := range [][2]string{{"মীরা দাস", "Mira Das"}, {"আশা রায়", "Asha Ray"}} {
+		if !nameMatch(pair[0], pair[1], false) || !nameMatch(pair[1], pair[0], false) {
+			t.Errorf("expected review candidate in either direction: %q, %q", pair[0], pair[1])
+		}
+	}
+	if nameMatch("মীরা দাস", "Ravi Das", false) {
+		t.Fatal("different names must not match solely by surname")
+	}
+	if bengaliRomanKey("মীরা 123") != "" {
+		t.Fatal("unsupported characters must not be silently discarded")
+	}
+}
+
+func TestBengaliNuktaReviewKeys(t *testing.T) {
+	for _, tc := range []struct{ name, want string }{
+		{"রায়", "ray"},
+		{"রায়", "ray"},
+		{"বড়", "bar"},
+	} {
+		if got := bengaliRomanKey(tc.name); got != tc.want {
+			t.Errorf("bengaliRomanKey(%q) = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

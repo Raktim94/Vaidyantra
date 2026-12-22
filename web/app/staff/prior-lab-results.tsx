@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useT } from "../i18n";
 import { facilityClock } from "../front-desk/model";
 
-type PriorResult = { id: number; appointmentId: number; startsAt: string; testCode: string; testName: string; result: string; resultedAt: string };
+type PriorResult = { id: number; appointmentId: number; startsAt: string; testCode: string; testName: string; result: string; resultedAt: string; sourceChart: string };
 
 export function PriorLabResults({ appointmentId, timeZone, onExpired }: { appointmentId: number; timeZone: string; onExpired: () => void }) {
   const { t } = useT();
@@ -31,10 +31,12 @@ export function PriorLabResults({ appointmentId, timeZone, onExpired }: { appoin
     <button type="button" className="secondary" aria-expanded={open} onClick={toggle}>{t(open ? "Hide previous lab results" : "View previous lab results")}</button>
     {open && <div>
       <p className="help">{t("Only completed results from earlier visits in your department are shown.")}</p>
+      <p className="help">Reviewed temporary charts are included. Each entry shows its original chart.</p>
       {busy && <p role="status">{t("Loading previous lab results…")}</p>}
       {error && <p role="alert" className="error">{error} <button type="button" onClick={() => void load()}>{t("Try again")}</button></p>}
       {!busy && !error && results && (results.length === 0 ? <p className="empty-state">{t("No earlier completed lab results in your department.")}</p> : <ul>{results.map((result) => <li key={result.id}>
         <strong>{t("Visit")} {result.appointmentId}</strong> · {clock.event(new Date(result.startsAt))} · {t(result.testName)}
+        <p className="help">Original chart: {result.sourceChart}</p>
         <p className="lab-result">{result.result}</p>
         <p className="help">{t("Resulted")} {clock.event(new Date(result.resultedAt))}</p>
       </li>)}</ul>)}

@@ -21,6 +21,13 @@ type patientAmendment struct {
 	RecordedAt time.Time `json:"recordedAt"`
 }
 
+type registrationReview struct {
+	CandidateIDs []int32   `json:"candidateIds"`
+	Reason       string    `json:"reason"`
+	ActorID      string    `json:"actorId"`
+	RecordedAt   time.Time `json:"recordedAt"`
+}
+
 const amendmentColumns = `id,patient_id,field,prior_value,new_value,reason,staff_id::text,recorded_at`
 const qualifiedAmendmentColumns = `a.id,a.patient_id,a.field,a.prior_value,a.new_value,a.reason,a.staff_id::text,a.recorded_at`
 
@@ -89,7 +96,9 @@ func (a app) amendBirthDate(w http.ResponseWriter, r *http.Request) {
 	err = tx.QueryRow(ctx, `SELECT `+amendmentColumns+` FROM patient_amendments WHERE instance_id=$1::text::uuid AND staff_id=$2::text::uuid AND request_key=$3`, instance, actor, key).
 		Scan(&saved.ID, &saved.PatientID, &saved.Field, &saved.PriorValue, &saved.NewValue, &saved.Reason, &saved.ActorID, &saved.RecordedAt)
 	if err == nil {
-		if saved.PatientID != id || saved.NewValue != input.BirthDate || saved.Reason != input.Reason {
+		if saved.PatientID != id || saved.NewValue != input.BirthDate || saved.Reason != input.Reason ||
+			(saved.PriorValue == nil) != (input.ExpectedPrior == nil) ||
+			(saved.PriorValue != nil && input.ExpectedPrior != nil && *saved.PriorValue != *input.ExpectedPrior) {
 			problem(w, 409, "This correction key was already used for different details.")
 			return
 		}
@@ -159,9 +168,33 @@ func (a app) patientAmendments(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
+	var review registrationReview
+	var savedReview *registrationReview
+	err = a.db.QueryRow(ctx, `SELECT q.reviewed_patient_ids,q.distinct_reason,q.staff_id::text,q.reviewed_at
+ FROM patient_registration_requests q JOIN demo_instance d ON d.id=q.instance_id
+ WHERE q.patient_id=$1 AND q.reviewed_patient_ids IS NOT NULL AND q.reviewed_at IS NOT NULL`, id).
+		Scan(&review.CandidateIDs, &review.Reason, &review.ActorID, &review.RecordedAt)
+	if err == nil {
+		savedReview = &review
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		databaseError(w, err)
+		return
+	}
+	var stewardReview registrationStewardReview
+	var savedStewardReview *registrationStewardReview
+	err = a.db.QueryRow(ctx, `SELECT patient_id,decision,reason,staff_id::text,recorded_at FROM patient_registration_steward_reviews WHERE patient_id=$1 AND instance_id=(SELECT id FROM demo_instance LIMIT 1)`, id).
+		Scan(&stewardReview.PatientID, &stewardReview.Decision, &stewardReview.Reason, &stewardReview.ActorID, &stewardReview.RecordedAt)
+	if err == nil {
+		savedStewardReview = &stewardReview
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		databaseError(w, err)
+		return
+	}
 	respond(w, 200, struct {
-		PatientID  int64              `json:"patientId"`
-		BirthDate  *string            `json:"birthDate"`
-		Amendments []patientAmendment `json:"amendments"`
-	}{id, birth, append([]patientAmendment{}, history...)})
+		StewardReview      *registrationStewardReview `json:"stewardReview"`
+		PatientID          int64                      `json:"patientId"`
+		BirthDate          *string                    `json:"birthDate"`
+		Amendments         []patientAmendment         `json:"amendments"`
+		RegistrationReview *registrationReview        `json:"registrationReview"`
+	}{savedStewardReview, id, birth, append([]patientAmendment{}, history...), savedReview})
 }

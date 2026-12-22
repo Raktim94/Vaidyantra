@@ -50,7 +50,7 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
           if (!key?.startsWith(storagePrefix)) continue;
           const value = JSON.parse(localStorage.getItem(key) ?? "") as Intent;
           const body = JSON.parse(value.body);
-          if (!value.actor || !value.instance || !value.key || key !== storagePrefix + value.key || !body || !/^\d{4}$/.test(body.code)) throw new Error();
+          if (!value.actor || !value.instance || !value.key || key !== storagePrefix + value.key || !body || (body.code !== undefined && (typeof body.code !== "string" || !/^\d{4,6}$/.test(body.code)))) throw new Error();
           items.push(value);
         }
         setPending(items); setStorageReady(true);
@@ -80,7 +80,7 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
       if (!response.ok) {
         if (response.status === 409 && Array.isArray(result?.candidates)) {
           const body = JSON.parse(intent.body);
-          clearSaved(intent); setCode(body.code); setName(body.fullName ?? ""); setBorn(body.birthDate ?? ""); setTemporary(body.temporary === true);
+          clearSaved(intent); setCode(body.code ?? ""); setName(body.fullName ?? ""); setBorn(body.birthDate ?? ""); setTemporary(body.temporary === true);
           const append = body.reviewAfter > 0 && !result.restarted && body.reviewToken === reviewToken && candidates[candidates.length - 1]?.id === body.reviewAfter;
           if (body.reviewAfter > 0 && !result.restarted && !append) {
             setCandidates([]); setReviewToken(""); setMoreMatches(false);
@@ -126,6 +126,7 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
     {error && <p role="alert">{error}</p>}{message && <p className="success" role="status">{message}</p>}
     {candidates.length > 0 && <div role="group" aria-labelledby="near-heading"><h4 id="near-heading">{t("Possible existing patient")}</h4>
       <p>{t("Compare the entered details with the possible matches. Open a record to verify its full contact details before deciding.")}</p>
+      <p>Search can miss spelling and transliteration variants. A missing match does not confirm that a person is new.</p>
       <div className="duplicate-comparison">
         <div><h5>{t("Entered details")}</h5><p>{name}</p><p>Birth date: {born || "not entered"}</p></div>
         {candidates.map((item) => <div key={item.id}>

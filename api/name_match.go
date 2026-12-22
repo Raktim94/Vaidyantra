@@ -17,6 +17,13 @@ func nameMatch(left, right string, sameBirthDate bool) bool {
 	if l == r {
 		return true
 	}
+	// Cross-script equivalents only add candidates for human review.
+	if roman := bengaliRomanKey(left); roman != "" && roman == r {
+		return true
+	}
+	if roman := bengaliRomanKey(right); roman != "" && roman == l {
+		return true
+	}
 	if sameBirthDate && strings.Fields(l)[0] == strings.Fields(r)[0] {
 		return true
 	}
@@ -51,14 +58,84 @@ func nameMatch(left, right string, sameBirthDate bool) bool {
 
 func nameKey(s string) string {
 	var b strings.Builder
+	latin := false
 	for _, r := range norm.NFD.String(strings.ToLower(s)) {
 		switch {
-		case unicode.Is(unicode.Mn, r): // ignore accents, not letters
+		case unicode.Is(unicode.M, r):
+			// Latin accents can be omitted in spelling variants. Marks in other
+			// scripts can represent vowels or other distinct sounds and must stay.
+			if !latin {
+				b.WriteRune(r)
+			}
 		case unicode.IsLetter(r) || unicode.IsNumber(r):
 			b.WriteRune(r)
+			latin = unicode.Is(unicode.Latin, r)
 		default:
 			b.WriteByte(' ')
+			latin = false
 		}
 	}
 	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+// bengaliRomanKey produces a deliberately limited review key, not an identity
+// assertion. Unknown characters make the key unavailable instead of silently
+// dropping part of a name. Spelling conventions and regional pronunciation
+// vary, so a non-match must never be treated as proof of distinct identity.
+func bengaliRomanKey(s string) string {
+	consonants := map[rune]string{'ক': "k", 'খ': "kh", 'গ': "g", 'ঘ': "gh", 'ঙ': "ng", 'চ': "ch", 'ছ': "chh", 'জ': "j", 'ঝ': "jh", 'ঞ': "n", 'ট': "t", 'ঠ': "th", 'ড': "d", 'ঢ': "dh", 'ড়': "r", 'ঢ়': "rh", 'ণ': "n", 'ত': "t", 'থ': "th", 'দ': "d", 'ধ': "dh", 'ন': "n", 'প': "p", 'ফ': "ph", 'ব': "b", 'ভ': "bh", 'ম': "m", 'য': "y", 'য়': "y", 'র': "r", 'ল': "l", 'শ': "sh", 'ষ': "sh", 'স': "s", 'হ': "h"}
+	vowels := map[rune]string{'অ': "a", 'আ': "a", 'ই': "i", 'ঈ': "i", 'উ': "u", 'ঊ': "u", 'ঋ': "ri", 'এ': "e", 'ঐ': "oi", 'ও': "o", 'ঔ': "ou"}
+	marks := map[rune]string{'া': "a", 'ি': "i", 'ী': "i", 'ু': "u", 'ূ': "u", 'ৃ': "ri", 'ে': "e", 'ৈ': "oi", 'ো': "o", 'ৌ': "ou"}
+	var out strings.Builder
+	pending := false
+	flush := func() {
+		if pending {
+			out.WriteByte('a')
+			pending = false
+		}
+	}
+	// Unicode NFC keeps these Bengali nukta letters decomposed. Restore them
+	// for the review mapping without dropping the pronunciation distinction.
+	text := strings.NewReplacer("ড়", "ড়", "ঢ়", "ঢ়", "য়", "য়").Replace(norm.NFC.String(strings.ToLower(s)))
+	for _, r := range text {
+		if c, ok := consonants[r]; ok {
+			flush()
+			out.WriteString(c)
+			pending = true
+			continue
+		}
+		if v, ok := vowels[r]; ok {
+			flush()
+			out.WriteString(v)
+			continue
+		}
+		if v, ok := marks[r]; ok {
+			if !pending {
+				return ""
+			}
+			pending = false
+			out.WriteString(v)
+			continue
+		}
+		switch {
+		case r == '়':
+			if !pending {
+				return ""
+			}
+		case r == '্':
+			if !pending {
+				return ""
+			}
+			pending = false
+		case r == 'ং' || r == 'ঁ':
+			flush()
+			out.WriteByte('n')
+		case unicode.IsSpace(r) || unicode.IsPunct(r):
+			pending = false // final inherent vowel is commonly omitted
+			out.WriteByte(' ')
+		default:
+			return ""
+		}
+	}
+	return strings.Join(strings.Fields(out.String()), " ")
 }
