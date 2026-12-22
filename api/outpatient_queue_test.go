@@ -163,6 +163,9 @@ func checkOutpatientQueue(t *testing.T, ctx context.Context, db *pgxpool.Pool, s
 	if err := json.Unmarshal([]byte(public), &visible); err != nil || len(visible) != 1 || visible[0]["ticket"] != admitted.Ticket {
 		t.Fatalf("filtered public queue: %s %v", public, err)
 	}
+	if len(visible[0]) != 3 || visible[0]["service"] == nil || visible[0]["status"] == nil {
+		t.Fatalf("filtered public queue exposed unexpected fields: %s", public)
+	}
 	call("GET", "/api/outpatient-queue?department=bad", "", reception, "", 400)
 	call("GET", "/api/outpatient-queue?department=1", "", "", "", 401)
 	if _, err := db.Exec(ctx, `UPDATE appointments SET department_id=NULL WHERE id=$1`, ids[0]); err != nil {
