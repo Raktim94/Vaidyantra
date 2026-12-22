@@ -54,18 +54,18 @@ internal sealed class Paths
 internal static class Child
 {
     // Runs a command line to completion and returns (exit code, stdout, stderr).
-    public static (int Code, string Out, string Err) Run(string file, string args, IDictionary<string, string>? env = null, string? stdin = null, int timeoutMs = 120_000)
+    public static (int Code, string Out, string Err) Run(string file, string args, IDictionary<string, string>? env = null, string? stdin = null, int timeoutMs = 120_000, bool capture = true)
     {
         var psi = new ProcessStartInfo(file, args)
         {
             UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true,
+            RedirectStandardOutput = capture, RedirectStandardError = capture,
             RedirectStandardInput = stdin != null,
         };
         if (env != null) foreach (var kv in env) psi.Environment[kv.Key] = kv.Value;
         using var p = Process.Start(psi) ?? throw new InvalidOperationException("Could not start " + file);
-        var o = p.StandardOutput.ReadToEndAsync();
-        var e = p.StandardError.ReadToEndAsync();
+        var o = capture ? p.StandardOutput.ReadToEndAsync() : Task.FromResult("");
+        var e = capture ? p.StandardError.ReadToEndAsync() : Task.FromResult("");
         if (stdin != null) { p.StandardInput.Write(stdin); p.StandardInput.Close(); }
         if (!p.WaitForExit(timeoutMs)) { try { p.Kill(true); } catch { } throw new TimeoutException(file + " timed out"); }
         return (p.ExitCode, o.Result, e.Result);
@@ -182,7 +182,7 @@ internal sealed class Backend : IDisposable
             var ctlLog = Path.Combine(_p.Logs, "pg_ctl.log");
             var start = Child.Run("cmd.exe",
                 $"/d /s /c \"\"{Path.Combine(_p.PgBin, "pg_ctl.exe")}\" start -D \"{_p.PgData}\" -l \"{Path.Combine(_p.Logs, "postgres.log")}\" -w -t 90 -o \"-p {PgPort} -c listen_addresses=127.0.0.1 -c max_connections=40 -c shared_buffers=64MB\" > \"{ctlLog}\" 2>&1\"",
-                timeoutMs: 120_000);
+                timeoutMs: 120_000, capture: false);
             if (start.Code != 0) throw new IOException("The database did not start: " + Child.ReadFile(ctlLog));
             _pgStarted = true;
             var create = Child.Run(Path.Combine(_p.PgBin, "createdb.exe"), $"-h 127.0.0.1 -p {PgPort} -U vaidyantra frontdesk", pgEnv);
