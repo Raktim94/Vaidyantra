@@ -177,10 +177,13 @@ internal sealed class Backend : IDisposable
                 Child.WriteFile(marker, "ok");
             }
             status("Starting the database…");
-            var start = Child.Run(Path.Combine(_p.PgBin, "pg_ctl.exe"),
-                $"start -D \"{_p.PgData}\" -l \"{Path.Combine(_p.Logs, "postgres.log")}\" -w -t 90 -o \"-p {PgPort} -c listen_addresses=127.0.0.1 -c max_connections=40 -c shared_buffers=64MB\"",
+            // Output goes to a file inside cmd: the database keeps running after pg_ctl returns and
+            // would otherwise hold our output pipes open, so the launcher would wait forever.
+            var ctlLog = Path.Combine(_p.Logs, "pg_ctl.log");
+            var start = Child.Run("cmd.exe",
+                $"/d /s /c \"\"{Path.Combine(_p.PgBin, "pg_ctl.exe")}\" start -D \"{_p.PgData}\" -l \"{Path.Combine(_p.Logs, "postgres.log")}\" -w -t 90 -o \"-p {PgPort} -c listen_addresses=127.0.0.1 -c max_connections=40 -c shared_buffers=64MB\" > \"{ctlLog}\" 2>&1\"",
                 timeoutMs: 120_000);
-            if (start.Code != 0) throw new IOException("The database did not start: " + start.Err + start.Out);
+            if (start.Code != 0) throw new IOException("The database did not start: " + Child.ReadFile(ctlLog));
             _pgStarted = true;
             var create = Child.Run(Path.Combine(_p.PgBin, "createdb.exe"), $"-h 127.0.0.1 -p {PgPort} -U vaidyantra frontdesk", pgEnv);
             if (create.Code != 0 && !create.Err.Contains("already exists")) throw new IOException("Could not create the database: " + create.Err);
