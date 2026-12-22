@@ -86,11 +86,12 @@ export function QueueWorkspace({ actor, role, csrf, onExpired }: { actor: string
       if (schedule.status === 401) { onExpired(); return; }
       if (!schedule.ok) throw new Error("Facility date is unavailable.");
       const { today } = await schedule.json();
+      if (typeof today !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new Error("Facility date is unavailable.");
       const list = await fetch(`/api/appointments?date=${encodeURIComponent(today)}${selectedDepartment ? `&department=${encodeURIComponent(selectedDepartment)}` : ""}`, { cache: "no-store" });
       if (list.status === 401) { onExpired(); return; }
       if (!list.ok) throw new Error("Today's appointments are unavailable.");
       const appointments: unknown = await list.json();
-      if (!current || typeof current.version !== "number" || typeof current.allowExpedited !== "boolean" ||
+      if (!current || !Number.isSafeInteger(current.version) || current.version < 0 || typeof current.allowExpedited !== "boolean" ||
           !Array.isArray(queue) || !queue.every(isQueueItem) || !Array.isArray(appointments) || !appointments.every(isVisit) || typeof today !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(today)) {
         throw new Error("Queue information is incomplete. Retry loading the queue.");
       }

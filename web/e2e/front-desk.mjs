@@ -1327,6 +1327,26 @@ test("staff queue does not show an empty list when appointment data is invalid",
   } finally { await browser.close(); }
 });
 
+test("staff queue refuses an invalid facility date before requesting appointments", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8_000);
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/queue-policy", route => route.fulfill({ json: { version: 3, allowExpedited: true } }));
+    await page.route("**/api/outpatient-queue", route => route.fulfill({ json: [] }));
+    await page.route("**/api/scheduling-policy", route => route.fulfill({ json: { today: null } }));
+    let requests = 0;
+    await page.route("**/api/appointments?date=*", route => { requests++; return route.fulfill({ json: [] }); });
+    await page.goto(baseURL + "/staff/#queue");
+    await page.getByRole("button", { name: "Load outpatient queue" }).click();
+    await page.getByRole("alert").filter({ hasText: "Facility date is unavailable" }).waitFor();
+    assert.equal(requests, 0);
+    assert.equal(await page.getByText("No active admitted visits.").count(), 0);
+  } finally { await browser.close(); }
+});
+
 test("printing a queue ticket includes only the selected visit's ticket", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch();
   try {
