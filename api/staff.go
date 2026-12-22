@@ -59,9 +59,22 @@ type staffPrincipal struct {
 
 type staffPrincipalKey struct{}
 
+// A staff write must carry the complete identity and grant returned by the
+// session lookup, so its audit record can identify the authorization used.
+func (p staffPrincipal) hasAuditIdentity() bool {
+	return strings.TrimSpace(p.StaffID) != "" && strings.TrimSpace(p.FacilityID) != "" &&
+		strings.TrimSpace(p.instanceID) != "" && strings.TrimSpace(p.AssignmentID) != ""
+}
+
 func requestStaffPrincipal(r *http.Request) staffPrincipal {
 	principal, _ := r.Context().Value(staffPrincipalKey{}).(staffPrincipal)
 	return principal
+}
+
+// Recheck password state after acquiring the session and account locks: an
+// administrator may have required a password change after middleware ran.
+func (p staffPrincipal) mayUsePermission(required permission) bool {
+	return (required == staffSelf || !p.MustChangePassword) && p.allows(required)
 }
 
 func (p staffPrincipal) allows(required permission) bool {
@@ -203,6 +216,10 @@ func (a app) authorizeStaffWrite(w http.ResponseWriter, r *http.Request, tx pgx.
 		return true
 	}
 	expected := requestStaffPrincipal(r)
+	if !expected.hasAuditIdentity() {
+		problem(w, 401, "A current staff session is required.")
+		return false
+	}
 	current, _, err := readStaffSession(r, tx, true)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 401, "A current staff session is required.")
@@ -213,7 +230,7 @@ func (a app) authorizeStaffWrite(w http.ResponseWriter, r *http.Request, tx pgx.
 		return false
 	}
 	if current.StaffID != expected.StaffID || current.FacilityID != expected.FacilityID ||
-		current.instanceID != expected.instanceID || current.AssignmentID != expected.AssignmentID || !current.allows(required) {
+		current.instanceID != expected.instanceID || current.AssignmentID != expected.AssignmentID || !current.mayUsePermission(required) {
 		problem(w, 403, "This staff role cannot perform this action.")
 		return false
 	}
@@ -286,13 +303,19 @@ func (a app) logoutStaff(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	cookie := staffSessionCookie("")
-	if len(r.CookiesNamed(staffCookiePlain)) > 0 {
-		cookie = &http.Cookie{Name: staffCookiePlain, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode}
-	}
-	cookie.MaxAge = -1
-	cookie.Expires = time.Unix(1, 0)
-	http.SetCookie(w, cookie)
+	expireStaffCookies(w)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// Clear both variants: a browser can retain a cookie from an earlier transport.
+func expireStaffCookies(w http.ResponseWriter) {
+	for _, cookie := range []*http.Cookie{
+		staffSessionCookie(""),
+		{Name: staffCookiePlain, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode},
+	} {
+		cookie.MaxAge = -1
+		cookie.Expires = time.Unix(1, 0)
+		http.SetCookie(w, cookie)
+	}
 }

@@ -67,7 +67,7 @@ func (a app) approveInventoryItem(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	if !commitWorkflow(w, r, tx, "inventory.item.approve", saved.ID) {
+	if !a.commitWorkflow(w, r, tx, "inventory.item.approve", saved.ID) {
 		return
 	}
 	respond(w, 201, saved)
@@ -154,7 +154,7 @@ func (a app) inspectInventoryReceipt(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	if !commitWorkflow(w, r, tx, "inventory.receipt.inspect", saved.ID) {
+	if !a.commitWorkflow(w, r, tx, "inventory.receipt.inspect", saved.ID) {
 		return
 	}
 	respond(w, 201, saved)

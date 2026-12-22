@@ -22,6 +22,36 @@ async function signOut(page) {
   await page.getByRole("heading", { name: "Sign in with a synthetic staff account" }).waitFor();
 }
 
+test("a signed-out receptionist's saved session cannot authorize writes", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10_000);
+    await signIn(page, "Demo receptionist");
+    const api = page.context().request;
+    const sessionResponse = await api.get(`${baseURL}/api/staff/session`);
+    assert.equal(sessionResponse.status(), 200);
+    const session = await sessionResponse.json();
+    const savedCookies = await page.context().cookies(baseURL);
+    assert.ok(savedCookies.length > 0, "the signed-in browser has a session cookie");
+    assert.equal((await api.get(`${baseURL}/api/lab/orders`)).status(), 403);
+
+    await signOut(page);
+    // Restore the copied cookie to exercise server-side revocation, not merely
+    // the browser deleting its local cookie on sign-out.
+    await page.context().addCookies(savedCookies);
+    const response = await api.post(`${baseURL}/api/patients`, {
+      headers: { ...json, "X-CSRF-Token": session.csrfToken, "Demo-Instance": session.instance },
+      data: { code: "9784" },
+    });
+    assert.equal(response.status(), 401, await response.text());
+    await page.reload();
+    await page.getByRole("heading", { name: "Sign in with a synthetic staff account" }).waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
 test("staff sign in, declare an absence, and draft an absence notice", { timeout: 90_000 }, async () => {
   const browser = await chromium.launch();
   try {

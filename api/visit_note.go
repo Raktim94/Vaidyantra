@@ -280,7 +280,7 @@ func (a app) signVisitNote(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	if !commitWorkflow(w, r, tx, "visit_note.signed", id) {
+	if !a.commitWorkflow(w, r, tx, "visit_note.signed", id) {
 		return
 	}
 	respond(w, 201, saved)

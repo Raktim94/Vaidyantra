@@ -146,6 +146,11 @@ func TestReceptionStaffSessions(t *testing.T) {
 	}
 	viewerCSRF := session(viewer, "reception_viewer")
 	receptionistCSRF := session(receptionist, "receptionist")
+	// Clinical routes must enforce their own permission even when the caller has
+	// a valid reception session and CSRF token. Check both reads and writes.
+	call("GET", "/api/appointments/1/visit-note", receptionist, receptionistCSRF, 403)
+	call("POST", "/api/appointments/1/visit-note", receptionist, receptionistCSRF, 403)
+	call("GET", "/api/lab/orders", receptionist, receptionistCSRF, 403)
 	call("GET", "/api/patients", viewer, "", 200)
 	call("POST", "/api/patients", viewer, viewerCSRF, 403)
 	call("POST", "/api/patients", receptionist, "", 403)
@@ -175,6 +180,9 @@ func TestReceptionStaffSessions(t *testing.T) {
 		t.Fatal("logout did not expire the secure session cookie")
 	}
 	call("POST", "/api/appointments", receptionist, receptionistCSRF, 401)
+	// Revocation must block new writes as well as replay of a committed booking.
+	call("POST", "/api/patients", receptionist, receptionistCSRF, 401)
+	call("PATCH", fmt.Sprintf("/api/appointments/%d", appointment.ID), receptionist, receptionistCSRF, 401)
 	exec("UPDATE staff_grants SET role = 'receptionist' WHERE staff_id = (SELECT id FROM staff_accounts WHERE issuer = $1 AND subject = 'demo-viewer')", issuer)
 	session(viewer, "receptionist")
 	appointmentPath := fmt.Sprintf("/api/appointments/%d", appointment.ID)
@@ -225,6 +233,7 @@ func TestReceptionStaffSessions(t *testing.T) {
 	}{
 		{"registration after logout", "POST", "/api/patients", `{"code":"9985"}`, a.register, true},
 		{"booking replay after logout", "POST", "/api/appointments", bookingBody, a.book, true},
+		{"transition after logout", "PATCH", appointmentPath, `{"status":"handed_off"}`, a.transition, true},
 		{"transition after downgrade", "PATCH", appointmentPath, `{"status":"handed_off"}`, a.transition, false},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
@@ -269,6 +278,33 @@ func TestReceptionStaffSessions(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("transition after account disabled", func(t *testing.T) {
+		token := issue("demo-viewer")
+		r := httptest.NewRequest("PATCH", appointmentPath, strings.NewReader(`{"status":"handed_off"}`)).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-CSRF-Token", csrfToken(token))
+		r.SetPathValue("id", fmt.Sprint(appointment.ID))
+		r.AddCookie(staffSessionCookie(token))
+		guardPassed := false
+		checked := a.requireStaff(receptionWrite, func(w http.ResponseWriter, r *http.Request) {
+			guardPassed = true
+			if _, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=false WHERE issuer=$1 AND subject='demo-viewer'`, issuer); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if _, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=true WHERE issuer=$1 AND subject='demo-viewer'`, issuer); err != nil {
+					t.Error(err)
+				}
+			}()
+			a.transition(w, r)
+		})
+		w := httptest.NewRecorder()
+		checked.ServeHTTP(w, r)
+		if !guardPassed || w.Code != http.StatusUnauthorized {
+			t.Fatalf("route guard passed = %t, got %d, want 401: %s", guardPassed, w.Code, w.Body.String())
+		}
+	})
 
 	expired := issue("demo-viewer")
 	hash := sessionDigest(expired)
@@ -386,6 +422,33 @@ func TestDemoStaffSignIn(t *testing.T) {
 	}
 }
 
+func TestReceptionistPermissionBoundary(t *testing.T) {
+	receptionist := staffPrincipal{Role: "receptionist"}
+	for _, p := range []permission{receptionRead, receptionWrite, scheduleRead, staffSelf} {
+		if !receptionist.allows(p) {
+			t.Errorf("receptionist must be allowed %s", p)
+		}
+	}
+	for _, p := range []permission{clinicalRead, clinicalWrite, labRead, labOrder, labResult, pharmacyRead, staffManage, permission("finance.read"), permission("finance.write")} {
+		if receptionist.allows(p) {
+			t.Errorf("receptionist must not be allowed %s", p)
+		}
+	}
+}
+
+// Cover all registered permissions, including non-clinical operational writes,
+// so adding a role grant cannot silently broaden receptionist authority.
+func TestReceptionistPermissionMatrix(t *testing.T) {
+	permissions := []permission{receptionRead, receptionWrite, visitProgress, nursingHandoffs, facilityClockRead, scheduleRead, schedulePublish, staffSelf, identityResolve, inventoryRead, inventoryWrite, clinicalRead, clinicalWrite, labRead, labOrder, labResult, pharmacyRead, staffManage, bedRead, bedManage, bedWard, bedClean, operationsRead, permission("finance.read"), permission("finance.write")}
+	allowed := map[permission]bool{receptionRead: true, receptionWrite: true, scheduleRead: true, staffSelf: true}
+	principal := staffPrincipal{Role: "receptionist"}
+	for _, p := range permissions {
+		if got := principal.allows(p); got != allowed[p] {
+			t.Errorf("permission %q: got %t, want %t", p, got, allowed[p])
+		}
+	}
+}
+
 func TestFacilityAdminPermissionsAreExplicit(t *testing.T) {
 	admin := staffPrincipal{Role: "facility_admin"}
 	for _, p := range []permission{receptionRead, receptionWrite, scheduleRead, schedulePublish, staffSelf, identityResolve, inventoryRead, inventoryWrite, staffManage, operationsRead} {
@@ -498,5 +561,56 @@ func TestAssignmentUpgradeFromLegacySchema(t *testing.T) {
 	var exists bool
 	if err = db.QueryRow(ctx, `SELECT to_regnamespace('assignment_upgrade_fixture') IS NOT NULL`).Scan(&exists); err != nil || exists {
 		t.Fatalf("interrupted migration did not roll back: %v", err)
+	}
+}
+
+// Unknown roles and permissions must never acquire authority as the role matrix grows.
+func TestStaffAuthorizationDefaultsToDeny(t *testing.T) {
+	roles := []string{"", "unknown", "receptionist", "reception_viewer", "doctor", "nurse", "facility_admin", "bed_manager", "housekeeping", "pharmacist", "lab_technician", "identity_steward", "stores_manager", "stores_viewer", "scheduling_admin"}
+	for _, role := range roles {
+		t.Run("role="+role, func(t *testing.T) {
+			if (staffPrincipal{Role: role}).allows(permission("future.unregistered.permission")) {
+				t.Fatal("unregistered permission was granted")
+			}
+		})
+	}
+	for _, role := range []string{"", "unknown", "Receptionist", "receptionist "} {
+		if (staffPrincipal{Role: role}).allows(receptionWrite) {
+			t.Errorf("unrecognized role %q received reception write permission", role)
+		}
+	}
+}
+
+func TestPasswordChangeRequirementBlocksGovernedWrites(t *testing.T) {
+	p := staffPrincipal{Role: "receptionist", MustChangePassword: true}
+	if p.mayUsePermission(receptionWrite) {
+		t.Fatal("password change requirement must block reception writes")
+	}
+	if !p.mayUsePermission(staffSelf) {
+		t.Fatal("staff must retain access to their own account")
+	}
+	p.MustChangePassword = false
+	if !p.mayUsePermission(receptionWrite) {
+		t.Fatal("receptionist should be able to write after changing password")
+	}
+}
+
+// The password reset gate applies to every role and every operational permission,
+// including reads; otherwise a newly reset account could bypass the change.
+func TestPasswordChangeGateAcrossRoles(t *testing.T) {
+	roles := []string{"facility_admin", "receptionist", "reception_viewer", "doctor", "nurse", "bed_manager", "housekeeping", "pharmacist", "lab_technician", "identity_steward", "stores_manager", "stores_viewer", "scheduling_admin"}
+	permissions := []permission{receptionRead, receptionWrite, visitProgress, nursingHandoffs, facilityClockRead, scheduleRead, schedulePublish, identityResolve, inventoryRead, inventoryWrite, clinicalRead, clinicalWrite, labRead, labOrder, labResult, pharmacyRead, staffManage, bedRead, bedManage, bedWard, bedClean, operationsRead}
+	for _, role := range roles {
+		t.Run(role, func(t *testing.T) {
+			p := staffPrincipal{Role: role, MustChangePassword: true}
+			if !p.mayUsePermission(staffSelf) {
+				t.Fatal("account access required to change password")
+			}
+			for _, permission := range permissions {
+				if p.mayUsePermission(permission) {
+					t.Errorf("password change gate allowed %s", permission)
+				}
+			}
+		})
 	}
 }

@@ -222,7 +222,7 @@ func (a app) importCatalogue(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !commitWorkflow(w, r, tx, catalogueImportAuditName, batchID) {
+	if !a.commitWorkflow(w, r, tx, catalogueImportAuditName, batchID) {
 		return
 	}
 	respond(w, 201, report)

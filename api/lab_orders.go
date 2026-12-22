@@ -205,7 +205,7 @@ func (a app) createLabOrder(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	if !commitWorkflow(w, r, tx, "lab.order", result.ID) {
+	if !a.commitWorkflow(w, r, tx, "lab.order", result.ID) {
 		return
 	}
 	respond(w, 201, result)
@@ -278,7 +278,7 @@ func (a app) updateLabOrder(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	if !commitWorkflow(w, r, tx, "lab."+input.Action, id) {
+	if !a.commitWorkflow(w, r, tx, "lab."+input.Action, id) {
 		return
 	}
 	respond(w, 200, map[string]string{"status": map[string]string{"collect": "collected", "result": "resulted"}[input.Action]})

@@ -63,7 +63,7 @@ func (a app) createInventoryItem(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	if !commitWorkflow(w, r, tx, "inventory.item.create", saved.ID) {
+	if !a.commitWorkflow(w, r, tx, "inventory.item.create", saved.ID) {
 		return
 	}
 	respond(w, 201, saved)

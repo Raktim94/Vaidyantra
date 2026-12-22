@@ -111,7 +111,7 @@ func (a app) addTaskEvidence(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	if !commitWorkflow(w, r, tx, "task.change", id) {
+	if !a.commitWorkflow(w, r, tx, "task.change", id) {
 		return
 	}
 	respond(w, 201, map[string]any{"id": evidenceID})
