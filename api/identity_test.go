@@ -93,6 +93,51 @@ func checkPatientAmendments(t *testing.T, ctx context.Context, db *pgxpool.Pool,
 	}
 }
 
+// checkTwinRegistration verifies that two people with the same name and birth
+// date remain separate charts after an explicit review.
+func checkTwinRegistration(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff app, reception, instance string) {
+	t.Helper()
+	handler := staff.routes()
+	post := func(body, key string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/api/patients", strings.NewReader(body)).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Demo-Instance", instance)
+		r.Header.Set("Idempotency-Key", key)
+		r.AddCookie(staffSessionCookie(reception))
+		r.Header.Set("X-CSRF-Token", csrfToken(reception))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("twin registration: got %d want %d: %s", w.Code, want, w.Body)
+		}
+		return w.Body.String()
+	}
+	post(`{"code":"7681","fullName":"Twin Example","birthDate":"2014-03-04"}`, "twin-first", 201)
+	body := post(`{"code":"7682","fullName":"Twin Example","birthDate":"2014-03-04"}`, "twin-review", 409)
+	var review struct {
+		Candidates []struct {
+			ID int `json:"id"`
+		} `json:"candidates"`
+		ReviewToken string `json:"reviewToken"`
+	}
+	if err := json.Unmarshal([]byte(body), &review); err != nil || len(review.Candidates) == 0 || review.ReviewToken == "" {
+		t.Fatalf("missing twin review: %s (%v)", body, err)
+	}
+	confirmed := fmt.Sprintf(`{"code":"7682","fullName":"Twin Example","birthDate":"2014-03-04","confirmDistinct":true,"distinctReason":"Reviewed twins as separate people","reviewToken":%q,"reviewAfter":%d}`, review.ReviewToken, review.Candidates[len(review.Candidates)-1].ID)
+	post(confirmed, "twin-confirm", 201)
+	var charts, links int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM patients WHERE alias IN ('Demo Patient 7681','Demo Patient 7682')`).Scan(&charts); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM patient_reconciliations r JOIN patients p ON p.id=r.temporary_patient_id OR p.id=r.target_patient_id WHERE p.alias IN ('Demo Patient 7681','Demo Patient 7682')`).Scan(&links); err != nil {
+		t.Fatal(err)
+	}
+	if charts != 2 || links != 0 {
+		t.Fatalf("twins: got %d charts and %d reconciliation links", charts, links)
+	}
+}
+
 func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff app, reception, instance string) {
 	t.Helper()
 	handler := staff.routes()
@@ -126,8 +171,47 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 	if !strings.Contains(review, "Demo Patient 7701") || count() != before {
 		t.Fatalf("near match not reviewed or chart created: %s", review)
 	}
+	// Missing birth dates must not cause same-name charts to be silently combined.
+	// Neither registration attempt may add a chart or a reconciliation link.
+	missingReview := post(`{"code":"7703","fullName":"Asha Rao"}`, 409)
+	if !strings.Contains(missingReview, "Demo Patient 7701") || count() != before {
+		t.Fatalf("missing birth date bypassed review: %s", missingReview)
+	}
+	var missingLinks int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM patient_reconciliations r JOIN patients p ON p.id=r.temporary_patient_id OR p.id=r.target_patient_id WHERE p.alias='Demo Patient 7701'`).Scan(&missingLinks); err != nil {
+		t.Fatal(err)
+	}
+	if missingLinks != 0 {
+		t.Fatal("missing demographics must not cause automatic reconciliation")
+	}
 	// Same first name and birth date (a possible twin or typo) is flagged too.
 	post(`{"code":"7702","fullName":"Asha Rau","birthDate":"2015-06-01"}`, 409)
+	if count() != before {
+		t.Fatal("a possible twin must not create or merge a chart without review")
+	}
+	// Spelling variants also require review, including when the birth date is
+	// missing. A candidate is a warning, not an automatic identity decision.
+	post(`{"code":"7798","fullName":"Meera Das"}`, 201)
+	beforeVariant := count()
+	variantReview := post(`{"code":"7799","fullName":"Mira Das"}`, 409)
+	if !strings.Contains(variantReview, "Demo Patient 7798") || count() != beforeVariant {
+		t.Fatalf("spelling variant must prompt review without creating a chart: %s", variantReview)
+	}
+	// Cross-script matching must also stop registration before creating a chart.
+	post(`{"code":"7796","fullName":"\u09ae\u09c0\u09b0\u09be \u09a6\u09be\u09b8 \u09b8\u09c7\u09a8"}`, 201)
+	beforeTransliteration := count()
+	transliterationReview := post(`{"code":"7797","fullName":"Mira Das Sen"}`, 409)
+	if !strings.Contains(transliterationReview, "Demo Patient 7796") || count() != beforeTransliteration {
+		t.Fatalf("transliteration must prompt review without creating a chart: %s", transliterationReview)
+	}
+	// A fuzzy candidate must not silently reconcile any existing chart either.
+	var links int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM patient_reconciliations r JOIN patients p ON p.id=r.temporary_patient_id OR p.id=r.target_patient_id WHERE p.alias='Demo Patient 7796'`).Scan(&links); err != nil {
+		t.Fatal(err)
+	}
+	if links != 0 {
+		t.Fatal("a transliteration match must not reconcile charts automatically")
+	}
 	// A reviewer can confirm the exact reviewed set: two charts, never merged.
 	var firstReview struct {
 		Candidates []struct {
@@ -300,7 +384,7 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 		t.Fatal("registration replay changed")
 	}
 	keyed(`{"code":"7707","fullName":"Retry Test"}`, 409)
-	if count() != before+5 {
+	if count() != before+6 {
 		t.Fatalf("unexpected patient count %d", count())
 	}
 }
@@ -347,6 +431,22 @@ func checkSharedPhoneContacts(t *testing.T, ctx context.Context, db *pgxpool.Poo
 	add(parent, "(+91) 98765 43210", "self", "c-dup", 409)
 	// A relative may share the same number without gaining access to the other chart.
 	add(child, "+919876543210", "parent", "c-2", 201)
+	// Knowing a shared contact number does not establish a staff session or
+	// authorize access to either patient's identity or contact details.
+	for _, path := range []string{
+		"/api/contacts/lookup?phone=%2B919876543210",
+		fmt.Sprintf("/api/patients/%d/amendments", parent),
+		fmt.Sprintf("/api/patients/%d/amendments", child),
+		fmt.Sprintf("/api/patients/%d/contacts", parent),
+		fmt.Sprintf("/api/patients/%d/contacts", child),
+	} {
+		r := httptest.NewRequest("GET", path, nil).WithContext(ctx)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != 401 {
+			t.Fatalf("unauthenticated shared-phone request %s got %d, want 401", path, w.Code)
+		}
+	}
 
 	var lookup struct {
 		Shared     bool
@@ -361,6 +461,28 @@ func checkSharedPhoneContacts(t *testing.T, ctx context.Context, db *pgxpool.Poo
 	}
 	if !lookup.Shared || len(lookup.Candidates) != 2 {
 		t.Fatalf("shared number must list every patient: %s", raw)
+	}
+	// Check the wire representation too: decoding into the narrow struct above
+	// alone would silently discard newly added fields containing chart details.
+	var wire struct {
+		Candidates []map[string]json.RawMessage `json:"candidates"`
+	}
+	if err := json.Unmarshal([]byte(raw), &wire); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[int]bool{}
+	for _, candidate := range wire.Candidates {
+		if len(candidate) != 2 || candidate["id"] == nil || candidate["alias"] == nil {
+			t.Fatalf("shared phone candidate exposed unexpected fields: %s", raw)
+		}
+		var id int
+		if err := json.Unmarshal(candidate["id"], &id); err != nil {
+			t.Fatal(err)
+		}
+		seen[id] = true
+	}
+	if !seen[parent] || !seen[child] {
+		t.Fatalf("shared phone lookup did not return both distinct charts: %s", raw)
 	}
 	search := call("POST", "/api/patients/search", `{"query":"+919876543210"}`, reception, "unused", 200)
 	var results []struct {
@@ -506,6 +628,12 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
 	if err = fixture.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
+	var orderID int64
+	if err := db.QueryRow(ctx, `INSERT INTO lab_orders(appointment_id,test_code,status,result,ordered_by,collected_by,collected_at,resulted_by,resulted_at)
+ SELECT $1,'cbc','resulted','Synthetic result',id,id,now(),id,now() FROM staff_accounts WHERE enabled ORDER BY id LIMIT 1 RETURNING id`, visit).Scan(&orderID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = db.Exec(ctx, `DELETE FROM lab_orders WHERE id=$1`, orderID) })
 	var waitlistID int64
 	if err := db.QueryRow(ctx, `INSERT INTO waitlist_entries(patient_id,service,day,request_key) VALUES($1,'general',current_date+40,'identity-preview-waitlist') RETURNING id`, temp).Scan(&waitlistID); err != nil {
 		t.Fatal(err)
@@ -539,7 +667,7 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
 	if err := json.Unmarshal([]byte(call("GET", previewPath, "", steward, "", 200)), &preview); err != nil {
 		t.Fatal(err)
 	}
-	if preview.Source.ID != temp || !preview.Source.Temporary || preview.Source.Visits != 1 || preview.Source.LabOrders != 0 || preview.Source.LabResults != 0 || preview.Source.SignedNotes != 0 || preview.Source.Attachments != 0 || preview.Source.Admissions != 0 || preview.Source.Waitlist != 1 || preview.Source.Wristbands != 0 || preview.Target.ID != real || preview.Target.Temporary {
+	if preview.Source.ID != temp || !preview.Source.Temporary || preview.Source.Visits != 1 || preview.Source.LabOrders != 1 || preview.Source.LabResults != 1 || preview.Source.SignedNotes != 0 || preview.Source.Attachments != 0 || preview.Source.Admissions != 0 || preview.Source.Waitlist != 1 || preview.Source.Wristbands != 0 || preview.Target.ID != real || preview.Target.Temporary {
 		t.Fatalf("unexpected reconciliation preview: %+v", preview)
 	}
 
@@ -598,11 +726,47 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
 	if err := db.QueryRow(ctx, `SELECT patient_id FROM appointments WHERE id=$1`, visit).Scan(&owner); err != nil || owner != temp {
 		t.Fatalf("visit was moved or lost: %d %v", owner, err)
 	}
+	var linkedOrders int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM lab_orders o JOIN appointments a ON a.id=o.appointment_id
+ JOIN patient_reconciliations r ON r.temporary_patient_id=a.patient_id
+ WHERE o.id=$1 AND o.status='resulted' AND o.result='Synthetic result' AND r.target_patient_id=$2 AND r.instance_id=$3::uuid`, orderID, real, instance).Scan(&linkedOrders); err != nil || linkedOrders != 1 {
+		t.Fatalf("order was lost or disconnected from the target chart: count=%d err=%v", linkedOrders, err)
+	}
+	// A linked order must not become visible through an unrelated chart.
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM lab_orders o JOIN appointments a ON a.id=o.appointment_id
+ LEFT JOIN patient_reconciliations r ON r.temporary_patient_id=a.patient_id AND r.instance_id=$3::uuid
+ WHERE o.id=$1 AND (a.patient_id=$2 OR r.target_patient_id=$2)`, orderID, other, instance).Scan(&linkedOrders); err != nil || linkedOrders != 0 {
+		t.Fatalf("order leaked to unrelated chart: count=%d err=%v", linkedOrders, err)
+	}
+	// The review remains available after reconciliation and still describes the
+	// source's original encounter and result, rather than suggesting a move.
+	var afterPreview struct {
+		Source struct {
+			ID         int  `json:"id"`
+			Linked     bool `json:"linked"`
+			Visits     int  `json:"visits"`
+			LabOrders  int  `json:"labOrders"`
+			LabResults int  `json:"labResults"`
+		} `json:"source"`
+		Target struct {
+			ID int `json:"id"`
+		} `json:"target"`
+	}
+	if err := json.Unmarshal([]byte(call("GET", previewPath, "", steward, "", 200)), &afterPreview); err != nil {
+		t.Fatal(err)
+	}
+	if afterPreview.Source.ID != temp || !afterPreview.Source.Linked || afterPreview.Source.Visits != 1 || afterPreview.Source.LabOrders != 1 || afterPreview.Source.LabResults != 1 || afterPreview.Target.ID != real {
+		t.Fatalf("reconciliation preview lost original references: %+v", afterPreview)
+	}
 	// Both charts expose the link; new bookings on the superseded chart are refused.
 	for _, id := range []int{temp, real} {
 		if got := call("GET", fmt.Sprintf("/api/patients/%d/reconciliation", id), "", reception, "unused", 200); strings.Count(got, `"temporaryPatientId"`) != 1 {
 			t.Fatalf("link missing for %d: %s", id, got)
 		}
+	}
+	// Looking up an unrelated chart must not expose the reconciled pair.
+	if got := call("GET", fmt.Sprintf("/api/patients/%d/reconciliation", other), "", reception, "unused", 200); strings.TrimSpace(got) != "[]" {
+		t.Fatalf("unrelated chart exposed reconciliation history: %s", got)
 	}
 	_, err = db.Exec(ctx, `INSERT INTO appointments(patient_id,service,starts_at,scheduling_policy_version)
  SELECT $1,'general',date_trunc('day',now())+interval '41 days 10 hours',max(version) FROM facility_scheduling_policies`, temp)

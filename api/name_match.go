@@ -18,10 +18,14 @@ func nameMatch(left, right string, sameBirthDate bool) bool {
 		return true
 	}
 	// Cross-script equivalents only add candidates for human review.
-	if roman := bengaliRomanKey(left); roman != "" && similarNameKeys(roman, r) {
+	leftRoman, rightRoman := bengaliRomanKey(left), bengaliRomanKey(right)
+	if leftRoman != "" && rightRoman != "" && similarNameKeys(leftRoman, rightRoman) {
 		return true
 	}
-	if roman := bengaliRomanKey(right); roman != "" && similarNameKeys(roman, l) {
+	if roman := leftRoman; roman != "" && similarNameKeys(roman, r) {
+		return true
+	}
+	if roman := rightRoman; roman != "" && similarNameKeys(roman, l) {
 		return true
 	}
 	if sameBirthDate && strings.Fields(l)[0] == strings.Fields(r)[0] {
@@ -49,6 +53,7 @@ func similarNameKeys(l, r string) bool {
 		return false
 	}
 	prev := make([]int, len(b)+1)
+	var prevPrev []int
 	for j := range prev {
 		prev[j] = j
 	}
@@ -61,7 +66,11 @@ func similarNameKeys(l, r string) bool {
 				cost = 1
 			}
 			next[j+1] = min(prev[j+1]+1, next[j]+1, prev[j]+cost)
+			if i > 0 && j > 0 && a[i] == b[j-1] && a[i-1] == b[j] {
+				next[j+1] = min(next[j+1], prevPrev[j-1]+1)
+			}
 		}
+		prevPrev = prev
 		prev = next
 	}
 	return prev[len(b)] <= limit
@@ -70,6 +79,7 @@ func similarNameKeys(l, r string) bool {
 func nameKey(s string) string {
 	var b strings.Builder
 	latin := false
+	hasBase := false
 	for _, r := range norm.NFD.String(strings.ToLower(s)) {
 		switch {
 		case unicode.Is(unicode.M, r):
@@ -80,11 +90,15 @@ func nameKey(s string) string {
 			}
 		case unicode.IsLetter(r) || unicode.IsNumber(r):
 			b.WriteRune(r)
+			hasBase = true
 			latin = unicode.Is(unicode.Latin, r)
 		default:
 			b.WriteByte(' ')
 			latin = false
 		}
+	}
+	if !hasBase {
+		return ""
 	}
 	return strings.Join(strings.Fields(b.String()), " ")
 }

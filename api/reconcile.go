@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -20,6 +21,12 @@ type reconciliation struct {
 }
 
 const reconciliationColumns = `id,temporary_patient_id,target_patient_id,reason,staff_id::text,recorded_at`
+
+// Reconciliation reasons are bounded by UTF-8 bytes, matching the browser's
+// request validation and the limit communicated to the steward.
+func validReconciliationReason(reason string) bool {
+	return len(reason) > 0 && len(reason) <= 500
+}
 
 // reconciliationPreview exposes identifiers and aggregate references only; it
 // deliberately does not expose clinical content to identity stewards.
@@ -100,7 +107,7 @@ func (a app) reconcilePatient(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.Reason = strings.TrimSpace(input.Reason)
-	if err != nil || id < 1 || input.TargetPatientID < 1 || instance == "" || !requestKey.MatchString(key) {
+	if err != nil || id < 1 || input.TargetPatientID < 1 || input.TargetPatientID > math.MaxInt32 || instance == "" || !requestKey.MatchString(key) {
 		problem(w, 400, "Select the temporary patient, the real patient and a request key.")
 		return
 	}
@@ -112,7 +119,7 @@ func (a app) reconcilePatient(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Confirm that the patient identities were reviewed.")
 		return
 	}
-	if len(input.Reason) < 1 || len(input.Reason) > 500 {
+	if !validReconciliationReason(input.Reason) {
 		problem(w, 400, "Provide a reconciliation reason of 1–500 bytes.")
 		return
 	}

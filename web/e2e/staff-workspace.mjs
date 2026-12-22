@@ -213,6 +213,26 @@ test("receptionist and identity steward split identity and caregiver decisions",
     };
     const permanent = await create({ code: "6601", fullName: "Kiran Example" });
     const temporary = await create({ code: "6602", temporary: true });
+    // A shared family number identifies candidates, never a chart to open automatically.
+    for (const patient of [permanent, temporary]) {
+      const response = await api.post(`${baseURL}/api/patients/${patient.id}/contacts`, {
+        headers: { ...headers, "Idempotency-Key": `e2e-shared-phone-${patient.id}` },
+        data: { phone: "+919800000099", relationship: "parent" },
+      });
+      assert.equal(response.status(), 201, await response.text());
+    }
+    await page.getByLabel("Name, patient code or phone").fill("+919800000099");
+    await page.getByRole("button", { name: "Find patient" }).click();
+    const candidates = page.getByRole("button", { name: "Open record" });
+    await candidates.first().waitFor();
+    assert.equal(await candidates.count(), 2);
+    await page.locator("li", { hasText: "6601" }).getByRole("button", { name: "Open record" }).waitFor();
+    await page.locator("li", { hasText: "6602" }).getByRole("button", { name: "Open record" }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: /Kiran Example/ }).count(), 0);
+    await page.locator("li", { hasText: "6602" }).getByRole("button", { name: "Open record" }).click();
+    await page.getByRole("heading", { name: /6602/ }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: /Kiran Example/ }).count(), 0);
+    await page.getByText("No birth date recorded.").waitFor();
     const open = async (code) => {
       await page.getByLabel("Name, patient code or phone").fill(code);
       await page.getByRole("button", { name: "Find patient" }).click();
@@ -227,6 +247,11 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByRole("button", { name: "Record correction" }).click();
     await page.getByText("Birth date recorded.", { exact: true }).waitFor();
     await page.getByText("Recorded: 1990-05-17").waitFor();
+    await page.getByLabel("Corrected birth date").fill("1990-05-18");
+    await page.getByLabel("Reason", { exact: true }).first().fill("Corrected the day after reviewing the form");
+    await page.getByRole("button", { name: "Record correction" }).click();
+    await page.getByText("Recorded: 1990-05-18").waitFor();
+    await page.locator("li", { hasText: "1990-05-17 → 1990-05-18" }).filter({ hasText: "Staff ID:" }).waitFor();
     await page.getByLabel("Phone number").fill("+919800000001");
     await page.getByRole("button", { name: "Add phone number" }).click();
     await page.getByText("Phone number recorded.").waitFor();
@@ -246,7 +271,8 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByLabel("Reason to remove or replace a number").fill("Wrong person");
     await page.getByRole("button", { name: "Remove +919800000002" }).click();
     await page.getByText("Phone number removed.").waitFor();
-    await page.getByText("No current phone numbers.").waitFor();
+    await page.getByText("+919800000099 · parent").waitFor();
+    assert.equal(await page.getByText("+919800000002 · self").count(), 0);
     await page.getByLabel("Caregiver (Demo Caregiver 0000)").fill("Demo Caregiver 0001");
     await page.locator("label", { hasText: "Relationship" }).locator("select").selectOption("spouse");
     await page.getByLabel("Verification reference").fill("Synthetic consent form 1");
@@ -265,7 +291,7 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.route(`**/api/patients/${temporary.id}/amendments`, route => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Synthetic load failure" }) }));
     await open("6602");
     await page.getByText("Synthetic load failure").waitFor();
-    assert.equal(await page.getByText("Recorded: 1990-05-17").count(), 0);
+    assert.equal(await page.getByText("Recorded: 1990-05-18").count(), 0);
     assert.equal(await page.getByLabel("Corrected birth date").count(), 0);
     await page.unroute(`**/api/patients/${temporary.id}/amendments`);
     await page.getByRole("button", { name: "Open record" }).click();
@@ -289,6 +315,26 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByRole("button", { name: "Compare charts" }).click();
     await page.getByLabel("I compared these identities and verified that they refer to the same patient.").check();
     await page.getByLabel("Reason", { exact: true }).last().fill("Same person confirmed at registration");
+    // Changing the destination invalidates the review, including programmatic form submission.
+    let reconciliationRequests = 0;
+    const countReconciliation = request => { if (request.method() === "POST" && request.url().endsWith(`/api/patients/${temporary.id}/reconcile`)) reconciliationRequests++; };
+    page.on("request", countReconciliation);
+    await page.getByLabel("Link this temporary chart to patient ID").fill(String(permanent.id + 1));
+    assert.equal(await page.getByRole("button", { name: "Link charts" }).isDisabled(), true);
+    await page.getByRole("button", { name: "Link charts" }).evaluate(button => button.closest("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    assert.equal(reconciliationRequests, 0);
+    page.off("request", countReconciliation);
+    await page.getByLabel("Link this temporary chart to patient ID").fill(String(permanent.id));
+    await page.getByRole("button", { name: "Compare charts" }).click();
+    await page.getByLabel("I compared these identities and verified that they refer to the same patient.").check();
+    const reconciliationReason = page.getByLabel("Reason", { exact: true }).last();
+    await reconciliationReason.fill("é".repeat(251));
+    await page.getByText("Maximum 500 UTF-8 bytes. 502 of 500 bytes used.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Link charts" }).isDisabled(), true);
+    await reconciliationReason.fill("é".repeat(250));
+    await page.getByText("Maximum 500 UTF-8 bytes. 500 of 500 bytes used.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Link charts" }).isEnabled(), true);
+    await reconciliationReason.fill("Same person confirmed at registration");
     await page.getByRole("button", { name: "Link charts" }).click();
     await page.getByText("Charts linked. No record was rewritten.").waitFor();
   } finally {
@@ -1378,5 +1424,26 @@ test("a nurse sees only reception handoffs in the read-only worklist", { timeout
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await page.getByText("Demo Patient 1001").waitFor();
+  } finally { await browser.close(); }
+});
+
+test("a spelling variant without a birth date requires identity review", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(10_000);
+    await signIn(page, "Demo receptionist", "Patients");
+    const register = page.getByRole("region", { name: "Register a patient" });
+    await register.getByLabel("Code for the new chart").fill("7786");
+    await register.getByLabel("Full name").fill("Meera Das");
+    await register.getByRole("button", { name: "Register patient" }).click();
+    await page.getByText("Registered Demo Patient 7786.").waitFor();
+    await register.getByLabel("Code for the new chart").fill("7787");
+    await register.getByLabel("Full name").fill("Mira Das");
+    await register.getByRole("button", { name: "Register patient" }).click();
+    await register.getByRole("heading", { name: "Possible existing patient" }).waitFor();
+    await register.getByText("Demo Patient 7786").waitFor();
+    assert.equal(await page.getByText("Registered Demo Patient 7787.").count(), 0);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   } finally { await browser.close(); }
 });
