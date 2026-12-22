@@ -36,7 +36,12 @@ func (a app) addTaskEvidence(w http.ResponseWriter, r *http.Request) {
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxTaskEvidenceSize))
 	if err != nil {
-		problem(w, 413, "Evidence must be no larger than 1 MiB.")
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			problem(w, 413, "Evidence must be no larger than 1 MiB.")
+		} else {
+			problem(w, 400, "Could not read the evidence file. Please try again.")
+		}
 		return
 	}
 	if !attachmentType(data, typ) {
