@@ -126,5 +126,6 @@ if ($Mode -eq 'Sideload') {
   Copy-Item (Join-Path $here 'Install-Vaidyantra.ps1') $OutDir
   Copy-Item (Join-Path $here 'Repair-Vaidyantra.ps1') $OutDir
 }
-Get-FileHash (Join-Path $OutDir '*') -Algorithm SHA256 | ForEach-Object { '{0}  {1}' -f $_.Hash.ToLower(), (Split-Path $_.Path -Leaf) } | Set-Content (Join-Path $OutDir 'SHA256SUMS')
+$sums = Get-ChildItem $OutDir -File | Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }
+$sums | Set-Content (Join-Path $OutDir 'SHA256SUMS')
 Write-Host "Built $msix ($([math]::Round((Get-Item $msix).Length/1MB,1)) MB)" -ForegroundColor Green
