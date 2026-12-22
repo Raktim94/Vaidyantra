@@ -548,6 +548,24 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	if err := db.QueryRow(ctx, `SELECT count(*) FROM task_inbox_delivery_attempts WHERE intent_id=$1 AND outcome='delivered'`, delivery.ID).Scan(&delivered); err != nil || delivery.State != "delivered" || delivered != 1 {
 		t.Fatalf("in-app delivery: %+v, count=%d, err=%v", delivery, delivered, err)
 	}
+	// A later worker pass must not deliver an already-delivered intent again,
+	// even if unrelated queued intents remain in the database.
+	for j := 0; j < 50; j++ {
+		processed, err := staff.deliverTaskInbox(ctx)
+		if err != nil {
+			t.Fatalf("repeated delivery worker pass: %v", err)
+		}
+		if !processed {
+			break
+		}
+	}
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM task_inbox_delivery_attempts WHERE intent_id=$1 AND outcome='delivered'`, delivery.ID).Scan(&delivered); err != nil || delivered != 1 {
+		t.Fatalf("repeated worker pass duplicated delivery: count=%d, err=%v", delivered, err)
+	}
+	afterReplay := taskList(fmt.Sprintf("/api/tasks?taskId=%d", recovery.ID), reception)[0]
+	if afterReplay.Status != "open" || afterReplay.OwnerStaffID != owner || afterReplay.Version != recovery.Version || afterReplay.EscalationStaffID == nil || *afterReplay.EscalationStaffID != receiver {
+		t.Fatalf("repeated delivery changed accountability: %+v", afterReplay)
+	}
 
 	// Multiple delivery workers must not duplicate an inbox delivery or alter
 	// accountability, even when they pick up the same pending offer.
