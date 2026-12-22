@@ -39,7 +39,9 @@ internal sealed class Paths
     public readonly string Root = AppContext.BaseDirectory.TrimEnd('\\');
     public string Server => Path.Combine(Root, "server", "front-desk.exe");
     public string Web => Path.Combine(Root, "server", "web");
-    public string PgBin => Path.Combine(Root, "postgres", "bin");
+    public string PgSource => Path.Combine(Root, "postgres");
+    public string PgRuntime => Path.Combine(Data, "runtime", "postgres");
+    public string PgBin => Path.Combine(PgRuntime, "bin");
     public readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vaidyantra");
     public string PgData => Path.Combine(Data, "pgdata");
     public string Logs => Path.Combine(Data, "logs");
@@ -123,12 +125,33 @@ internal sealed class Backend : IDisposable
         throw new IOException("No free local port.");
     }
 
+    // Postgres cannot launch its own helper processes from inside the protected package folder
+    // ("Access is denied"), so a copy lives under the user's data folder. A marker holding the
+    // app version says the copy is complete and current; a partial or old copy is redone.
+    private void EnsureRuntime(Action<string> status)
+    {
+        var version = Application.ProductVersion;
+        var marker = Path.Combine(_p.PgRuntime, ".copy-complete");
+        if (Child.Exists(marker) && Child.ReadFile(marker) == version) return;
+        status("Preparing the local database (first start after install or update)…");
+        Child.RemoveDir(_p.PgRuntime);
+        for (var attempt = 1; ; attempt++)
+        {
+            var r = Child.Run("robocopy.exe", $"\"{_p.PgSource}\" \"{_p.PgRuntime}\" /E /NFL /NDL /NJH /NJS /NP /R:2 /W:1", timeoutMs: 300_000);
+            if (r.Code < 8) break;                       // 0-7 are success codes
+            if (attempt >= 6) throw new IOException($"Could not copy the database runtime (robocopy exit {r.Code}). Antivirus may be scanning it; try again.");
+            Thread.Sleep(2000 * attempt);                 // antivirus can lock DLLs briefly
+        }
+        Child.WriteFile(marker, version);
+    }
+
     public async Task StartAsync(Action<string> status)
     {
-        foreach (var f in new[] { _p.Server, Path.Combine(_p.PgBin, "pg_ctl.exe"), Path.Combine(_p.Web, "staff", "index.html") })
+        foreach (var f in new[] { _p.Server, Path.Combine(_p.PgSource, "bin", "pg_ctl.exe"), Path.Combine(_p.Web, "staff", "index.html") })
             if (!File.Exists(f)) throw new FileNotFoundException("The installation is incomplete: " + f);
         status("Preparing folders…");
-        foreach (var d in new[] { _p.Data, _p.Logs, _p.App, _p.Attachments, _p.WebView }) Child.MakeDir(d);
+        foreach (var d in new[] { _p.Data, Path.Combine(_p.Data, "runtime"), _p.Logs, _p.App, _p.Attachments, _p.WebView }) Child.MakeDir(d);
+        await Task.Run(() => EnsureRuntime(status));
 
         if (!Child.Exists(_p.Secret))
             Child.WriteFile(_p.Secret, Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant());
