@@ -380,6 +380,20 @@ func (a app) cancellationWorklist(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, append([]cancellationWorkItem{}, result...))
 }
 
+// cancellationSummary exposes aggregate scheduling figures without patient-level worklist data.
+func (a app) cancellationSummary(w http.ResponseWriter, r *http.Request) {
+	var open, overdue int
+	err := a.db.QueryRow(r.Context(), `SELECT count(*) FILTER (WHERE c.status = 'open'),
+ count(*) FILTER (WHERE c.status = 'open' AND p.version IS NOT NULL AND clock_timestamp() >= c.created_at + p.due_minutes * interval '1 minute')
+ FROM cancellation_reviews c JOIN demo_instance d ON d.id=c.instance_id
+ LEFT JOIN cancellation_review_policies p ON p.version=c.policy_version`).Scan(&open, &overdue)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	respond(w, 200, map[string]int{"open": open, "overdue": overdue})
+}
+
 func (a app) cancellationHistory(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id < 1 {

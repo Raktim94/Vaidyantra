@@ -35,8 +35,14 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     assert.equal(await page.getByRole("button", { name: "Sign out" }).count(), 0);
 
     // An administrator publishes an absence template and declares the absence.
+    const summaryResponse = page.waitForResponse(response => response.url().includes("/api/scheduling/cancellation-summary") && response.status() === 200);
     await page.getByRole("button", { name: "Demo scheduling administrator", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
+    const schedulingOverview = page.getByRole("tabpanel", { name: "Overview", exact: true });
+    await schedulingOverview.getByText("Scheduling overview").waitFor();
+    await summaryResponse;
+    assert.equal(await schedulingOverview.getByRole("alert").count(), 0);
+    assert.equal((await page.request.get(`${baseURL}/api/cancellation-reviews`)).status(), 403);
     await openTab(page, "Policy and absences");
     await page.getByLabel("Purpose").selectOption("absence");
     await page.getByLabel("Template text").fill("Your clinician is away that day. Reception will help you rebook.");

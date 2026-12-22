@@ -17,6 +17,8 @@ export const roleSummary: Record<string, string> = {
   scheduling_admin: "Publish reception policies and record clinician absences.",
   stores_manager: "Manage the item catalogue, receipts and transfers.",
   stores_viewer: "View the item catalogue, receipts, stock and transfers.",
+  bed_manager: "Manage admissions, bed reservations and ward capacity.",
+  housekeeping: "Complete cleaning tasks for your inpatient department.",
 };
 
 // Synthetic sign-in exists only when the loopback demo server enables it. It

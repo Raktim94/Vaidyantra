@@ -1,3 +1,4 @@
+import ScreenshotGallery from '../components/ScreenshotGallery';
 import Image from 'next/image';
 import Journey from '../components/Journey';
 import { Footer, Header } from '../components/SiteChrome';
@@ -95,6 +96,8 @@ export default function Home() {
             </div>
           </div>
         </section>
+
+        <ScreenshotGallery />
 
         <section className="section" id="faq">
           <div className="wrap narrow">

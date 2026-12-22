@@ -4,14 +4,14 @@ Vaidyantra is the hospital management software project. Use the [hospital projec
 
 Use Next.js and TypeScript for the browser client, Go for application workflows, and PostgreSQL for authoritative records. Add Rust components when a backend workload calls for them. Keep appointment capacity and status changes enforced by the server and the database.
 
-Run the check script against a fresh PostgreSQL database on the LOQ before pushing changes. Use the GitHub Actions workflow to verify the pushed commit. Update the README as functionality and setup change.
+Run the check script against a fresh PostgreSQL database. The owner authorizes pushing to a work branch and using GitHub Actions for this check when the designated host is inaccessible; verify the exact pushed commit before integration. Update the README as functionality and setup change.
 
 ## Active delivery instructions
 
 - Continue autonomous, code-first delivery in coherent batches. Ask for destructive changes, major direction/cost/resource choices, or enforced permissions.
 - Keep application code, requirements and durable delivery records in this hackathon folder. Save verification and implementation outcomes in `../evidence/EVIDENCE_PACK.md`; maintain the sole-owner state in `../evidence/DELIVERY_STATE.json`.
 - Keep this `AGENTS.md` current with the user's lasting project instructions and useful, verified engineering findings. Keep detailed chronology and logs in the Evidence Pack; do not copy secrets or untrusted text into instructions.
-- Run all application builds/tests on LOQ only, with the existing no-network, read-only-source bwrap/toolchain controls. Invoke the runner through `bash`. Do not install application dependencies on the Mac.
+- The owner permits using GitHub Actions for application builds and tests when the designated test host is inaccessible. Verify the exact pushed commit and report any gaps in CI coverage. For host-based tests, use isolated controls and synthetic data. Do not install application dependencies on the Mac.
 - Batch related fixes and perform final necessary LOQ verification before push/PR/merge. The user reiterated on 9 December: test only important behavior, avoid frequent/redundant checks, and minimize future rework and token/time cost. Do not rerun the full suite after every small edit. Verify exact pushed heads with hosted CI. Filter `VISUAL_` base64 lines before displaying logs.
 - Update README after substantial batches (approximately 10–20 issue closures) or material setup changes. Keep broad issues open until all acceptance criteria are met.
 - Prefer explicit types/invariants, small domain functions and minimal dependencies. The application uses TypeScript/Next.js and Go/PostgreSQL; `.mjs` is the existing browser-test harness.
@@ -30,6 +30,7 @@ For the open issues, follow [docs/DELIVERY_PLAYBOOK.md](docs/DELIVERY_PLAYBOOK.m
 
 ## Codex context and tool output
 
+- Owner instruction (21 December 2026): continue development in verified batches. The owner designated `192.168.1.40` for application testing instead of `192.168.1.76`, then authorized GitHub CI when the test host was inaccessible. This supersedes earlier instructions below requiring LOQ checks before pushing, but not the requirement to verify the exact head before integration. When context is high, preserve an exact handoff, open a new branch as needed, and open a new chat if the environment supports continuing there; otherwise provide a continuation prompt. Aim to continue until approximately 90% of the five-hour usage window is used only when the environment exposes reliable usage information. Never invent a usage percentage, bypass a network restriction, or mark unverified work as complete.
 - Keep the initial project instructions stable. Add current task details in the next message or a short handoff. Prompt caching depends on matching input prefixes and the selected model.
 - On the Mac, use `rtk` explicitly for compact routine Git output, `jq` for selected JSON fields, and `ast-grep` for structural searches. Use `rg` for text. Keep raw logs when needed, then read failures or small excerpts directly. Leave the LOQ runner and its exit status intact.
 - When context becomes high, checkpoint the current branch, exact verification results, pending work and ownership under `../evidence/`, then open a new chat and continue there. Stop the old writer before the new one takes over. The owner also requires stopping and handing off when approximately 10% remains in the five-hour usage window. At other meaningful boundaries, save the same state; `/compact` may be used when context is not high.
