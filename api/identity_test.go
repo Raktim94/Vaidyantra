@@ -404,6 +404,28 @@ func checkSharedPhoneContacts(t *testing.T, ctx context.Context, db *pgxpool.Poo
 	if !lookup.Shared || len(lookup.Candidates) != 2 {
 		t.Fatalf("shared number must list every patient: %s", raw)
 	}
+	// Check the wire representation too: decoding into the narrow struct above
+	// alone would silently discard newly added fields containing chart details.
+	var wire struct {
+		Candidates []map[string]json.RawMessage `json:"candidates"`
+	}
+	if err := json.Unmarshal([]byte(raw), &wire); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[int]bool{}
+	for _, candidate := range wire.Candidates {
+		if len(candidate) != 2 || candidate["id"] == nil || candidate["alias"] == nil {
+			t.Fatalf("shared phone candidate exposed unexpected fields: %s", raw)
+		}
+		var id int
+		if err := json.Unmarshal(candidate["id"], &id); err != nil {
+			t.Fatal(err)
+		}
+		seen[id] = true
+	}
+	if !seen[parent] || !seen[child] {
+		t.Fatalf("shared phone lookup did not return both distinct charts: %s", raw)
+	}
 	search := call("POST", "/api/patients/search", `{"query":"+919876543210"}`, reception, "unused", 200)
 	var results []struct {
 		ID       int     `json:"id"`
