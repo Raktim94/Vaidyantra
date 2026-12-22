@@ -139,6 +139,13 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 	if !strings.Contains(variantReview, "Demo Patient 7798") || count() != beforeVariant {
 		t.Fatalf("spelling variant must prompt review without creating a chart: %s", variantReview)
 	}
+	// Cross-script matching must also stop registration before creating a chart.
+	post(`{"code":"7796","fullName":"\u09ae\u09c0\u09b0\u09be \u09a6\u09be\u09b8 \u09b8\u09c7\u09a8"}`, 201)
+	beforeTransliteration := count()
+	transliterationReview := post(`{"code":"7797","fullName":"Mira Das Sen"}`, 409)
+	if !strings.Contains(transliterationReview, "Demo Patient 7796") || count() != beforeTransliteration {
+		t.Fatalf("transliteration must prompt review without creating a chart: %s", transliterationReview)
+	}
 	// A reviewer can confirm the exact reviewed set: two charts, never merged.
 	var firstReview struct {
 		Candidates []struct {
