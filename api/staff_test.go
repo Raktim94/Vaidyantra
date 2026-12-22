@@ -514,3 +514,20 @@ func TestAssignmentUpgradeFromLegacySchema(t *testing.T) {
 		t.Fatalf("interrupted migration did not roll back: %v", err)
 	}
 }
+
+// Unknown roles and permissions must never acquire authority as the role matrix grows.
+func TestStaffAuthorizationDefaultsToDeny(t *testing.T) {
+	roles := []string{"", "unknown", "receptionist", "reception_viewer", "doctor", "nurse", "facility_admin", "bed_manager", "housekeeping", "pharmacist", "lab_technician", "identity_steward", "stores_manager", "stores_viewer", "scheduling_admin"}
+	for _, role := range roles {
+		t.Run("role="+role, func(t *testing.T) {
+			if (staffPrincipal{Role: role}).allows(permission("future.unregistered.permission")) {
+				t.Fatal("unregistered permission was granted")
+			}
+		})
+	}
+	for _, role := range []string{"", "unknown", "Receptionist", "receptionist "} {
+		if (staffPrincipal{Role: role}).allows(receptionWrite) {
+			t.Errorf("unrecognized role %q received reception write permission", role)
+		}
+	}
+}
