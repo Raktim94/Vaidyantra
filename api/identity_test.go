@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -113,6 +115,45 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 		}
 		return w.Body.String()
 	}
+	// A name with no letters cannot be compared meaningfully and must not
+	// bypass review by normalizing to an empty name key.
+	post(`{"code":"7798","fullName":"---"}`, 400)
+	post(`{"code":"7798","fullName":"1234"}`, 400)
+	// The server, not only the registration form, enforces the temporary-chart
+	// choice when the patient's name is unknown.
+	post(`{"code":"7798"}`, 400)
+	post(`{"code":"7798","fullName":null}`, 400)
+	// Simulate a code-only registration committed before the staff policy was
+	// tightened. A retry must return the original chart, never create another.
+	legacyPayload, err := json.Marshal(struct {
+		Code                       string
+		Name, BirthDate            *string
+		ConfirmDistinct, Temporary bool
+	}{Code: "7797"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := sha256.Sum256(legacyPayload)
+	var legacyID int
+	if err := db.QueryRow(ctx, `INSERT INTO patients(alias) VALUES('Demo Patient 7797') RETURNING id`).Scan(&legacyID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO patient_registration_requests(instance_id,staff_id,request_key,payload_hash,patient_id)
+ SELECT $1::uuid,id,'legacy-unnamed',$2,$3 FROM staff_accounts WHERE issuer='https://schedule-fixture.invalid' AND subject='reception'`, instance, hex.EncodeToString(hash[:]), legacyID); err != nil {
+		t.Fatal(err)
+	}
+	legacyRequest := httptest.NewRequest("POST", "/api/patients", strings.NewReader(`{"code":"7797"}`)).WithContext(ctx)
+	legacyRequest.Header.Set("Content-Type", "application/json")
+	legacyRequest.Header.Set("Demo-Instance", instance)
+	legacyRequest.Header.Set("Idempotency-Key", "legacy-unnamed")
+	legacyRequest.AddCookie(staffSessionCookie(reception))
+	legacyRequest.Header.Set("X-CSRF-Token", csrfToken(reception))
+	legacyResponse := httptest.NewRecorder()
+	handler.ServeHTTP(legacyResponse, legacyRequest)
+	var legacy patient
+	if legacyResponse.Code != 200 || json.Unmarshal(legacyResponse.Body.Bytes(), &legacy) != nil || legacy.ID != legacyID {
+		t.Fatalf("committed registration was not replayed: %d %s", legacyResponse.Code, legacyResponse.Body)
+	}
 	count := func() (n int) {
 		if err := db.QueryRow(ctx, `SELECT count(*) FROM patients`).Scan(&n); err != nil {
 			t.Fatal(err)
@@ -128,6 +169,37 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 	}
 	// Same first name and birth date (a possible twin or typo) is flagged too.
 	post(`{"code":"7702","fullName":"Asha Rau","birthDate":"2015-06-01"}`, 409)
+	// Even identical names and birth dates do not establish that twins are the
+	// same person. Nor does an absent birth date permit an automatic merge.
+	for _, body := range []string{
+		`{"code":"7702","fullName":"Asha Rao","birthDate":"2015-06-01"}`,
+		`{"code":"7702","fullName":"Asha Rao"}`,
+	} {
+		result := post(body, 409)
+		if !strings.Contains(result, "Demo Patient 7701") || count() != before {
+			t.Fatalf("matching identity must require review without creating a chart: %s", result)
+		}
+	}
+	// Alternative Roman spellings are review candidates, not identity proof.
+	post(`{"code":"7894","fullName":"Meera Das"}`, 201)
+	beforeVariant := count()
+	variant := post(`{"code":"7895","fullName":"Mira Das"}`, 409)
+	if !strings.Contains(variant, "Demo Patient 7894") || count() != beforeVariant {
+		t.Fatalf("spelling variant did not require review: %s", variant)
+	}
+	// A cross-script spelling is also a review candidate, not authorization to
+	// combine the charts. The JSON escapes keep the fixture independent of the
+	// source file encoding.
+	crossScript := post(`{"code":"7895","fullName":"\u09ae\u09c0\u09b0\u09be \u09a6\u09be\u09b8"}`, 409)
+	if !strings.Contains(crossScript, "Demo Patient 7894") || count() != beforeVariant {
+		t.Fatalf("cross-script match did not require review: %s", crossScript)
+	}
+	before = beforeVariant
+	// Adjacent transposition also requires review, even without a birth date.
+	transposed := post(`{"code":"7702","fullName":"Ahsa Rao"}`, 409)
+	if !strings.Contains(transposed, "Demo Patient 7701") || count() != before {
+		t.Fatalf("transposed name did not prompt review without creating a chart: %s", transposed)
+	}
 	// A reviewer can confirm the exact reviewed set: two charts, never merged.
 	var firstReview struct {
 		Candidates []struct {
@@ -140,6 +212,12 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 	}
 	separate := fmt.Sprintf(`{"code":"7702","fullName":"asha rao","confirmDistinct":true,"distinctReason":"Confirmed a different birth date","reviewToken":%q,"reviewAfter":%d}`, firstReview.ReviewToken, firstReview.Candidates[len(firstReview.Candidates)-1].ID)
 	post(strings.Replace(separate, "Confirmed a different birth date", "", 1), 400)
+	// The limit is in UTF-8 bytes, not Unicode characters. Rejecting an
+	// overlong attestation must not create a chart or consume the review.
+	post(strings.Replace(separate, "Confirmed a different birth date", strings.Repeat("é", 251), 1), 400)
+	if count() != before {
+		t.Fatal("invalid review reason created a patient")
+	}
 	post(separate, 201)
 	var reason string
 	if err := db.QueryRow(ctx, `SELECT q.distinct_reason FROM patient_registration_requests q JOIN patients p ON p.id=q.patient_id WHERE p.alias='Demo Patient 7702'`).Scan(&reason); err != nil || reason != "Confirmed a different birth date" {
@@ -265,9 +343,9 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 		}
 	}()
 
-	// Unrelated people and legacy code-only registration are unaffected.
+	// Unrelated people and explicitly temporary unnamed charts are accepted.
 	post(`{"code":"7703","fullName":"Imran Qureshi","birthDate":"2015-06-01"}`, 201)
-	post(`{"code":"7704"}`, 201)
+	post(`{"code":"7704","temporary":true}`, 201)
 	post(`{"code":"7705","fullName":"   "}`, 400)
 	post(`{"code":"7705","fullName":"Zed","birthDate":"2999-01-01"}`, 400)
 	// Retrying a committed registration returns its original patient and rejects key reuse.
@@ -361,6 +439,20 @@ func checkSharedPhoneContacts(t *testing.T, ctx context.Context, db *pgxpool.Poo
 	}
 	if !lookup.Shared || len(lookup.Candidates) != 2 {
 		t.Fatalf("shared number must list every patient: %s", raw)
+	}
+	// Knowing a family phone number is not a staff session and cannot be used
+	// to look up candidates or open either relative's chart.
+	for _, path := range []string{
+		"/api/contacts/lookup?phone=%2B919876543210",
+		fmt.Sprintf("/api/patients/%d/amendments", parent),
+		fmt.Sprintf("/api/patients/%d/amendments", child),
+	} {
+		r := httptest.NewRequest("GET", path, nil).WithContext(ctx)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != 401 {
+			t.Fatalf("unauthenticated shared-phone access to %s: got %d: %s", path, w.Code, w.Body)
+		}
 	}
 	search := call("POST", "/api/patients/search", `{"query":"+919876543210"}`, reception, "unused", 200)
 	var results []struct {
@@ -483,6 +575,15 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
 	register := func(code string, temporary bool) (id int) {
 		t.Helper()
 		body := fmt.Sprintf(`{"code":%q,"temporary":%t}`, code, temporary)
+		if !temporary {
+			// Permanent registrations require a name; use distinct synthetic
+			// names so this fixture does not enter the near-match workflow.
+			name := "Identity Target Alpha"
+			if code == "7716" {
+				name = "Unrelated Person Zulu"
+			}
+			body = fmt.Sprintf(`{"code":%q,"fullName":%q}`, code, name)
+		}
 		var p patient
 		if err := json.Unmarshal([]byte(call("POST", "/api/patients", body, reception, "", 201)), &p); err != nil {
 			t.Fatal(err)
@@ -490,6 +591,39 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
 		return p.ID
 	}
 	temp, other, real := register("7711", true), register("7713", true), register("7712", false)
+	// Both insertion triggers must wait for reconciliation's patient-row lock.
+	// Otherwise a booking could check for a link before it commits and then
+	// create a new reference on the superseded chart.
+	lockTx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lockTx.Rollback(ctx)
+	if _, err := lockTx.Exec(ctx, `SELECT id FROM patients WHERE id=$1 FOR UPDATE`, other); err != nil {
+		t.Fatal(err)
+	}
+	for _, insert := range []string{
+		`INSERT INTO appointments(patient_id,service,starts_at,scheduling_policy_version) SELECT $1,'general',now()+interval '42 days',max(version) FROM facility_scheduling_policies`,
+		`INSERT INTO booking_holds(patient_id,service,starts_at,scheduling_policy_version,expires_at,request_key) SELECT $1,'general',now()+interval '42 days',max(version),now()+interval '5 minutes','identity-lock-test' FROM facility_scheduling_policies`,
+	} {
+		attempt, err := db.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = attempt.Exec(ctx, `SET LOCAL lock_timeout = '100ms'`); err != nil {
+			attempt.Rollback(ctx)
+			t.Fatal(err)
+		}
+		_, err = attempt.Exec(ctx, insert, other)
+		attempt.Rollback(ctx)
+		var lockErr *pgconn.PgError
+		if !errors.As(err, &lockErr) || lockErr.Code != "55P03" {
+			t.Fatalf("booking did not wait for reconciliation lock: %v", err)
+		}
+	}
+	if err := lockTx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
 	var visit int
 	fixture, err := db.Begin(ctx)
 	if err != nil {
@@ -532,8 +666,9 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
 			Wristbands  int  `json:"wristbands"`
 		} `json:"source"`
 		Target struct {
-			ID        int  `json:"id"`
-			Temporary bool `json:"temporary"`
+			ID            int  `json:"id"`
+			Temporary     bool `json:"temporary"`
+			LinkedSources int  `json:"linkedSources"`
 		} `json:"target"`
 	}
 	if err := json.Unmarshal([]byte(call("GET", previewPath, "", steward, "", 200)), &preview); err != nil {
@@ -553,6 +688,17 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
 	call("POST", fmt.Sprintf("/api/patients/%d/reconcile", real), fmt.Sprintf(`{"targetPatientId":%d,"identityReviewed":true,"reason":"x"}`, temp), steward, "rec-real-source", 409)
 
 	first := call("POST", path, body, steward, "rec-1", 201)
+	var subsequentPreview struct {
+		Target struct {
+			LinkedSources int `json:"linkedSources"`
+		} `json:"target"`
+	}
+	if err := json.Unmarshal([]byte(call("GET", fmt.Sprintf("/api/patients/%d/reconciliation-preview?target=%d", other, real), "", steward, "", 200)), &subsequentPreview); err != nil {
+		t.Fatal(err)
+	}
+	if subsequentPreview.Target.LinkedSources != 1 {
+		t.Fatalf("preview omitted existing linked chart: %+v", subsequentPreview)
+	}
 	var reviewRecorded bool
 	if err := db.QueryRow(ctx, `SELECT identity_reviewed_at IS NOT NULL FROM patient_reconciliations WHERE temporary_patient_id=$1`, temp).Scan(&reviewRecorded); err != nil || !reviewRecorded {
 		t.Fatalf("identity review attestation missing: %v", err)

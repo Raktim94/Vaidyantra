@@ -74,6 +74,13 @@ func (a app) deliverTaskInbox(ctx context.Context) (bool, error) {
 	err = tx.QueryRow(ctx, `SELECT id,recipient_staff_id::text,attempts,review_cycle,state FROM task_notifications
 	 WHERE task_id=$1 AND state IN ('queued','sent') AND (attempts=0 OR updated_at <= clock_timestamp()-interval '30 seconds')
 	 ORDER BY id FOR UPDATE LIMIT 1`, taskID).Scan(&id, &recipient, &attempts, &cycle, &previousState)
+	// The first statement may have seen a notification before another worker
+	// committed its delivery. Once the task lock is acquired, READ COMMITTED
+	// gives this statement a fresh snapshot, in which that intent is no longer
+	// eligible. Continue the worker pass to look for other pending tasks.
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true, nil
+	}
 	if err != nil {
 		return false, err
 	}

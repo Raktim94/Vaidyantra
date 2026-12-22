@@ -56,6 +56,10 @@ CREATE OR REPLACE TRIGGER immutable_patient_reconciliations BEFORE UPDATE OR DEL
  FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
 CREATE OR REPLACE FUNCTION reject_superseded_patient_booking() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+ -- Reconciliation takes an UPDATE lock on both patient rows. Acquire a
+ -- conflicting lock before checking the link so that a concurrent booking
+ -- cannot pass this check while reconciliation is committing.
+ PERFORM 1 FROM patients WHERE id = NEW.patient_id FOR KEY SHARE;
  IF EXISTS (SELECT FROM patient_reconciliations WHERE temporary_patient_id = NEW.patient_id) THEN
   RAISE EXCEPTION USING ERRCODE = 'VH002', MESSAGE = 'Patient chart was reconciled';
  END IF;

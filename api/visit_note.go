@@ -62,7 +62,7 @@ func (a app) getVisitNote(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, note)
 }
 
-// Prior notes include charts reviewed into the current permanent chart, without
+// Prior notes include all charts linked to the same permanent chart, without
 // changing ownership of the original records or widening department access.
 func (a app) getVisitHistory(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseVisitID(r)
@@ -84,9 +84,12 @@ func (a app) getVisitHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	principal := requestStaffPrincipal(r)
 	rows, err := a.db.Query(r.Context(), `SELECT n.id,n.appointment_id,n.body,n.signed_at,prior.starts_at,p.alias
- FROM appointments current_visit JOIN appointments prior ON (prior.patient_id=current_visit.patient_id OR EXISTS (
+ FROM appointments current_visit
+ LEFT JOIN patient_reconciliations current_link ON current_link.temporary_patient_id=current_visit.patient_id
+   AND current_link.instance_id=(SELECT id FROM demo_instance WHERE singleton)
+ JOIN appointments prior ON (prior.patient_id=COALESCE(current_link.target_patient_id,current_visit.patient_id) OR EXISTS (
    SELECT 1 FROM patient_reconciliations x JOIN demo_instance d ON d.id=x.instance_id
-   WHERE x.target_patient_id=current_visit.patient_id AND x.temporary_patient_id=prior.patient_id))
+   WHERE x.target_patient_id=COALESCE(current_link.target_patient_id,current_visit.patient_id) AND x.temporary_patient_id=prior.patient_id))
  JOIN patients p ON p.id=prior.patient_id
  JOIN visit_notes n ON n.appointment_id=prior.id
  WHERE current_visit.id=$1 AND (prior.starts_at,prior.id)<(current_visit.starts_at,current_visit.id)
@@ -141,9 +144,12 @@ func (a app) getPriorLabResults(w http.ResponseWriter, r *http.Request) {
 	}
 	principal := requestStaffPrincipal(r)
 	rows, err := a.db.Query(r.Context(), `SELECT o.id,prior.id,prior.starts_at,o.test_code,o.result,o.resulted_at,p.alias
- FROM appointments current_visit JOIN appointments prior ON (prior.patient_id=current_visit.patient_id OR EXISTS (
+ FROM appointments current_visit
+ LEFT JOIN patient_reconciliations current_link ON current_link.temporary_patient_id=current_visit.patient_id
+   AND current_link.instance_id=(SELECT id FROM demo_instance WHERE singleton)
+ JOIN appointments prior ON (prior.patient_id=COALESCE(current_link.target_patient_id,current_visit.patient_id) OR EXISTS (
    SELECT 1 FROM patient_reconciliations x JOIN demo_instance d ON d.id=x.instance_id
-   WHERE x.target_patient_id=current_visit.patient_id AND x.temporary_patient_id=prior.patient_id))
+   WHERE x.target_patient_id=COALESCE(current_link.target_patient_id,current_visit.patient_id) AND x.temporary_patient_id=prior.patient_id))
  JOIN patients p ON p.id=prior.patient_id
  JOIN lab_orders o ON o.appointment_id=prior.id
  WHERE current_visit.id=$1 AND (prior.starts_at,prior.id)<(current_visit.starts_at,current_visit.id)

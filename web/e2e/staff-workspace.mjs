@@ -1,5 +1,6 @@
 // Run against a server started with FRONT_DESK_ACCESS_MODE=staff and
-// FRONT_DESK_DEMO_STAFF_LOGIN=1 on a fresh database.
+// FRONT_DESK_DEMO_STAFF_LOGIN=1 and FRONT_DESK_ATTACHMENT_DIR set to a disposable
+// directory on a fresh database.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright";
@@ -72,7 +73,9 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     const api = page.context().request;
     const session = await (await api.get(`${baseURL}/api/staff/session`)).json();
     const headers = { ...json, "X-CSRF-Token": session.csrfToken, "Demo-Instance": session.instance };
-    const patient = await (await api.post(`${baseURL}/api/patients`, { headers: { ...headers, "Idempotency-Key": "e2e-patient" }, data: { code: "7731" } })).json();
+    const patientResponse = await api.post(`${baseURL}/api/patients`, { headers: { ...headers, "Idempotency-Key": "e2e-patient" }, data: { code: "7731", temporary: true } });
+    assert.equal(patientResponse.status(), 201, await patientResponse.text());
+    const patient = await patientResponse.json();
     const booked = await api.post(`${baseURL}/api/appointments`, { headers: { ...headers, "Idempotency-Key": "e2e-booking" }, data: { patientId: patient.id, service: "general", localTime: `${date}T09:00` } });
     assert.equal(booked.status(), 201, await booked.text());
 
@@ -95,7 +98,9 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     assert.equal(await page.getByRole("region", { name: "Prepared message" }).count(), 0);
 
     // A second booking that day; one click drafts a notice for every affected visit, and a repeat writes none.
-    const second = await (await api.post(`${baseURL}/api/patients`, { headers: { ...headers, "Idempotency-Key": "e2e-patient-2" }, data: { code: "7732" } })).json();
+    const secondResponse = await api.post(`${baseURL}/api/patients`, { headers: { ...headers, "Idempotency-Key": "e2e-patient-2" }, data: { code: "7732", temporary: true } });
+    assert.equal(secondResponse.status(), 201, await secondResponse.text());
+    const second = await secondResponse.json();
     const secondBooking = await api.post(`${baseURL}/api/appointments`, { headers: { ...headers, "Idempotency-Key": "e2e-booking-2" }, data: { patientId: second.id, service: "general", localTime: `${date}T10:00` } });
     assert.equal(secondBooking.status(), 201, await secondBooking.text());
     await page.reload();
@@ -127,8 +132,11 @@ test("a signed-in receptionist can use the front desk for the daily flow", { tim
     page.setDefaultTimeout(10_000);
     await signIn(page, "Demo receptionist");
     await page.goto(baseURL);
+    await page.getByText("This creates a temporary demo chart without a confirmed identity. Use the staff workspace to register a named patient.").waitFor();
     await page.getByLabel("New demo patient code").fill("5521");
+    const registrationRequest = page.waitForRequest(request => request.method() === "POST" && new URL(request.url()).pathname === "/api/patients");
     await page.getByRole("button", { name: "Register patient" }).click();
+    assert.deepEqual((await registrationRequest).postDataJSON(), { code: "5521", temporary: true });
     await page.getByText("Patient registered.").waitFor();
     await page.getByLabel("Name, patient code or phone").fill("5521");
     await page.getByRole("button", { name: "Find patients" }).click();
@@ -197,10 +205,51 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByRole("button", { name: "Record correction" }).click();
     await page.getByText("Birth date recorded.", { exact: true }).waitFor();
     await page.getByText("Recorded: 1990-05-17").waitFor();
+    await page.getByLabel("Corrected birth date").fill("1990-05-18");
+    await page.getByLabel("Reason", { exact: true }).first().fill("Corrected from synthetic identity document");
+    await page.getByRole("button", { name: "Record correction" }).click();
+    await page.getByText("Recorded: 1990-05-18").waitFor();
+    await page.getByText(/1990-05-17 → 1990-05-18.*Corrected from synthetic identity document.*Staff ID:/).waitFor();
     await page.getByLabel("Phone number").fill("+919800000001");
     await page.getByRole("button", { name: "Add phone number" }).click();
     await page.getByText("Phone number recorded.").waitFor();
     await page.getByText("+919800000001 · self").waitFor();
+
+    // A changed search must not leave actions for the previously selected chart.
+    await page.getByLabel("Name, patient code or phone").fill("6602");
+    assert.equal(await page.getByRole("group", { name: "Patient record actions" }).count(), 0);
+    assert.equal(await page.getByText("+919800000001 · self").count(), 0);
+
+    // A shared family number lists both charts and opens neither automatically.
+    const shared = await api.post(`${baseURL}/api/patients/${temporary.id}/contacts`, {
+      headers: { ...headers, "Idempotency-Key": "e2e-shared-family-phone" },
+      data: { phone: "+919800000001", relationship: "parent" },
+    });
+    assert.equal(shared.status(), 201, await shared.text());
+    const sharedContact = await shared.json();
+    await page.getByLabel("Name, patient code or phone").fill("+919800000001");
+    await page.getByRole("button", { name: "Find patient" }).click();
+    const matches = page.getByRole("list", { name: "Matching patient records" });
+    await matches.waitFor();
+    await page.getByText("Choose a patient only after confirming their identity. A shared phone number does not identify one person.").waitFor();
+    assert.equal(await matches.getByRole("button", { name: /Open record for/ }).count(), 2);
+    assert.equal(await page.getByRole("heading", { name: /Kiran Example/ }).count(), 0);
+    const anonymous = await browser.newContext();
+    try {
+      for (const path of ["/api/contacts/lookup?phone=%2B919800000001", `/api/patients/${temporary.id}/amendments`]) {
+        const response = await anonymous.request.get(`${baseURL}${path}`);
+        assert.equal(response.status(), 401, `unauthenticated access to ${path}`);
+      }
+    } finally {
+      await anonymous.close();
+    }
+    await matches.getByRole("button", { name: /6601/ }).click();
+    await page.getByRole("heading", { name: /Kiran Example/ }).waitFor();
+    const retired = await api.post(`${baseURL}/api/patients/${temporary.id}/contacts/${sharedContact.id}/retire`, {
+      headers: { ...headers, "Idempotency-Key": "e2e-retire-shared-family-phone" },
+      data: { reason: "Synthetic test complete" },
+    });
+    assert.equal(retired.status(), 201, await retired.text());
 
     await open("+91 98000 00001");
     await page.getByRole("heading", { name: /Kiran Example/ }).waitFor();
@@ -235,7 +284,7 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.route(`**/api/patients/${temporary.id}/amendments`, route => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Synthetic load failure" }) }));
     await open("6602");
     await page.getByText("Synthetic load failure").waitFor();
-    assert.equal(await page.getByText("Recorded: 1990-05-17").count(), 0);
+    assert.equal(await page.getByText("Recorded: 1990-05-18").count(), 0);
     assert.equal(await page.getByLabel("Corrected birth date").count(), 0);
     await page.unroute(`**/api/patients/${temporary.id}/amendments`);
     await page.getByRole("button", { name: "Open record" }).click();
@@ -257,6 +306,7 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByRole("button", { name: "Open record" }).click();
     await page.getByLabel("Link this temporary chart to patient ID").fill(String(permanent.id));
     await page.getByRole("button", { name: "Compare charts" }).click();
+    await page.getByText("Target chart already has 0 linked temporary charts. The counts above only describe each chart directly, not its linked charts.").waitFor();
     await page.getByLabel("I compared these identities and verified that they refer to the same patient.").check();
     await page.getByLabel("Reason", { exact: true }).last().fill("Same person confirmed at registration");
     await page.getByRole("button", { name: "Link charts" }).click();
@@ -333,6 +383,33 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
   }
 });
 
+test("cross-script registration requires review without creating another chart", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    await signIn(page, "Demo receptionist", "Patients");
+    const register = page.getByRole("region", { name: "Register a patient" });
+    await register.getByLabel("Code for the new chart").fill("7761");
+    await register.getByLabel("Full name").fill("Mira Das Amar");
+    await register.getByRole("button", { name: "Register patient" }).click();
+    await page.getByText("Registered Demo Patient 7761.").waitFor();
+    await register.getByLabel("Code for the new chart").fill("7762");
+    await register.getByLabel("Full name").fill("\u09ae\u09c0\u09b0\u09be \u09a6\u09be\u09b8 \u0985\u09ae\u09b0");
+    await register.getByRole("button", { name: "Register patient" }).click();
+    await register.getByRole("heading", { name: "Possible existing patient" }).waitFor();
+    await register.getByText("Demo Patient 7761").waitFor();
+    assert.equal(await page.getByText("Registered Demo Patient 7762.").count(), 0);
+    const response = await context.request.get(`${baseURL}/api/patients?code=7762`);
+    assert.equal(response.status(), 200);
+    assert.deepEqual(await response.json(), []);
+    await context.close();
+  } finally {
+    await browser.close();
+  }
+});
+
 test("registration stops at a near match and the receptionist reviews it", { timeout: 60_000 }, async () => {
   const browser = await chromium.launch();
   try {
@@ -350,6 +427,30 @@ test("registration stops at a near match and the receptionist reviews it", { tim
     await fill("7741", "Meera Nair", "2016-04-02");
     await page.getByText("Registered Demo Patient 7741.").waitFor();
 
+    // An unnamed permanent chart cannot be submitted through the form.
+    await register.getByLabel("Code for the new chart").fill("7742");
+    await register.getByLabel("Full name").fill("");
+    assert.equal(await register.getByRole("button", { name: "Register patient" }).isDisabled(), true);
+
+    // A twin can share both name and birth date; no chart is selected automatically.
+    await fill("7742", "Meera Nair", "2016-04-02");
+    await register.getByRole("heading", { name: "Possible existing patient" }).waitFor();
+    await register.getByText(/Twins and relatives can share details/).waitFor();
+    assert.equal(await register.getByRole("list", { name: "Entered details and possible matches" }).getByRole("listitem").count(), 2);
+    assert.equal(await page.getByText("Registered Demo Patient 7742.").count(), 0);
+
+    // A Roman spelling variant is a review signal even when the date is missing.
+    await fill("7742", "Mira Nair", "");
+    await register.getByRole("heading", { name: "Possible existing patient" }).waitFor();
+    await register.getByText("Demo Patient 7741").waitFor();
+    assert.equal(await page.getByText("Registered Demo Patient 7742.").count(), 0);
+
+    // A transposed name is presented for review without creating a chart.
+    await fill("7742", "Meera Nari", "");
+    await register.getByRole("heading", { name: "Possible existing patient" }).waitFor();
+    await register.getByText("Demo Patient 7741").waitFor();
+    assert.equal(await page.getByText("Registered Demo Patient 7742.").count(), 0);
+
     // Same name: nothing is created, the candidate is listed.
     await fill("7742", "  meera   nair ", "");
     await register.getByRole("heading", { name: "Possible existing patient" }).waitFor();
@@ -359,20 +460,50 @@ test("registration stops at a near match and the receptionist reviews it", { tim
     await register.getByText("Meera Nair", { exact: true }).waitFor();
     await register.getByText(/Birth date: 2016-04-02/).waitFor();
     // The candidate can be opened for comparison.
-    await register.getByRole("button", { name: "Open record" }).click();
+    await register.getByRole("button", { name: "Open record Demo Patient 7741" }).click();
     await page.getByText("Recorded: 2016-04-02").waitFor();
 
+    // Editing identity details must discard the previous review and its reason.
+    await register.getByLabel("Reason for a separate chart").fill("Previous review reason");
+    await register.getByLabel("Birth date (optional)").fill("2011-09-09");
+    assert.equal(await register.getByRole("heading", { name: "Possible existing patient" }).count(), 0);
+    await register.getByRole("button", { name: "Register patient" }).click();
+    await register.getByRole("heading", { name: "Possible existing patient" }).waitFor();
+    assert.equal(await register.getByLabel("Reason for a separate chart").inputValue(), "");
+
+    // The server limits the reason by UTF-8 bytes; explain and enforce that
+    // limit before submitting even when the character count is under 500.
+    await register.getByLabel("Reason for a separate chart").fill("é".repeat(251));
+    assert.equal(await register.getByLabel("Reason for a separate chart").getAttribute("aria-invalid"), "true");
+    assert.equal(await register.getByRole("button", { name: /different person/ }).isDisabled(), true);
+    await register.getByText(/Maximum 500 UTF-8 bytes; 502 used/).waitFor();
+
     // After review, a different person is registered separately.
-    await fill("7742", "Meera Nair", "2011-09-09");
     await register.getByLabel("Reason for a separate chart").fill("Confirmed a different birth date");
+    let releaseRegistration;
+    let registrationIntercepted;
+    const intercepted = new Promise(resolve => { registrationIntercepted = resolve; });
+    const release = new Promise(resolve => { releaseRegistration = resolve; });
+    await page.route("**/api/patients", async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      registrationIntercepted();
+      await release;
+      await route.continue();
+    });
     page.once("dialog", dialog => dialog.accept());
     await register.getByRole("button", { name: /different person/ }).click();
+    await intercepted;
+    assert.equal(await register.getByLabel("Reason for a separate chart").isDisabled(), true);
+    assert.equal(await register.getByRole("button", { name: "Open record Demo Patient 7741" }).isDisabled(), true);
+    releaseRegistration();
     await page.getByText("Registered Demo Patient 7742.").waitFor();
+    await page.unroute("**/api/patients");
 
     // An unknown identity can be registered temporarily and reviewed by a steward.
     const target = (await (await page.context().request.get(`${baseURL}/api/patients?code=7741`)).json())[0];
     await register.getByLabel("Code for the new chart").fill("7743");
     await register.getByLabel("Temporary chart (identity not yet confirmed)").check();
+    await register.getByText("Without a name, registration cannot check for similar names. Search using any known details before creating a temporary chart.").waitFor();
     const attempts = [];
     await page.context().route("**/api/patients", async route => {
       if (route.request().method() !== "POST") return route.continue();
@@ -431,6 +562,14 @@ test("registration stops at a near match and the receptionist reviews it", { tim
     await register.getByText(/Review was interrupted/).waitFor();
     assert.equal(await register.getByRole("button", { name: /different person/ }).count(), 0);
     await page.unroute("**/api/patients");
+    await page.getByLabel("Name, patient code or phone").fill("7743");
+    await page.getByRole("button", { name: "Find patient" }).click();
+    await page.getByRole("button", { name: "Open record" }).click();
+    const attachments = page.getByRole("region", { name: "Attachments" });
+    await attachments.getByLabel("Title").fill("Synthetic prior report");
+    await attachments.getByLabel("PDF, PNG or JPEG (maximum 10 MB)").setInputFiles({ name: "report.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 synthetic") });
+    await attachments.getByRole("button", { name: "Upload attachment" }).click();
+    await attachments.getByText("Attachment uploaded.").waitFor();
     await signOut(page);
     await signIn(page, "Demo identity steward", "Patients");
     await page.getByLabel("Name, patient code or phone").fill("7743");
@@ -438,10 +577,39 @@ test("registration stops at a near match and the receptionist reviews it", { tim
     await page.getByRole("button", { name: "Open record" }).click();
     await page.getByLabel("Link this temporary chart to patient ID").fill(String(target.id));
     await page.getByRole("button", { name: "Compare charts" }).click();
+    await page.getByRole("region", { name: "Source chart" }).getByText(/Temporary/).waitFor();
+    await page.getByRole("region", { name: "Target chart" }).getByText(/Permanent/).waitFor();
+    await page.getByText(/Lab staff can find linked orders using either chart/).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Link charts" }).isEnabled(), false);
     await page.getByLabel("I compared these identities and verified that they refer to the same patient.").check();
+    await page.getByLabel("Reason", { exact: true }).last().fill("é".repeat(251));
+    await page.getByRole("alert").getByText("Shorten the reason before linking these charts.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Link charts" }).isEnabled(), false);
     await page.getByLabel("Reason", { exact: true }).last().fill("Identity confirmed from synthetic records");
     await page.getByRole("button", { name: "Link charts" }).click();
     await page.getByText("Charts linked. No record was rewritten.").waitFor();
+    await signOut(page);
+    await signIn(page, "Demo receptionist", "Patients");
+    await page.getByLabel("Name, patient code or phone").fill("7741");
+    await page.getByRole("button", { name: "Find patient" }).click();
+    await page.getByRole("button", { name: "Open record" }).click();
+    const linkedAttachments = page.getByRole("region", { name: "Attachments" });
+    await linkedAttachments.getByRole("link", { name: "Synthetic prior report" }).waitFor();
+    await linkedAttachments.getByText("Originally recorded on Demo Patient 7743", { exact: false }).waitFor();
+    await linkedAttachments.getByLabel("Title").fill("Synthetic permanent chart report");
+    await linkedAttachments.getByLabel("PDF, PNG or JPEG (maximum 10 MB)").setInputFiles({ name: "permanent.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 synthetic permanent") });
+    await linkedAttachments.getByRole("button", { name: "Upload attachment" }).click();
+    await linkedAttachments.getByText("Attachment uploaded.").waitFor();
+    await page.getByLabel("Name, patient code or phone").fill("7743");
+    await page.getByRole("button", { name: "Find patient" }).click();
+    await page.getByRole("button", { name: "Open record" }).click();
+    const sourceAttachments = page.getByRole("region", { name: "Attachments" });
+    await sourceAttachments.getByRole("link", { name: "Synthetic permanent chart report" }).waitFor();
+    await sourceAttachments.getByText("Originally recorded on Demo Patient 7741", { exact: false }).waitFor();
+    await sourceAttachments.getByLabel("Title").fill("Attempt on linked chart");
+    await sourceAttachments.getByLabel("PDF, PNG or JPEG (maximum 10 MB)").setInputFiles({ name: "linked.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 synthetic linked") });
+    await sourceAttachments.getByRole("button", { name: "Upload attachment" }).click();
+    await sourceAttachments.getByRole("alert").getByText("This temporary chart is linked. Upload to the permanent patient chart instead.").waitFor();
   } finally {
     await browser.close();
   }
@@ -1100,7 +1268,7 @@ test("doctor orders a test and laboratory staff record a result", { timeout: 60_
     const api = page.context().request;
     const session = await (await api.get(`${baseURL}/api/staff/session`)).json();
     const headers = { ...json, "X-CSRF-Token": session.csrfToken, "Demo-Instance": session.instance };
-    const patientResponse = await api.post(`${baseURL}/api/patients`, { headers: { ...headers, "Idempotency-Key": "lab-patient" }, data: { code: "9442" } });
+    const patientResponse = await api.post(`${baseURL}/api/patients`, { headers: { ...headers, "Idempotency-Key": "lab-patient" }, data: { code: "9442", temporary: true } });
     assert.equal(patientResponse.status(), 201, await patientResponse.text());
     const patient = await patientResponse.json();
     const booking = await api.post(`${baseURL}/api/appointments`, { headers: { ...headers, "Idempotency-Key": "lab-visit" }, data: { patientId: patient.id, service: "general", localTime: "2037-03-03T10:00" } });

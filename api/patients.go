@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -102,8 +103,8 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 	var name, born *string
 	if input.FullName != nil {
 		n := normalizeName(*input.FullName)
-		if n == "" || len(n) > 120 {
-			problem(w, 400, "Enter a patient name of 1–120 bytes.")
+		if len(n) > 120 || !strings.ContainsFunc(n, unicode.IsLetter) {
+			problem(w, 400, "Enter a patient name containing a letter, up to 120 bytes.")
 			return
 		}
 		name = &n
@@ -182,6 +183,12 @@ func (a app) register(w http.ResponseWriter, r *http.Request) {
 			databaseError(w, err)
 			return
 		}
+	}
+	// Apply the current rule only to new registrations. A previously committed
+	// request must remain replayable after the registration policy changes.
+	if a.staffAccess && name == nil && !input.Temporary {
+		problem(w, 400, "Enter a name or choose a temporary chart.")
+		return
 	}
 	if name != nil {
 		// Hash the complete ordered set while keeping only one page in memory.

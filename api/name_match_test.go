@@ -10,6 +10,9 @@ func TestNameMatchRequiresReview(t *testing.T) {
 		{"Asha Rao", "ASHA  RAO", false, true},
 		{"Asha Rao", "Asha Roy", true, true},
 		{"Meera Das", "Mira Das", false, true},
+		{"Asha Rao", "Ahsa Rao", false, true},
+		{"Ahsa Rao", "Asha Rao", false, true},
+		{"Asha Rao", "Asha Rxy", false, false},
 		{"Mira Das", "Meera Das", false, true},
 		{"Asha Rao", "Asha Ri", false, false},
 		{"José Sen", "Jose Sen", false, true},
@@ -21,6 +24,19 @@ func TestNameMatchRequiresReview(t *testing.T) {
 		if got := nameMatch(tt.a, tt.b, tt.sameBirth); got != tt.want {
 			t.Errorf("nameMatch(%q, %q, %v) = %v", tt.a, tt.b, tt.sameBirth, got)
 		}
+	}
+}
+
+// Similarity is a review signal and is not transitive evidence of identity.
+func TestReviewSimilarityDoesNotEstablishIdentity(t *testing.T) {
+	if !nameMatch("Asha Rao", "Ahsa Rao", false) {
+		t.Fatal("a transposition should prompt review")
+	}
+	if !nameMatch("Ahsa Rao", "Ahsa Rbo", false) {
+		t.Fatal("a second spelling variant should prompt review")
+	}
+	if nameMatch("Asha Rao", "Ahsa Rbo", false) {
+		t.Fatal("review matches must not be treated as a transitive identity link")
 	}
 }
 

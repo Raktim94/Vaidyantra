@@ -31,20 +31,21 @@ func (a app) reconciliationPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type chart struct {
-		ID          int64   `json:"id"`
-		Alias       string  `json:"alias"`
-		Name        *string `json:"name"`
-		BirthDate   *string `json:"birthDate"`
-		Temporary   bool    `json:"temporary"`
-		Visits      int64   `json:"visits"`
-		LabOrders   int64   `json:"labOrders"`
-		LabResults  int64   `json:"labResults"`
-		SignedNotes int64   `json:"signedNotes"`
-		Attachments int64   `json:"attachments"`
-		Admissions  int64   `json:"admissions"`
-		Waitlist    int64   `json:"waitlistEntries"`
-		Wristbands  int64   `json:"wristbands"`
-		Linked      bool    `json:"linked"`
+		ID            int64   `json:"id"`
+		Alias         string  `json:"alias"`
+		Name          *string `json:"name"`
+		BirthDate     *string `json:"birthDate"`
+		Temporary     bool    `json:"temporary"`
+		Visits        int64   `json:"visits"`
+		LabOrders     int64   `json:"labOrders"`
+		LabResults    int64   `json:"labResults"`
+		SignedNotes   int64   `json:"signedNotes"`
+		Attachments   int64   `json:"attachments"`
+		Admissions    int64   `json:"admissions"`
+		Waitlist      int64   `json:"waitlistEntries"`
+		Wristbands    int64   `json:"wristbands"`
+		LinkedSources int64   `json:"linkedSources"`
+		Linked        bool    `json:"linked"`
 	}
 	rows, err := a.db.Query(r.Context(), `SELECT p.id,p.alias,p.full_name,p.birth_date::text,p.is_temporary,
  (SELECT count(*) FROM appointments a WHERE a.patient_id=p.id),
@@ -55,6 +56,7 @@ func (a app) reconciliationPreview(w http.ResponseWriter, r *http.Request) {
  (SELECT count(*) FROM admissions x WHERE x.patient_id=p.id),
  (SELECT count(*) FROM waitlist_entries x WHERE x.patient_id=p.id),
  (SELECT count(*) FROM wristbands x WHERE x.patient_id=p.id),
+ (SELECT count(*) FROM patient_reconciliations x JOIN demo_instance d ON d.id=x.instance_id WHERE x.target_patient_id=p.id),
  EXISTS(SELECT 1 FROM patient_reconciliations x JOIN demo_instance d ON d.id=x.instance_id WHERE x.temporary_patient_id=p.id)
  FROM patients p WHERE p.id IN ($1,$2)`, id, target)
 	if err != nil {
@@ -65,7 +67,7 @@ func (a app) reconciliationPreview(w http.ResponseWriter, r *http.Request) {
 	charts := make(map[int64]chart, 2)
 	for rows.Next() {
 		var c chart
-		if err := rows.Scan(&c.ID, &c.Alias, &c.Name, &c.BirthDate, &c.Temporary, &c.Visits, &c.LabOrders, &c.LabResults, &c.SignedNotes, &c.Attachments, &c.Admissions, &c.Waitlist, &c.Wristbands, &c.Linked); err != nil {
+		if err := rows.Scan(&c.ID, &c.Alias, &c.Name, &c.BirthDate, &c.Temporary, &c.Visits, &c.LabOrders, &c.LabResults, &c.SignedNotes, &c.Attachments, &c.Admissions, &c.Waitlist, &c.Wristbands, &c.LinkedSources, &c.Linked); err != nil {
 			databaseError(w, err)
 			return
 		}

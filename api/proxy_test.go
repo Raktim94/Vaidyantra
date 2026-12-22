@@ -62,7 +62,7 @@ func checkProxyAccess(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	minor := register(`{"code":"7721","fullName":"Proxy Minor One","birthDate":"2015-06-01"}`)
 	sibling := register(`{"code":"7723","fullName":"Proxy Sibling Two","birthDate":"2016-07-02"}`)
 	adult := register(`{"code":"7722","fullName":"Proxy Adult Three","birthDate":"1980-01-01"}`)
-	undated := register(`{"code":"7725"}`)
+	undated := register(`{"code":"7725","fullName":"Proxy Undated Person"}`)
 	turning := register(fmt.Sprintf(`{"code":"7726","fullName":"Proxy Turning Eighteen","birthDate":%q}`, time.Now().AddDate(-18, 0, 30).Format(time.DateOnly)))
 	temporary := register(`{"code":"7727","temporary":true}`)
 

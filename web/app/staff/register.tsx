@@ -27,6 +27,7 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
   const [moreMatches, setMoreMatches] = useState(false);
   const [reviewToken, setReviewToken] = useState("");
   const [distinctReason, setDistinctReason] = useState("");
+  const distinctReasonBytes = new TextEncoder().encode(distinctReason.trim()).length;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -98,7 +99,7 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
       }
       if (!result || typeof result.id !== "number" || typeof result.alias !== "string" || result.instance !== intent.instance) throw new Error("The server response could not be confirmed.");
       clearSaved(intent);
-      setCandidates([]); setCode(""); setName(""); setBorn(""); setTemporary(false); setDistinctReason("");
+      setCandidates([]); setMoreMatches(false); setReviewToken(""); setCode(""); setName(""); setBorn(""); setTemporary(false); setDistinctReason("");
       setMessage(`Registered ${result.alias}. ${JSON.parse(intent.body).fullName || ""}`); onRegistered(result);
     } catch (failure) { setError(`${failure instanceof Error ? failure.message : "Registration failed."} If the result is unknown, retry the saved registration.`); }
     finally { setBusy(false); }
@@ -110,46 +111,55 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
     try { localStorage.setItem(storagePrefix + intent.key, JSON.stringify(intent)); setPending(items => [...items, intent]); void send(intent); }
     catch { setError("Could not save recovery information. No registration was sent."); }
   }
+  // Any change to the proposed identity invalidates the entire review, including
+  // the explanation entered for a previous set of candidates.
+  function clearReview() {
+    setCandidates([]); setMoreMatches(false); setReviewToken(""); setDistinctReason("");
+    setMessage("");
+  }
   const codeOf = (alias: string) => alias.replace(/^(Demo )?Patient /, "");
-  function submit(event: FormEvent) { event.preventDefault(); setCandidates([]); setDistinctReason(""); void register(false); }
+  function submit(event: FormEvent) { event.preventDefault(); clearReview(); void register(false); }
 
   return <section aria-labelledby="register-heading"><h3 id="register-heading">{t("Register a patient")}</h3>
     {pending.map(intent => <section key={intent.key} aria-label="Unconfirmed registration"><h4>Confirm registration{JSON.parse(intent.body).code ? ` for chart ${JSON.parse(intent.body).code}` : ""}</h4><p>Retry the saved request to confirm its result. It may create the original chart if the first request did not reach the server. Saved requests remain in this browser after closing the tab unless browser data is cleared.</p><button type="button" disabled={busy || intent.actor !== actor || intent.instance !== instance} onClick={() => void send(intent)}>Retry saved registration</button>{(rejected || intent.actor !== actor || intent.instance !== instance) && <><p>Check the original register before clearing this request. If the account or database has changed, sign in as the original staff member on the original database to retry.</p><button type="button" disabled={busy} onClick={() => { if (window.confirm("Have you checked the original register? Clearing loses the ability to retry this saved request.")) { try { clearSaved(intent); } catch { setError("Could not clear saved recovery information."); } } }}>Clear checked registration</button></>}</section>)}
     <form onSubmit={submit}><fieldset disabled={busy || !storageReady || pending.length > 0}>
-      {demo && <label>{t("Code for the new chart")} <input value={code} inputMode="numeric" maxLength={4} onChange={(event) => { setCode(event.target.value); setCandidates([]); }} required /></label>}
-      <label><input type="checkbox" checked={temporary} onChange={(event) => { setTemporary(event.target.checked); setCandidates([]); }} /> {t("Temporary chart (identity not yet confirmed)")}</label>
+      {demo && <label>{t("Code for the new chart")} <input value={code} inputMode="numeric" maxLength={4} onChange={(event) => { setCode(event.target.value); clearReview(); }} required /></label>}
+      <label><input type="checkbox" checked={temporary} onChange={(event) => { setTemporary(event.target.checked); clearReview(); }} /> {t("Temporary chart (identity not yet confirmed)")}</label>
       {temporary && <p>{t("Use a temporary chart only when identity is unavailable or uncertain. An identity steward must review and link it later.")}</p>}
-      <label>{t("Full name")} {temporary && t("(if known)")} <input value={name} maxLength={120} onChange={(event) => { setName(event.target.value); setCandidates([]); }} required={!temporary} /></label>
-      <label>{t("Birth date (optional)")} <input type="date" value={born} onChange={(event) => { setBorn(event.target.value); setCandidates([]); }} /></label>
+      {temporary && !name.trim() && <p role="status">Without a name, registration cannot check for similar names. Search using any known details before creating a temporary chart.</p>}
+      <label>{t("Full name")} {temporary && t("(if known)")} <input value={name} maxLength={120} onChange={(event) => { setName(event.target.value); clearReview(); }} required={!temporary} /></label>
+      <label>{t("Birth date (optional)")} <input type="date" value={born} onChange={(event) => { setBorn(event.target.value); clearReview(); }} /></label>
       <button disabled={busy || !storageReady || pending.length > 0 || (demo && !/^\d{4}$/.test(code)) || (!temporary && !name.trim())}>{t("Register patient")}</button><p className="help">{demo ? t("Enter a four-digit chart code and a name, or choose a temporary chart.") : t("Enter the patient's name, or choose a temporary chart. The chart number is assigned automatically.")}</p>
     </fieldset></form>
     {busy && <p role="status">Checking registration…</p>}
     {error && <p role="alert">{error}</p>}{message && <p className="success" role="status">{message}</p>}
     {candidates.length > 0 && <div role="group" aria-labelledby="near-heading"><h4 id="near-heading">{t("Possible existing patient")}</h4>
       <p role="status">{candidates.length} possible {candidates.length === 1 ? "match" : "matches"} shown{moreMatches ? "; more matches are available" : ""}.</p>
+      <p>Matching names or birth dates do not establish identity. Twins and relatives can share details; verify the person before choosing a chart. Missing details do not prove that a patient is new.</p>
       <p>{t("Compare the entered details with the possible matches. Open a record to verify its full contact details before deciding.")}</p>
       <p>Search can miss spelling and transliteration variants. A missing match does not confirm that a person is new.</p>
-      <div className="duplicate-comparison">
-        <div><h5>{t("Entered details")}</h5><p>{name}</p><p>Birth date: {born || "not entered"}</p></div>
-        {candidates.map((item) => <div key={item.id}>
+      <ul className="duplicate-comparison" aria-label="Entered details and possible matches">
+        <li><h5>{t("Entered details")}</h5><p>{name}</p><p>Birth date: {born || "not entered"}</p></li>
+        {candidates.map((item) => <li key={item.id}>
           <h5>{item.fullName || item.alias}</h5>
           {item.fullName && <p>{item.alias}</p>}
           <p>Birth date: {item.birthDate || "not recorded"}{born && item.birthDate === born && " · Matches"}</p>
           {item.phoneSuffixes?.length ? <p>Phone ends in {item.phoneSuffixes.join(", ")}</p> : <p>{t("No current phone on record")}</p>}
           <p>Last reception handoff: {item.lastHandoff || "not recorded"}</p>
-          <button type="button" disabled={busy} onClick={() => onOpenCode(codeOf(item.alias))}>{t("Open record")}</button>
-        </div>)}
-      </div>
+          <button type="button" disabled={busy || pending.length > 0} aria-label={`Open record ${item.alias}`} onClick={() => onOpenCode(codeOf(item.alias))}>{t("Open record")}</button>
+        </li>)}
+      </ul>
       {moreMatches ? <>
         <p>{t("More possible matches exist. Review all pages before registering separately.")}</p>
         {reviewToken && <button type="button" disabled={busy || !storageReady || pending.length > 0}
           onClick={() => void register(false, true)}>{t("Load more possible matches")}</button>}
       </> : <>
         <label>{t("Reason for a separate chart")}
-          <input value={distinctReason} maxLength={500} onChange={(event) => setDistinctReason(event.target.value)} />
+          <input value={distinctReason} maxLength={500} disabled={busy || pending.length > 0} aria-describedby="distinct-reason-help" aria-invalid={distinctReasonBytes > 500} onChange={(event) => setDistinctReason(event.target.value)} />
         </label>
+        <p id="distinct-reason-help" className="help">Required. Maximum 500 UTF-8 bytes; {distinctReasonBytes} used.</p>
         <button type="button" className="secondary"
-          disabled={busy || !storageReady || pending.length > 0 || !reviewToken || !distinctReason.trim()}
+          disabled={busy || !storageReady || pending.length > 0 || !reviewToken || distinctReasonBytes < 1 || distinctReasonBytes > 500}
           onClick={() => {
             if (window.confirm("Have you compared all possible matches and confirmed this is a different person?")) void register(true);
           }}>{t("This is a different person — register separately")}</button>

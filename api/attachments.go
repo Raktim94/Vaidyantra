@@ -153,23 +153,34 @@ func (a app) listAttachments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
-	rows, err := tx.Query(r.Context(), `SELECT id,title,content_type,size_bytes,created_at FROM patient_attachments WHERE patient_id=$1 AND facility_id=$2::uuid AND revoked_at IS NULL ORDER BY id DESC`, id, requestStaffPrincipal(r).FacilityID)
+	rows, err := tx.Query(r.Context(), `WITH canonical AS (
+ SELECT COALESCE((SELECT x.target_patient_id FROM patient_reconciliations x
+   JOIN demo_instance d ON d.id=x.instance_id WHERE x.temporary_patient_id=$1), $1) AS id
+ )
+ SELECT a.id,a.title,a.content_type,a.size_bytes,a.created_at,a.patient_id,p.alias
+ FROM patient_attachments a JOIN patients p ON p.id=a.patient_id CROSS JOIN canonical c
+ WHERE (a.patient_id=c.id OR EXISTS (SELECT 1 FROM patient_reconciliations x
+   JOIN demo_instance d ON d.id=x.instance_id
+   WHERE x.target_patient_id=c.id AND x.temporary_patient_id=a.patient_id))
+ AND a.facility_id=$2::uuid AND a.revoked_at IS NULL ORDER BY a.id DESC`, id, requestStaffPrincipal(r).FacilityID)
 	if err != nil {
 		databaseError(w, err)
 		return
 	}
 	defer rows.Close()
 	type item struct {
-		ID          int64     `json:"id"`
-		Title       string    `json:"title"`
-		ContentType string    `json:"contentType"`
-		Size        int64     `json:"sizeBytes"`
-		CreatedAt   time.Time `json:"createdAt"`
+		ID           int64     `json:"id"`
+		Title        string    `json:"title"`
+		ContentType  string    `json:"contentType"`
+		Size         int64     `json:"sizeBytes"`
+		CreatedAt    time.Time `json:"createdAt"`
+		PatientID    int64     `json:"patientId"`
+		PatientAlias string    `json:"patientAlias"`
 	}
 	items := []item{}
 	for rows.Next() {
 		var v item
-		if err = rows.Scan(&v.ID, &v.Title, &v.ContentType, &v.Size, &v.CreatedAt); err != nil {
+		if err = rows.Scan(&v.ID, &v.Title, &v.ContentType, &v.Size, &v.CreatedAt, &v.PatientID, &v.PatientAlias); err != nil {
 			databaseError(w, err)
 			return
 		}
@@ -247,6 +258,28 @@ func (a app) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 	p := requestStaffPrincipal(r)
+	// Serialize with reconciliation, which locks the same patient row before
+	// creating the link. New documents must use the permanent chart afterwards.
+	var patientID int64
+	err = tx.QueryRow(r.Context(), `SELECT id FROM patients WHERE id=$1 FOR UPDATE`, id).Scan(&patientID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 404, "Patient not found.")
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	var linked bool
+	err = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM patient_reconciliations x JOIN demo_instance d ON d.id=x.instance_id WHERE x.temporary_patient_id=$1)`, patientID).Scan(&linked)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	if linked {
+		problem(w, 409, "This temporary chart is linked. Upload to the permanent patient chart instead.")
+		return
+	}
 	sum := sha256.Sum256(data)
 	var attachment int64
 	err = tx.QueryRow(r.Context(), `INSERT INTO patient_attachments(facility_id,patient_id,title,content_type,size_bytes,sha256,storage_path,created_by) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8::uuid) RETURNING id`, p.FacilityID, id, title, typ, len(data), sum[:], name, p.StaffID).Scan(&attachment)

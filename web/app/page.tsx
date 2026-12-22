@@ -94,7 +94,7 @@ export default function FrontDesk() {
     event.preventDefault();
     if (writesPaused) return;
     void change(async () => {
-      const patient = await api<Patient>("patients", undefined, { method: "POST", data: { code } });
+      const patient = await api<Patient>("patients", undefined, { method: "POST", data: { code, temporary: true } });
       setPatientCode(""); setSelected(patient); setCode(""); setSlot("");
     }, t("Patient registered."));
   }
@@ -163,6 +163,7 @@ export default function FrontDesk() {
             {incompatiblePatients && <p role="alert" className="error">{isDemo ? t("Patient records belong to a different demo database. Refresh the patient register before booking.") : t("Patient records changed. Refresh the patient register before booking.")}</p>}
             {patients.ready && !patients.data?.length && <p>{isDemo ? t("No patients found. Check the search or register a new demo patient.") : t("No patients found. Check the search or register a new patient.")}</p>}
             <div className="register-block"><h3>{t("New patient?")}</h3>{!isDemo ? <p><a href="/staff/#patients">{t("Register a new patient in the staff workspace")}</a></p> : <form onSubmit={register}>
+              <p className="help">This creates a temporary demo chart without a confirmed identity. Use the staff workspace to register a named patient.</p>
               <label>{t("New demo patient code")}<input value={code} onChange={(event) => setCode(event.target.value)} pattern="[0-9]{4}" inputMode="numeric" maxLength={4} placeholder="0042" required disabled={busy || writesPaused} /></label>
               <button className="secondary" disabled={busy || writesPaused}>{t("Register patient")}</button>
             </form>}</div>

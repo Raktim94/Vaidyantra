@@ -45,8 +45,8 @@ func TestLabOrderPermissionsAndTransitions(t *testing.T) {
 		exec(`DELETE FROM appointments WHERE patient_id IN (SELECT id FROM patients WHERE alias='Demo Patient 9972')`)
 		exec(`DELETE FROM patients WHERE alias IN ('Demo Patient 9972','Demo Patient 9971')`)
 	}()
-	exec(`INSERT INTO staff_accounts (issuer,subject) VALUES ($1,'lab-doctor'),($1,'lab-technician'),($1,'lab-reception'),($1,'lab-admin')`, issuer)
-	exec(`INSERT INTO staff_grants (staff_id,facility_id,role) SELECT a.id,f.id,CASE a.subject WHEN 'lab-doctor' THEN 'doctor' WHEN 'lab-technician' THEN 'lab_technician' WHEN 'lab-admin' THEN 'facility_admin' ELSE 'receptionist' END FROM staff_accounts a CROSS JOIN staff_facility f WHERE a.issuer=$1`, issuer)
+	exec(`INSERT INTO staff_accounts (issuer,subject) VALUES ($1,'lab-doctor'),($1,'lab-technician'),($1,'lab-reception'),($1,'lab-admin'),($1,'lab-steward')`, issuer)
+	exec(`INSERT INTO staff_grants (staff_id,facility_id,role) SELECT a.id,f.id,CASE a.subject WHEN 'lab-doctor' THEN 'doctor' WHEN 'lab-technician' THEN 'lab_technician' WHEN 'lab-admin' THEN 'facility_admin' WHEN 'lab-steward' THEN 'identity_steward' ELSE 'receptionist' END FROM staff_accounts a CROSS JOIN staff_facility f WHERE a.issuer=$1`, issuer)
 	exec(`INSERT INTO patients (alias,is_temporary) VALUES ('Demo Patient 9972',true),('Demo Patient 9971',false)`)
 	var visit int
 	if err := db.QueryRow(ctx, `INSERT INTO appointments (patient_id,service,starts_at,status,scheduling_policy_version) SELECT id,'general',timestamptz '2031-03-03 10:00:00+05:30','handed_off',1 FROM patients WHERE alias='Demo Patient 9972' RETURNING id`).Scan(&visit); err != nil {
@@ -66,12 +66,13 @@ func TestLabOrderPermissionsAndTransitions(t *testing.T) {
 		}
 		return token
 	}
-	doctor, tech, reception, admin := issue("lab-doctor"), issue("lab-technician"), issue("lab-reception"), issue("lab-admin")
+	doctor, tech, reception, admin, steward := issue("lab-doctor"), issue("lab-technician"), issue("lab-reception"), issue("lab-admin"), issue("lab-steward")
 	call := func(method, path, body, token string, want int) string {
 		t.Helper()
 		r := httptest.NewRequest(method, "http://localhost:8080"+path, strings.NewReader(body)).WithContext(ctx)
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Demo-Instance", instance)
+		r.Header.Set("Idempotency-Key", "lab-reconciliation-test")
 		if token != "" {
 			r.AddCookie(staffSessionCookie(token))
 			r.Header.Set("X-CSRF-Token", csrfToken(token))
@@ -167,10 +168,18 @@ func TestLabOrderPermissionsAndTransitions(t *testing.T) {
 	call("GET", "/api/lab/orders?status=invalid", "", tech, http.StatusBadRequest)
 	// Searching by the permanent chart must find linked orders without changing
 	// their original specimen identity or granting reception access.
-	exec(`INSERT INTO patient_reconciliations(temporary_patient_id,target_patient_id,reason,staff_id,instance_id,request_key)
-	 SELECT source.id,target.id,'Reviewed synthetic identity',staff.id,d.id,'lab-link'
-	 FROM patients source,patients target,staff_accounts staff,demo_instance d
-	 WHERE source.alias='Demo Patient 9972' AND target.alias='Demo Patient 9971' AND staff.issuer=$1 AND staff.subject='lab-doctor'`, issuer)
+	var sourceID, targetID int
+	if err := db.QueryRow(ctx, `SELECT source.id,target.id FROM patients source,patients target WHERE source.alias='Demo Patient 9972' AND target.alias='Demo Patient 9971'`).Scan(&sourceID, &targetID); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := "/api/patients/" + strconv.Itoa(sourceID) + "/reconcile"
+	linkBody := `{"targetPatientId":` + strconv.Itoa(targetID) + `,"identityReviewed":true,"reason":"Reviewed synthetic identity"}`
+	call("POST", linkPath, linkBody, reception, http.StatusForbidden)
+	call("POST", linkPath, linkBody, steward, http.StatusCreated)
+	var retainedVisit int
+	if err := db.QueryRow(ctx, `SELECT appointment_id FROM lab_orders WHERE id=$1`, order.ID).Scan(&retainedVisit); err != nil || retainedVisit != visit {
+		t.Fatalf("reconciliation changed or orphaned order: visit=%d err=%v", retainedVisit, err)
+	}
 	var linked []labOrderRecord
 	if err := json.Unmarshal([]byte(call("GET", "/api/lab/orders?patient=9971&status=resulted", "", tech, http.StatusOK)), &linked); err != nil || len(linked) != 1 || linked[0].ID != order.ID || linked[0].Patient != "Demo Patient 9972" || linked[0].LinkedPatient == nil || *linked[0].LinkedPatient != "Demo Patient 9971" {
 		t.Fatalf("linked order search: %+v %v", linked, err)

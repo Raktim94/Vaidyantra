@@ -178,9 +178,13 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	// Linked history is visible only after review, retains its source chart, and
 	// remains subject to the same department and role restrictions.
 	exec(`INSERT INTO patients(alias,is_temporary) VALUES ('Demo Patient 9974',true)`)
-	var linkedVisit int64
+	var linkedVisit, laterLinkedVisit int64
 	if err := db.QueryRow(ctx, `INSERT INTO appointments(patient_id,service,starts_at,status,scheduling_policy_version,department_id)
  SELECT id,'general',timestamptz '2031-03-04 09:00:00+05:30','handed_off',1,$1 FROM patients WHERE alias='Demo Patient 9974' RETURNING id`, first).Scan(&linkedVisit); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `INSERT INTO appointments(patient_id,service,starts_at,status,scheduling_policy_version,department_id)
+ SELECT id,'general',timestamptz '2031-03-04 14:00:00+05:30','handed_off',1,$1 FROM patients WHERE alias='Demo Patient 9974' RETURNING id`, first).Scan(&laterLinkedVisit); err != nil {
 		t.Fatal(err)
 	}
 	call("POST", note(linkedVisit), `{"body":"Linked synthetic note"}`, one, "linked-note", http.StatusCreated)
@@ -192,6 +196,13 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 	if body := call("GET", priorResults, "", one, "", http.StatusOK); strings.Contains(body, "Linked synthetic result") {
 		t.Fatalf("unlinked result exposed: %s", body)
 	}
+	linkedResults := "/api/appointments/" + strconv.FormatInt(laterLinkedVisit, 10) + "/prior-lab-results"
+	if body := call("GET", history(laterLinkedVisit), "", one, "", http.StatusOK); strings.Contains(body, "Synthetic note\"") {
+		t.Fatalf("unlinked permanent chart exposed: %s", body)
+	}
+	if body := call("GET", linkedResults, "", one, "", http.StatusOK); strings.Contains(body, "Earlier synthetic result") {
+		t.Fatalf("unlinked permanent result exposed: %s", body)
+	}
 	exec(`INSERT INTO patient_reconciliations(temporary_patient_id,target_patient_id,reason,staff_id,instance_id,request_key)
  SELECT temp.id,target.id,'Reviewed fixture',s.id,d.id,'linked-history' FROM patients temp,patients target,staff_accounts s,demo_instance d
  WHERE temp.alias='Demo Patient 9974' AND target.alias='Demo Patient 9973' AND s.issuer=$1 AND s.subject='one'`, issuer)
@@ -199,6 +210,14 @@ func TestDoctorDepartmentAccess(t *testing.T) {
 		body := call("GET", check.path, "", one, "", http.StatusOK)
 		if !strings.Contains(body, check.content) || !strings.Contains(body, `"sourceChart":"Demo Patient 9974"`) {
 			t.Fatalf("linked history missing source: %s", body)
+		}
+		call("GET", check.path, "", two, "", http.StatusForbidden)
+		call("GET", check.path, "", nurse, "", http.StatusForbidden)
+	}
+	for _, check := range []struct{ path, content string }{{history(laterLinkedVisit), "Synthetic note"}, {linkedResults, "Earlier synthetic result"}} {
+		body := call("GET", check.path, "", one, "", http.StatusOK)
+		if !strings.Contains(body, check.content) || !strings.Contains(body, `"sourceChart":"Demo Patient 9973"`) || strings.Contains(body, "Other department") {
+			t.Fatalf("permanent chart history missing or outside department: %s", body)
 		}
 		call("GET", check.path, "", two, "", http.StatusForbidden)
 		call("GET", check.path, "", nurse, "", http.StatusForbidden)

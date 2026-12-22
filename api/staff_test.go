@@ -70,6 +70,9 @@ func TestReceptionStaffSessions(t *testing.T) {
 	call := func(method, path, token, csrf string, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		body := `{"code":"9985"}`
+		if method == "POST" && path == "/api/patients" {
+			body = `{"code":"9985","temporary":true}`
+		}
 		if method == "POST" && path == "/api/appointments" {
 			body = bookingBody
 		}
@@ -151,6 +154,10 @@ func TestReceptionStaffSessions(t *testing.T) {
 	call("POST", "/api/patients", receptionist, "", 403)
 	call("POST", "/api/patients", receptionist, viewerCSRF, 403)
 	registered := call("POST", "/api/patients", receptionist, receptionistCSRF, 201)
+	var temporary bool
+	if err := db.QueryRow(ctx, `SELECT is_temporary FROM patients WHERE alias = 'Demo Patient 9985'`).Scan(&temporary); err != nil || !temporary {
+		t.Fatalf("code-only demo registration must create a temporary chart: temporary=%t error=%v", temporary, err)
+	}
 	var p patient
 	if err := json.Unmarshal(registered.Body.Bytes(), &p); err != nil || p.ID == 0 {
 		t.Fatal("expected a registered synthetic patient")
