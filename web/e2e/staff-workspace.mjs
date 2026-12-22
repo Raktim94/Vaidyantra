@@ -285,6 +285,18 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByRole("button", { name: "Compare charts" }).click();
     await page.getByLabel("I compared these identities and verified that they refer to the same patient.").check();
     await page.getByLabel("Reason", { exact: true }).last().fill("Same person confirmed at registration");
+    // Changing the destination invalidates the review, including programmatic form submission.
+    let reconciliationRequests = 0;
+    const countReconciliation = request => { if (request.method() === "POST" && request.url().endsWith(`/api/patients/${temporary.id}/reconcile`)) reconciliationRequests++; };
+    page.on("request", countReconciliation);
+    await page.getByLabel("Link this temporary chart to patient ID").fill(String(permanent.id + 1));
+    assert.equal(await page.getByRole("button", { name: "Link charts" }).isDisabled(), true);
+    await page.getByRole("button", { name: "Link charts" }).evaluate(button => button.closest("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    assert.equal(reconciliationRequests, 0);
+    page.off("request", countReconciliation);
+    await page.getByLabel("Link this temporary chart to patient ID").fill(String(permanent.id));
+    await page.getByRole("button", { name: "Compare charts" }).click();
+    await page.getByLabel("I compared these identities and verified that they refer to the same patient.").check();
     await page.getByRole("button", { name: "Link charts" }).click();
     await page.getByText("Charts linked. No record was rewritten.").waitFor();
   } finally {
