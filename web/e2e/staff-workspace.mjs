@@ -348,6 +348,16 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     await task.getByText("owner you").waitFor();
     await task.getByText(/offered to Second demo receptionist/).waitFor();
     await task.getByText(/escalation contact Second demo receptionist/).waitFor();
+    await task.getByText("The current owner remains accountable until the colleague accepts. Notification delivery does not transfer or complete this task.").waitFor();
+    // A failed report must leave the same accountability visible after a fresh
+    // page load, not merely in the current component state.
+    await page.reload();
+    await openTab(page, "Tasks");
+    await page.getByRole("button", { name: "Load tasks" }).click();
+    await task.getByText("owner you").waitFor();
+    await task.getByText(/offered to Second demo receptionist/).waitFor();
+    await task.getByText(/escalation contact Second demo receptionist/).waitFor();
+    await task.getByText("The current owner remains accountable until the colleague accepts. Notification delivery does not transfer or complete this task.").waitFor();
     const report = { headers: { ...headers, "Idempotency-Key": `browser-delivery-${currentTask.id}` }, data: { outcome: "delivered", reviewCycle: handoff.reviewCycle } };
     const firstReport = await api.post(baseURL + `/api/task-notifications/${handoff.id}/attempts`, report);
     assert.equal(firstReport.status(), 201);
