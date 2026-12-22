@@ -11,6 +11,7 @@ export default function QueueDisplay() {
   const [display, setDisplay] = useState<Display>({ kind: "loading" });
   const [revision, setRevision] = useState(0);
   const visibilityEpoch = useRef(0);
+  const offline = useRef(false);
 
   useEffect(() => {
     // Background tabs can have their timers suspended indefinitely. On return,
@@ -31,10 +32,12 @@ export default function QueueDisplay() {
       if (!document.hidden) setRevision((value) => value + 1);
     }
     function connectionLost() {
+      offline.current = true;
       visibilityEpoch.current += 1;
       setDisplay({ kind: "error" });
     }
     function connectionRestored() {
+      offline.current = false;
       visibilityEpoch.current += 1;
       setDisplay({ kind: "loading" });
       if (!document.hidden) setRevision((value) => value + 1);
@@ -59,6 +62,7 @@ export default function QueueDisplay() {
       // Visibility restoration starts a fresh polling effect. Avoid requests
       // while hidden, including timers that were queued before suspension.
       if (!active || document.hidden) return;
+      if (offline.current) { setDisplay({ kind: "error" }); return; }
       const requestEpoch = visibilityEpoch.current;
       // A queue order is only current once this refresh has succeeded.
       if (active) setDisplay({ kind: "loading" });

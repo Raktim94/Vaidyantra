@@ -42,6 +42,9 @@ test("public queue clears stale tickets when connectivity is lost and refreshes 
     await page.evaluate(() => window.dispatchEvent(new Event("offline")));
     await page.getByRole("alert").filter({ hasText: "Queue unavailable" }).waitFor();
     assert.equal(await page.getByText(ticket).count(), 0);
+    await page.getByRole("button", { name: "Retry now" }).click();
+    await page.getByRole("alert").filter({ hasText: "Queue unavailable" }).waitFor();
+    assert.equal(requests, 1, "offline retries must not display a response before connectivity returns");
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await page.getByText("Loading the queue…").waitFor();
     release();
