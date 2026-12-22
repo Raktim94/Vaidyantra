@@ -175,6 +175,9 @@ func TestLabOrderPermissionsAndTransitions(t *testing.T) {
 	if err := json.Unmarshal([]byte(call("GET", "/api/lab/orders?patient=9971&status=resulted", "", tech, http.StatusOK)), &linked); err != nil || len(linked) != 1 || linked[0].ID != order.ID || linked[0].Patient != "Demo Patient 9972" || linked[0].LinkedPatient == nil || *linked[0].LinkedPatient != "Demo Patient 9971" {
 		t.Fatalf("linked order search: %+v %v", linked, err)
 	}
+	if linked[0].Result == nil || *linked[0].Result != "Synthetic result" || linked[0].AppointmentID != int64(visit) {
+		t.Fatalf("linked order lost its result or original encounter: %+v", linked[0])
+	}
 	var original []labOrderRecord
 	if err := json.Unmarshal([]byte(call("GET", "/api/lab/orders?patient=9972", "", tech, http.StatusOK)), &original); err != nil {
 		t.Fatal(err)
