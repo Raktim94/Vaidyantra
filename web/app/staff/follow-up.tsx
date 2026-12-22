@@ -217,8 +217,8 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
         onExpired={onExpired} onMove={(target) => start(directVisit, "reschedule", target)} />}
     </section>}
     <form onSubmit={(event) => void load(event)}>
-      <label>{t("Facility date")} <input required disabled={busy} type="date" value={date} onChange={(event) => { setDate(event.target.value); setProvider(""); setLoaded(false); setPreparationVisits(null); setDraft(null); setSavedDrafts(null); setBulk(null); setMessage(""); }} /></label>
-      <ProviderSelect date={date} label={t("Provider for affected visits")} disabled={busy} value={provider} onChange={(value) => { setProvider(value); setLoaded(false); setDraft(null); setSavedDrafts(null); setBulk(null); setMessage(""); }} />
+      <label>{t("Facility date")} <input required disabled={busy} type="date" value={date} onChange={(event) => { setDate(event.target.value); setProvider(""); setLoaded(false); setPreparationVisits(null); setDraft(null); setSavedDrafts(null); setBulk(null); setMessage(""); setError(""); }} /></label>
+      <ProviderSelect date={date} label={t("Provider for affected visits")} disabled={busy} value={provider} onChange={(value) => { setProvider(value); setLoaded(false); setPreparationVisits(null); setDraft(null); setSavedDrafts(null); setBulk(null); setMessage(""); setError(""); }} />
       <button disabled={busy || !recoveryReady}>{t("Load follow-up")}</button>
     </form>
     {busy && <p role="status">Working on follow-up…</p>}
