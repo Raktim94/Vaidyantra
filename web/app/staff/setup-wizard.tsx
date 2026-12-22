@@ -43,6 +43,16 @@ export function SetupWizard({ onDone }: { onDone: () => void }) {
   useEffect(() => { try { const saved = sessionStorage.getItem(draftKey); if (saved) setDraft({ ...emptyDraft, ...JSON.parse(saved) }); } catch { /* start fresh */ } }, []);
   useEffect(() => { try { sessionStorage.setItem(draftKey, JSON.stringify(draft)); } catch { /* the draft is a convenience only */ } }, [draft]);
   useEffect(() => { heading.current?.focus(); }, [step]);
+  // The desktop app opens this page with #setup-token=... (a URL fragment never leaves the computer),
+  // so the person is not asked to find and type a token that only exists on this machine.
+  useEffect(() => {
+    const found = /[#&]setup-token=([^&]+)/.exec(window.location.hash);
+    if (!found) return;
+    const given = decodeURIComponent(found[1]).trim();
+    window.location.hash = "";
+    setToken(given);
+    post("/api/setup/verify", { token: given }).then(() => setStep((current) => (current < 2 ? 2 : current))).catch(() => { /* fall back to the token step */ });
+  }, []);
   const setField = (key: keyof Omit<Draft, "departments">) => (value: string) => setDraft((current) => ({ ...current, [key]: value }));
   const go = (next: number) => { setError(""); setStep(next); };
   const has = (name: string) => draft.departments.some((item) => item.name.toLowerCase() === name.toLowerCase());

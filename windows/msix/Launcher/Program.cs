@@ -256,8 +256,7 @@ internal sealed class MainForm : Form
         try
         {
             await _backend.StartAsync(s => BeginInvoke(() => _status.Text = s));
-            var token = _backend.SetupToken;
-            if (token.Length > 0) TokenForm.ShowToken(this, token);
+            var token = _backend.SetupToken;   // empty once setup is done
             var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vaidyantra", "webview"));
             _web = new WebView2 { Dock = DockStyle.Fill };
             Controls.Add(_web);
@@ -273,7 +272,7 @@ internal sealed class MainForm : Form
             };
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
-            core.Navigate(_backend.Url);
+            core.Navigate(token.Length > 0 ? _backend.Url + "#setup-token=" + Uri.EscapeDataString(token) : _backend.Url);
             _status.Visible = false;
         }
         catch (WebView2RuntimeNotFoundException)
@@ -286,29 +285,6 @@ internal sealed class MainForm : Form
             ErrorForm.Show(ex.Message + Environment.NewLine + Environment.NewLine + "Logs: " + _backend.LogFolder);
             Close();
         }
-    }
-}
-
-internal sealed class TokenForm : Form
-{
-    public static void ShowToken(IWin32Window owner, string token)
-    {
-        using var f = new TokenForm(token);
-        f.ShowDialog(owner);
-    }
-
-    private TokenForm(string token)
-    {
-        Text = "Vaidyantra first-time setup";
-        FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
-        StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(520, 190);
-        var info = new Label { Left = 16, Top = 16, Width = 488, Height = 60, Text = "This is the first start. Enter this setup token on the setup page to create the first administrator account. It is shown only on this computer." };
-        var box = new TextBox { Left = 16, Top = 84, Width = 488, ReadOnly = true, Text = token, Font = new Font("Consolas", 11f) };
-        var copy = new Button { Left = 16, Top = 130, Width = 140, Height = 36, Text = "Copy token" };
-        var ok = new Button { Left = 364, Top = 130, Width = 140, Height = 36, Text = "Continue", DialogResult = DialogResult.OK };
-        copy.Click += (_, _) => { Clipboard.SetText(token); copy.Text = "Copied"; };
-        Controls.AddRange(new Control[] { info, box, copy, ok });
-        AcceptButton = ok;
     }
 }
 
