@@ -285,6 +285,13 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 	if replay := attempt(n, "failed", "n-fail-2", 200); !reflect.DeepEqual(replay, n) {
 		t.Fatalf("attempt replay changed result: got %+v, want %+v", replay, n)
 	}
+	var replayAttempts int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM task_notification_attempts WHERE intent_id=$1 AND request_key=$2`, n.ID, "n-fail-2").Scan(&replayAttempts); err != nil {
+		t.Fatal(err)
+	}
+	if replayAttempts != 1 {
+		t.Fatalf("duplicate failure report persisted %d attempts, want 1", replayAttempts)
+	}
 	call("POST", fmt.Sprintf("/api/task-notifications/%d/attempts", n.ID), fmt.Sprintf(`{"outcome":"sent","reviewCycle":%d}`, n.ReviewCycle), reception, "n-fail-2", 409)
 	if n = attempt(n, "failed", "n-fail-3", 201); n.State != "review" || n.Attempts != 3 {
 		t.Fatalf("not in review: %+v", n)
