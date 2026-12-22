@@ -266,7 +266,25 @@ func TestFirstRunSetupAndStaffManagement(t *testing.T) {
 	expect(do("GET", "/api/staff/accounts", "", ravi, ""), 403)
 	expect(do("POST", "/api/staff/password", `{"current":"temporary pass 1","new":"my own new password"}`, ravi, ""), 403) // CSRF
 	expect(do("POST", "/api/staff/password", `{"current":"wrong","new":"my own new password"}`, ravi, csrfOf(ravi)), 403)
-	changed := do("POST", "/api/staff/password", `{"current":"temporary pass 1","new":"my own new password"}`, ravi, csrfOf(ravi))
+	// Both requests start with the same session and password. Only one may
+	// change it; the other must observe the revoked generation or stale hash.
+	start := make(chan struct{})
+	results := make(chan *httptest.ResponseRecorder, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			<-start
+			results <- do("POST", "/api/staff/password", `{"current":"temporary pass 1","new":"my own new password"}`, ravi, csrfOf(ravi))
+		}()
+	}
+	close(start)
+	first, second := <-results, <-results
+	changed, rejected := first, second
+	if second.Code == http.StatusNoContent {
+		changed, rejected = second, first
+	}
+	if changed.Code != http.StatusNoContent || (rejected.Code != http.StatusUnauthorized && rejected.Code != http.StatusForbidden && rejected.Code != http.StatusConflict) {
+		t.Fatalf("concurrent password changes: got %d and %d; want one success and one rejection", first.Code, second.Code)
+	}
 	expect(changed, 204)
 	expect(do("GET", "/api/patients", "", ravi, ""), 401) // the old session ended
 	ravi = cookieOf(changed)
