@@ -289,6 +289,7 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     await page.getByLabel("Appointment", { exact: true }).selectOption(String((await booking.json()).id));
     await page.getByText(/Visit: Hari Example/).waitFor();
     await page.getByLabel("Title", { exact: true }).fill("Call the family about the rebooked visit");
+    await page.getByLabel("Escalation contact (optional)").selectOption({ label: "Second demo receptionist" });
     await page.getByLabel("Due", { exact: true }).fill(new Date(Date.now() + 86_400_000).toISOString().slice(0, 16));
     await page.getByRole("button", { name: "Create task" }).click();
     await page.getByText("Task created.").waitFor();
@@ -313,12 +314,17 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     await page.getByText(/You stay accountable until it is accepted/).waitFor();
     await task.getByText("owner you").waitFor();
     await task.getByText(/offered to Second demo receptionist/).waitFor();
+    await task.getByText(/escalation contact Second demo receptionist/).waitFor();
+    await task.getByRole("button", { name: "Escalate", exact: true }).click();
+    await page.getByText("Escalation recorded for the contact.").waitFor();
+    await task.getByText(/owner you/).waitFor();
+    await task.getByText(/escalation contact Second demo receptionist/).waitFor();
     await task.getByText("Task history", { exact: true }).click();
     await task.getByText(/handoff offered · .* → Second demo receptionist/).waitFor();
     assert.deepEqual(await page.getByLabel("Colleague for handoff or escalation").locator("option").allTextContents(), ["Choose a colleague", "Second demo receptionist"]);
 
     await otherPage.getByRole("button", { name: "Load tasks" }).click();
-    await otherPage.getByRole("button", { name: "Show task" }).click();
+    await otherPage.getByRole("button", { name: "Show task" }).first().click();
     await otherPage.getByText("Showing the task linked to the notification. Load tasks to return to the worklist.").waitFor();
     const offered = otherPage.getByRole("listitem").filter({ hasText: "Call the family about the rebooked visit" });
     await offered.getByText(/Visit: Hari Example · Demo Patient 6644/).waitFor();
