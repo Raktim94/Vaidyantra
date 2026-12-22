@@ -93,6 +93,51 @@ func checkPatientAmendments(t *testing.T, ctx context.Context, db *pgxpool.Pool,
 	}
 }
 
+// checkTwinRegistration verifies that two people with the same name and birth
+// date remain separate charts after an explicit review.
+func checkTwinRegistration(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff app, reception, instance string) {
+	t.Helper()
+	handler := staff.routes()
+	post := func(body, key string, want int) string {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/api/patients", strings.NewReader(body)).WithContext(ctx)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Demo-Instance", instance)
+		r.Header.Set("Idempotency-Key", key)
+		r.AddCookie(staffSessionCookie(reception))
+		r.Header.Set("X-CSRF-Token", csrfToken(reception))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("twin registration: got %d want %d: %s", w.Code, want, w.Body)
+		}
+		return w.Body.String()
+	}
+	post(`{"code":"7681","fullName":"Twin Example","birthDate":"2014-03-04"}`, "twin-first", 201)
+	body := post(`{"code":"7682","fullName":"Twin Example","birthDate":"2014-03-04"}`, "twin-review", 409)
+	var review struct {
+		Candidates []struct {
+			ID int `json:"id"`
+		} `json:"candidates"`
+		ReviewToken string `json:"reviewToken"`
+	}
+	if err := json.Unmarshal([]byte(body), &review); err != nil || len(review.Candidates) == 0 || review.ReviewToken == "" {
+		t.Fatalf("missing twin review: %s (%v)", body, err)
+	}
+	confirmed := fmt.Sprintf(`{"code":"7682","fullName":"Twin Example","birthDate":"2014-03-04","confirmDistinct":true,"distinctReason":"Reviewed twins as separate people","reviewToken":%q,"reviewAfter":%d}`, review.ReviewToken, review.Candidates[len(review.Candidates)-1].ID)
+	post(confirmed, "twin-confirm", 201)
+	var charts, links int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM patients WHERE alias IN ('Demo Patient 7681','Demo Patient 7682')`).Scan(&charts); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM patient_reconciliations r JOIN patients p ON p.id=r.temporary_patient_id OR p.id=r.target_patient_id WHERE p.alias IN ('Demo Patient 7681','Demo Patient 7682')`).Scan(&links); err != nil {
+		t.Fatal(err)
+	}
+	if charts != 2 || links != 0 {
+		t.Fatalf("twins: got %d charts and %d reconciliation links", charts, links)
+	}
+}
+
 func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff app, reception, instance string) {
 	t.Helper()
 	handler := staff.routes()
