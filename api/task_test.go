@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -277,8 +278,8 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 			t.Fatalf("after failure %d: %+v", i, n)
 		}
 	}
-	if replay := attempt(n, "failed", "n-fail-2", 200); replay.Attempts != 2 {
-		t.Fatalf("attempt replay counted twice: %+v", replay)
+	if replay := attempt(n, "failed", "n-fail-2", 200); !reflect.DeepEqual(replay, n) {
+		t.Fatalf("attempt replay changed result: got %+v, want %+v", replay, n)
 	}
 	call("POST", fmt.Sprintf("/api/task-notifications/%d/attempts", n.ID), fmt.Sprintf(`{"outcome":"sent","reviewCycle":%d}`, n.ReviewCycle), reception, "n-fail-2", 409)
 	if n = attempt(n, "failed", "n-fail-3", 201); n.State != "review" || n.Attempts != 3 {
