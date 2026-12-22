@@ -5,6 +5,25 @@ import { chromium, request } from "playwright";
 const baseURL = "http://127.0.0.1:8080";
 const json = { "Content-Type": "application/json" };
 
+test("public queue rejects duplicate tickets and recovers on retry", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const ticket = "abcdef12-1234-4234-8234-123456789abc";
+    let duplicate = true;
+    await page.route("**/api/public-queue", route => route.fulfill({ json: [
+      { ticket, service: "general", status: "checked_in" },
+      ...(duplicate ? [{ ticket: ticket.toUpperCase(), service: "general", status: "late" }] : []),
+    ] }));
+    await page.goto(`${baseURL}/queue-display`);
+    await page.getByRole("alert").filter({ hasText: "Queue unavailable" }).waitFor();
+    assert.equal(await page.getByText(ticket).count(), 0);
+    duplicate = false;
+    await page.getByRole("button", { name: "Retry now" }).click();
+    await page.getByText(ticket).waitFor();
+  } finally { await browser.close(); }
+});
+
 test("public queue clears stale tickets when connectivity is lost and refreshes on return", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch();
   try {

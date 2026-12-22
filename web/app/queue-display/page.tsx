@@ -68,14 +68,19 @@ export default function QueueDisplay() {
         const response = await fetch("/api/public-queue", { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error("Queue unavailable");
         const data: unknown = await response.json();
+        const seen = new Set<string>();
         if (!Array.isArray(data) || !data.every((item: unknown) => {
           if (!item || typeof item !== "object") return false;
           const row = item as Record<string, unknown>;
           // These fields are public only because their values come from a
           // constrained server-side vocabulary. Never render arbitrary strings
           // from a malformed response on a shared screen.
-          return typeof row.ticket === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.ticket) &&
-            (row.service === "general" || row.service === "follow-up") && (row.status === "checked_in" || row.status === "late");
+          if (typeof row.ticket !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.ticket) ||
+            (row.service !== "general" && row.service !== "follow-up") || (row.status !== "checked_in" && row.status !== "late")) return false;
+          const ticket = row.ticket.toLowerCase();
+          if (seen.has(ticket)) return false;
+          seen.add(ticket);
+          return true;
         })) throw new Error("Invalid queue response");
         if (active && requestEpoch === visibilityEpoch.current && !document.hidden) setDisplay({ kind: "ready", tickets: data as Ticket[], updated: new Date() });
       } catch {
