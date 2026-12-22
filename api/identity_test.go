@@ -507,8 +507,8 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
 		t.Fatal(err)
 	}
 	var orderID int64
-	if err := db.QueryRow(ctx, `INSERT INTO lab_orders(appointment_id,test_code,ordered_by)
- SELECT $1,'cbc',id FROM staff_accounts WHERE enabled ORDER BY id LIMIT 1 RETURNING id`, visit).Scan(&orderID); err != nil {
+	if err := db.QueryRow(ctx, `INSERT INTO lab_orders(appointment_id,test_code,status,result,ordered_by,collected_by,collected_at,resulted_by,resulted_at)
+ SELECT $1,'cbc','resulted','Synthetic result',id,id,now(),id,now() FROM staff_accounts WHERE enabled ORDER BY id LIMIT 1 RETURNING id`, visit).Scan(&orderID); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _, _ = db.Exec(ctx, `DELETE FROM lab_orders WHERE id=$1`, orderID) })
@@ -545,7 +545,7 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
 	if err := json.Unmarshal([]byte(call("GET", previewPath, "", steward, "", 200)), &preview); err != nil {
 		t.Fatal(err)
 	}
-	if preview.Source.ID != temp || !preview.Source.Temporary || preview.Source.Visits != 1 || preview.Source.LabOrders != 1 || preview.Source.LabResults != 0 || preview.Source.SignedNotes != 0 || preview.Source.Attachments != 0 || preview.Source.Admissions != 0 || preview.Source.Waitlist != 1 || preview.Source.Wristbands != 0 || preview.Target.ID != real || preview.Target.Temporary {
+	if preview.Source.ID != temp || !preview.Source.Temporary || preview.Source.Visits != 1 || preview.Source.LabOrders != 1 || preview.Source.LabResults != 1 || preview.Source.SignedNotes != 0 || preview.Source.Attachments != 0 || preview.Source.Admissions != 0 || preview.Source.Waitlist != 1 || preview.Source.Wristbands != 0 || preview.Target.ID != real || preview.Target.Temporary {
 		t.Fatalf("unexpected reconciliation preview: %+v", preview)
 	}
 
@@ -607,7 +607,7 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
 	var linkedOrders int
 	if err := db.QueryRow(ctx, `SELECT count(*) FROM lab_orders o JOIN appointments a ON a.id=o.appointment_id
  JOIN patient_reconciliations r ON r.temporary_patient_id=a.patient_id
- WHERE o.id=$1 AND r.target_patient_id=$2 AND r.instance_id=$3::uuid`, orderID, real, instance).Scan(&linkedOrders); err != nil || linkedOrders != 1 {
+ WHERE o.id=$1 AND o.status='resulted' AND o.result='Synthetic result' AND r.target_patient_id=$2 AND r.instance_id=$3::uuid`, orderID, real, instance).Scan(&linkedOrders); err != nil || linkedOrders != 1 {
 		t.Fatalf("order was lost or disconnected from the target chart: count=%d err=%v", linkedOrders, err)
 	}
 	// Both charts expose the link; new bookings on the superseded chart are refused.
