@@ -315,6 +315,7 @@ test("a task is offered, accepted by the receiver and completed with a note", { 
     await task.getByText("owner you").waitFor();
     await task.getByText(/offered to Second demo receptionist/).waitFor();
     await task.getByText(/escalation contact Second demo receptionist/).waitFor();
+    await task.getByText("The current owner remains accountable until the colleague accepts. Notification delivery does not transfer or complete this task.").waitFor();
     // Replay the same channel report and check that it cannot transfer or close
     // the unanswered handoff. The inbox worker may already have delivered it.
     const matchingTasks = await (await api.get(baseURL + "/api/tasks?status=open&title=rebooked")).json();

@@ -164,6 +164,7 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
         return <li key={task.id}><strong>{task.title}</strong> · {t(words(task.kind))} · {t(task.status)} · {t("due")} {new Date(task.dueAt).toLocaleString()}{task.overdue ? " (" + t("overdue") + ")" : ""}
           {task.visit && <span> · {t("Visit")}: {patientLabel(task.visit)} · {t(services[task.visit.service as keyof typeof services] ?? task.visit.service)} · {clock ? clock.event(new Date(task.visit.startsAt)) : new Date(task.visit.startsAt).toISOString()} · {t(words(task.visit.status))}</span>}
           {" "}· {t("owner")} {owner ? t("you") : nameOf(task.ownerStaffId)} · {t("escalation contact")} {task.escalationStaffId ? nameOf(task.escalationStaffId) : t("none")}{task.pendingOwnerId && <> · {t("offered to")} {offered ? t("you") : nameOf(task.pendingOwnerId)}</>}{task.escalatedAt && <> · {t("escalated")}</>}{task.evidence && <> · {task.evidence}</>}
+          {open && task.pendingOwnerId && <p className="help">The current owner remains accountable until the colleague accepts. Notification delivery does not transfer or complete this task.</p>}
           <TaskHistory taskId={task.id} nameOf={nameOf} onExpired={onExpired} />
           <TaskEvidence taskId={task.id} canUpload={owner && open} instance={instance} csrf={csrf} onExpired={onExpired} />
           {open && <>
