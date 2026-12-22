@@ -1256,6 +1256,22 @@ test("staff queue admission retries with the same policy and instance", { timeou
   } finally { await browser.close(); }
 });
 
+test("staff queue refuses malformed saved recovery without sending it", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(8_000);
+    await page.addInitScript(() => sessionStorage.setItem("vaidyantra.staff.queue.pending.v1", JSON.stringify({ id: 51, instance: "instance", actor: "owner", key: "key", body: {} })));
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    let writes = 0;
+    await page.route("**/api/appointments/*/queue", route => { writes++; return route.abort(); });
+    await page.goto(baseURL + "/staff/#queue");
+    await page.getByRole("alert").filter({ hasText: "Saved queue recovery is unreadable" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Retry queue action" }).count(), 0);
+    assert.equal(writes, 0);
+  } finally { await browser.close(); }
+});
+
 test("staff queue does not show an empty list when appointment data is invalid", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch();
   try {

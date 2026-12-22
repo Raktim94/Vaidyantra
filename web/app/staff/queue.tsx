@@ -30,6 +30,22 @@ function isQueueItem(value: unknown): value is QueueItem {
 
 type Visit = { id: number; instance: string; alias: string; service: string; status: string };
 type Intent = { id: number; instance: string; actor: string; key: string; body: { policyVersion: number; entryKind: string; priority: string; reason: string; expectedId: number } };
+function isIntent(value: unknown): value is Intent {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Record<string, unknown>;
+  if (!item.body || typeof item.body !== "object") return false;
+  const body = item.body as Record<string, unknown>;
+  return Number.isSafeInteger(item.id) && (item.id as number) > 0 &&
+    typeof item.instance === "string" && item.instance.length > 0 &&
+    typeof item.actor === "string" && item.actor.length > 0 &&
+    typeof item.key === "string" && item.key.length > 0 &&
+    Number.isSafeInteger(body.policyVersion) && (body.policyVersion as number) > 0 &&
+    (body.entryKind === "scheduled" || body.entryKind === "walk_in") &&
+    (body.priority === "routine" || body.priority === "expedited") &&
+    typeof body.reason === "string" && body.reason.trim().length > 0 &&
+    new TextEncoder().encode(body.reason.trim()).length <= 200 &&
+    Number.isSafeInteger(body.expectedId) && (body.expectedId as number) >= 0;
+}
 const recoveryKey = "vaidyantra.staff.queue.pending.v1";
 export function QueueWorkspace({ actor, role, csrf, onExpired }: { actor: string; role: string; csrf: string; onExpired: () => void }) {
   const { demo } = useSite();
@@ -54,7 +70,7 @@ export function QueueWorkspace({ actor, role, csrf, onExpired }: { actor: string
   const [ready, setReady] = useState(false);
   const [recoveryError, setRecoveryError] = useState("");
   const [rejected, setRejected] = useState(false);
-  useEffect(() => { try { const raw = sessionStorage.getItem(recoveryKey); if (raw) { const item = JSON.parse(raw) as Intent; if (!item.id || !item.instance || !item.actor || !item.key || !item.body) throw new Error(); setPending(item); } setReady(true); } catch { setRecoveryError("Saved queue recovery is unreadable. Keep this tab and contact support."); } }, []);
+  useEffect(() => { try { const raw = sessionStorage.getItem(recoveryKey); if (raw) { const item: unknown = JSON.parse(raw); if (!isIntent(item)) throw new Error(); setPending(item); } setReady(true); } catch { setRecoveryError("Saved queue recovery is unreadable. Keep this tab and contact support."); } }, []);
   const [items, setItems] = useState<QueueItem[]>([]);
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [error, setError] = useState("");
