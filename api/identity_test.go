@@ -126,6 +126,19 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 	if !strings.Contains(review, "Demo Patient 7701") || count() != before {
 		t.Fatalf("near match not reviewed or chart created: %s", review)
 	}
+	// Missing birth dates must not cause same-name charts to be silently combined.
+	// Neither registration attempt may add a chart or a reconciliation link.
+	missingReview := post(`{"code":"7703","fullName":"Asha Rao"}`, 409)
+	if !strings.Contains(missingReview, "Demo Patient 7701") || count() != before {
+		t.Fatalf("missing birth date bypassed review: %s", missingReview)
+	}
+	var missingLinks int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM patient_reconciliations r JOIN patients p ON p.id=r.temporary_patient_id OR p.id=r.target_patient_id WHERE p.alias='Demo Patient 7701'`).Scan(&missingLinks); err != nil {
+		t.Fatal(err)
+	}
+	if missingLinks != 0 {
+		t.Fatal("missing demographics must not cause automatic reconciliation")
+	}
 	// Same first name and birth date (a possible twin or typo) is flagged too.
 	post(`{"code":"7702","fullName":"Asha Rau","birthDate":"2015-06-01"}`, 409)
 	if count() != before {
