@@ -130,6 +130,9 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     await page.getByText(/A clinician absence is declared/).waitFor();
     const row = page.getByRole("listitem").filter({ hasText: "Demo Patient 7731" });
     await row.getByText(/clinician absent/).waitFor();
+    const affectedDescription = await row.getByRole("button", { name: "Draft absence notice" }).getAttribute("aria-describedby");
+    assert.ok(affectedDescription);
+    assert.match(await page.locator(`[id="${affectedDescription}"]`).innerText(), /Demo Patient 7731 · Appointment \d+/);
     await page.getByLabel("Absence message template").selectOption({ index: 1 });
     await row.getByRole("button", { name: "Draft absence notice" }).click();
     await page.getByText("Your clinician is away that day.").waitFor();
