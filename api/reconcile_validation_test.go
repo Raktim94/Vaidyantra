@@ -10,6 +10,8 @@ func TestReconciliationPreviewRejectsInvalidCharts(t *testing.T) {
 	for _, tc := range []struct{ source, target string }{
 		{"0", "2"}, {"1", "0"}, {"1", "1"},
 		{"invalid", "2"}, {"1", "invalid"}, {"-1", "2"},
+		{"1", "-1"}, {"", "2"}, {"1", ""},
+		{"2147483648", "2"}, {"1", "2147483648"},
 	} {
 		t.Run(tc.source+"_"+tc.target, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodGet, "/?target="+tc.target, nil)
