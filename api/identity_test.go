@@ -674,6 +674,12 @@ func checkTemporaryReconciliation(t *testing.T, ctx context.Context, db *pgxpool
  WHERE o.id=$1 AND o.status='resulted' AND o.result='Synthetic result' AND r.target_patient_id=$2 AND r.instance_id=$3::uuid`, orderID, real, instance).Scan(&linkedOrders); err != nil || linkedOrders != 1 {
 		t.Fatalf("order was lost or disconnected from the target chart: count=%d err=%v", linkedOrders, err)
 	}
+	// A linked order must not become visible through an unrelated chart.
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM lab_orders o JOIN appointments a ON a.id=o.appointment_id
+ LEFT JOIN patient_reconciliations r ON r.temporary_patient_id=a.patient_id AND r.instance_id=$3::uuid
+ WHERE o.id=$1 AND (a.patient_id=$2 OR r.target_patient_id=$2)`, orderID, other, instance).Scan(&linkedOrders); err != nil || linkedOrders != 0 {
+		t.Fatalf("order leaked to unrelated chart: count=%d err=%v", linkedOrders, err)
+	}
 	// The review remains available after reconciliation and still describes the
 	// source's original encounter and result, rather than suggesting a move.
 	var afterPreview struct {
