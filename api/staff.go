@@ -62,7 +62,8 @@ type staffPrincipalKey struct{}
 // A staff write must carry the complete identity and grant returned by the
 // session lookup, so its audit record can identify the authorization used.
 func (p staffPrincipal) hasAuditIdentity() bool {
-	return p.StaffID != "" && p.FacilityID != "" && p.instanceID != "" && p.AssignmentID != ""
+	return strings.TrimSpace(p.StaffID) != "" && strings.TrimSpace(p.FacilityID) != "" &&
+		strings.TrimSpace(p.instanceID) != "" && strings.TrimSpace(p.AssignmentID) != ""
 }
 
 func requestStaffPrincipal(r *http.Request) staffPrincipal {

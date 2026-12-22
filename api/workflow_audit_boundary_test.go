@@ -24,10 +24,14 @@ func TestBeginWorkflowRejectsMissingStaffPrincipal(t *testing.T) {
 func TestWorkflowRejectsIncompleteAuditIdentity(t *testing.T) {
 	complete := staffPrincipal{StaffID: "staff", FacilityID: "facility", instanceID: "instance", AssignmentID: "grant"}
 	cases := map[string]staffPrincipal{
-		"staff":    {FacilityID: "facility", instanceID: "instance", AssignmentID: "grant"},
-		"facility": {StaffID: "staff", instanceID: "instance", AssignmentID: "grant"},
-		"instance": {StaffID: "staff", FacilityID: "facility", AssignmentID: "grant"},
-		"grant":    {StaffID: "staff", FacilityID: "facility", instanceID: "instance"},
+		"staff":          {FacilityID: "facility", instanceID: "instance", AssignmentID: "grant"},
+		"facility":       {StaffID: "staff", instanceID: "instance", AssignmentID: "grant"},
+		"instance":       {StaffID: "staff", FacilityID: "facility", AssignmentID: "grant"},
+		"grant":          {StaffID: "staff", FacilityID: "facility", instanceID: "instance"},
+		"blank staff":    {StaffID: " \t", FacilityID: "facility", instanceID: "instance", AssignmentID: "grant"},
+		"blank facility": {StaffID: "staff", FacilityID: " ", instanceID: "instance", AssignmentID: "grant"},
+		"blank instance": {StaffID: "staff", FacilityID: "facility", instanceID: " ", AssignmentID: "grant"},
+		"blank grant":    {StaffID: "staff", FacilityID: "facility", instanceID: "instance", AssignmentID: " "},
 	}
 	if !complete.hasAuditIdentity() {
 		t.Fatal("complete identity rejected")
