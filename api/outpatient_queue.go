@@ -274,6 +274,7 @@ func (a app) publicOutpatientQueue(w http.ResponseWriter, r *http.Request) {
 	a.renderOutpatientQueue(w, r, false)
 }
 func (a app) outpatientQueue(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	a.renderOutpatientQueue(w, r, true)
 }
 func (a app) renderOutpatientQueue(w http.ResponseWriter, r *http.Request, private bool) {
