@@ -52,6 +52,86 @@ test("a signed-out receptionist's saved session cannot authorize writes", { time
   }
 });
 
+test("unreadable absence recovery stays visible after loading a list", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.addInitScript(() => sessionStorage.setItem("vaidyantra.staff.absence-resolution.pending.v1", "{"));
+    await signIn(page, "Demo scheduling administrator", "Policy and absences");
+    const list = page.getByRole("region", { name: "Declared absences" });
+    const warning = list.getByRole("alert").filter({ hasText: "Saved absence recovery is unreadable" });
+    await warning.waitFor();
+    await page.route("**/api/provider-absences?date=2031-05-05", route => route.fulfill({ json: [], headers: { "X-Facility-Date": "2031-05-05" } }));
+    await list.getByLabel("Show absences on").fill("2031-05-05");
+    await list.getByRole("button", { name: "Show absences" }).click();
+    await list.getByText("No absences declared for 2031-05-05.").waitFor();
+    assert.equal(await warning.count(), 1);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("malformed absence recovery fails closed", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.addInitScript(() => sessionStorage.setItem("vaidyantra.staff.absence-resolution.pending.v1", JSON.stringify({
+      id: 1, date: "2031-05-05", provider: {}, actor: "staff", instance: "instance", key: "key", kind: "returned", note: "note"
+    })));
+    await signIn(page, "Demo scheduling administrator", "Policy and absences");
+    const list = page.getByRole("region", { name: "Declared absences" });
+    await list.getByRole("alert").getByText("Saved absence recovery is unreadable. Keep this tab and contact support.").waitFor();
+    assert.equal(await list.getByRole("button", { name: "Retry absence resolution" }).count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("absence worklist rejects invalid and wrong-date responses", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await signIn(page, "Demo scheduling administrator", "Policy and absences");
+    const list = page.getByRole("region", { name: "Declared absences" });
+    let body = {};
+    await page.route("**/api/provider-absences?date=2031-05-05", route => route.fulfill(typeof body === "string"
+      ? { body, contentType: "application/json", headers: { "X-Facility-Date": "2031-05-05" } }
+      : { json: body, headers: { "X-Facility-Date": "2031-05-05" } }));
+    await list.getByLabel("Show absences on").fill("2031-05-05");
+    await list.getByRole("button", { name: "Show absences" }).click();
+    await list.getByRole("alert").getByText("The absence list was invalid. Try loading absences again.").waitFor();
+    await list.getByLabel("Show absences on").fill("2031-05-06");
+    assert.equal(await list.getByRole("alert").count(), 0);
+    await list.getByLabel("Show absences on").fill("2031-05-05");
+    body = [];
+    await list.getByRole("button", { name: "Show absences" }).click();
+    await list.getByText("No absences declared for 2031-05-05.").waitFor();
+    body = [{ id: 1, provider: "general", date: "2031-05-06", reason: "sick", status: "active", note: null }];
+    const retry = page.waitForResponse(response => response.url().includes("/api/provider-absences?date=2031-05-05"));
+    await list.getByRole("button", { name: "Show absences" }).click();
+    await retry;
+    await list.getByRole("alert").getByText("The absence list was invalid. Try loading absences again.").waitFor();
+    assert.equal(await list.getByRole("button", { name: "Withdraw general absence" }).count(), 0);
+    body = "{";
+    await list.getByRole("button", { name: "Show absences" }).click();
+    await list.getByRole("alert").getByText("The absence list was invalid. Try loading absences again.").waitFor();
+    assert.equal(await list.getByRole("button", { name: "Withdraw general absence" }).count(), 0);
+    body = [];
+    await list.getByRole("button", { name: "Show absences" }).click();
+    await list.getByText("No absences declared for 2031-05-05.").waitFor();
+    body = [1, 1].map(id => ({ id, provider: "general", date: "2031-05-05", reason: "sick", status: "active", note: null }));
+    await list.getByRole("button", { name: "Show absences" }).click();
+    await list.getByRole("alert").getByText("The absence list was invalid. Try loading absences again.").waitFor();
+    assert.equal(await list.getByRole("button", { name: "Withdraw general absence" }).count(), 0);
+    body = [{ id: 1, provider: "general", date: "2031-05-05", reason: "sick", status: "withdrawn", note: null }];
+    await list.getByRole("button", { name: "Show absences" }).click();
+    await list.getByRole("alert").getByText("The absence list was invalid. Try loading absences again.").waitFor();
+    assert.equal(await list.getByText(/withdrawn \(/).count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("staff sign in, declare an absence, and draft an absence notice", { timeout: 90_000 }, async () => {
   const browser = await chromium.launch();
   try {
@@ -115,6 +195,9 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     await page.getByText(/A clinician absence is declared/).waitFor();
     const row = page.getByRole("listitem").filter({ hasText: "Demo Patient 7731" });
     await row.getByText(/clinician absent/).waitFor();
+    const affectedDescription = await row.getByRole("button", { name: "Draft absence notice" }).getAttribute("aria-describedby");
+    assert.ok(affectedDescription);
+    assert.match(await page.locator(`[id="${affectedDescription}"]`).innerText(), /Demo Patient 7731 · Appointment \d+/);
     await page.getByLabel("Absence message template").selectOption({ index: 1 });
     await row.getByRole("button", { name: "Draft absence notice" }).click();
     await page.getByText("Your clinician is away that day.").waitFor();
@@ -136,8 +219,24 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByLabel("Absence message template").selectOption({ index: 1 });
     const all = page.getByRole("button", { name: "Draft absence notices for all 2 affected visits" });
+    // A network failure must leave the affected visit actionable, and retrying
+    // the batch must not duplicate the draft that did succeed.
+    let interrupted = false;
+    const interruptDraft = async route => {
+      if (!interrupted && route.request().method() === "POST") {
+        interrupted = true;
+        await route.abort("connectionfailed");
+      } else {
+        await route.continue();
+      }
+    };
+    await page.route("**/api/appointments/*/message-drafts", interruptDraft);
     await all.click();
-    await page.getByText("2 drafted, 0 already drafted, 0 failed. Nothing has been sent.").waitFor();
+    await page.getByText("1 drafted, 0 already drafted, 1 failed. Nothing has been sent.").waitFor();
+    await page.getByText(/result unknown; run the batch again to confirm/).waitFor();
+    await page.unroute("**/api/appointments/*/message-drafts", interruptDraft);
+    await all.click();
+    await page.getByText("1 drafted, 1 already drafted, 0 failed. Nothing has been sent.").waitFor();
     const prepared = page.getByRole("list", { name: "Prepared absence notices" });
     await prepared.getByRole("listitem").filter({ hasText: "Demo Patient 7731" }).waitFor();
     await prepared.getByRole("listitem").filter({ hasText: "Demo Patient 7732" }).waitFor();
@@ -627,6 +726,19 @@ test("an administrator withdraws a mistaken absence and records an early return"
     await list.getByText("in effect").waitFor();
     assert.equal(await list.getByRole("button", { name: /Record general return/ }).count(), 0);
     await list.getByLabel("Note for general").fill("Wrong clinician");
+    // A rejected request cannot be cleared until the matching list is reloaded.
+    await page.route("**/api/provider-absences/*/resolution", route => route.fulfill({ status: 409, json: { error: "Please check the current record." } }), { times: 1 });
+    await list.getByRole("button", { name: "Withdraw general absence" }).click();
+    const clear = list.getByRole("button", { name: "Clear checked resolution" });
+    await clear.waitFor();
+    assert.equal(await clear.isDisabled(), true);
+    await show("2031-05-06");
+    assert.equal(await clear.isDisabled(), true);
+    await show("2031-05-05");
+    assert.equal(await clear.isEnabled(), true);
+    page.once("dialog", dialog => dialog.accept());
+    await clear.click();
+    assert.equal(await clear.count(), 0);
     await list.getByRole("button", { name: "Withdraw general absence" }).click();
     await page.getByText(/Absence withdrawn/).waitFor();
     await list.getByText("withdrawn (Wrong clinician)").waitFor();

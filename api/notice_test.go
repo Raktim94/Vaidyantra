@@ -30,6 +30,9 @@ func checkNoticeAttempts(t *testing.T, ctx context.Context, staff app, reception
 	path := fmt.Sprintf("/api/appointments/%d/notice-attempts", original)
 	const queue = "/api/appointments/notice-retries?date=2031-02-01"
 	const assisted = `{"outcome":"assisted_contact"}`
+	// Contact follow-up contains patient identity and must remain staff-only.
+	request("GET", queue, "", "", "", 401)
+	request("GET", "/api/appointments/notice-retries?date=invalid", "", reception, "", 400)
 	request("POST", path, `{"outcome":"retry","expectedId":-1}`, reception, "negative-version", 400)
 	request("POST", path, assisted, admin, "first", 403)
 	saved := request("POST", path, assisted, reception, "first", 201)

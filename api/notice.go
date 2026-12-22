@@ -16,6 +16,9 @@ type noticeAttempt struct {
 }
 
 func (a app) recordNoticeAttempt(w http.ResponseWriter, r *http.Request) {
+	// Contact outcomes and validation errors belong to a staff-only workflow.
+	// Apply this before validation so unsuccessful responses are covered too.
+	w.Header().Set("Cache-Control", "no-store")
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
 	key := r.Header.Get("Idempotency-Key")
 	instance := r.Header.Get("Demo-Instance")
@@ -122,6 +125,9 @@ func (a app) recordNoticeAttempt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a app) pendingNotices(w http.ResponseWriter, r *http.Request) {
+	// The worklist contains patient names and contact outcomes, including on
+	// error paths. Do not allow browsers or intermediaries to retain it.
+	w.Header().Set("Cache-Control", "no-store")
 	day, err := parseFacilityDate(r.URL.Query().Get("date"), a.zone)
 	if err != nil {
 		problem(w, 400, "Choose a facility date.")

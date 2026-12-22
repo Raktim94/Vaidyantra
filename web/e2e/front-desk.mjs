@@ -5,6 +5,54 @@ import { chromium, request } from "playwright";
 const baseURL = "http://127.0.0.1:8080";
 const json = { "Content-Type": "application/json" };
 
+test("public queue rejects duplicate tickets and recovers on retry", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const ticket = "abcdef12-1234-4234-8234-123456789abc";
+    let duplicate = true;
+    await page.route("**/api/public-queue", route => route.fulfill({ json: [
+      { ticket, service: "general", status: "checked_in" },
+      ...(duplicate ? [{ ticket: ticket.toUpperCase(), service: "general", status: "late" }] : []),
+    ] }));
+    await page.goto(`${baseURL}/queue-display`);
+    await page.getByRole("alert").filter({ hasText: "Queue unavailable" }).waitFor();
+    assert.equal(await page.getByText(ticket).count(), 0);
+    duplicate = false;
+    await page.getByRole("button", { name: "Retry now" }).click();
+    await page.getByText(ticket).waitFor();
+  } finally { await browser.close(); }
+});
+
+test("public queue clears stale tickets when connectivity is lost and refreshes on return", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const ticket = "12345678-1234-4234-8234-123456789abc";
+    let requests = 0;
+    let release;
+    const refreshed = new Promise(resolve => { release = resolve; });
+    await page.route("**/api/public-queue", async route => {
+      const sequence = ++requests;
+      if (sequence > 1) await refreshed;
+      await route.fulfill({ json: sequence === 1 ? [{ ticket, service: "general", status: "checked_in" }] : [] }).catch(() => {});
+    });
+    await page.goto(`${baseURL}/queue-display`);
+    await page.getByText(ticket).waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    await page.getByRole("alert").filter({ hasText: "Queue unavailable" }).waitFor();
+    assert.equal(await page.getByText(ticket).count(), 0);
+    await page.getByRole("button", { name: "Retry now" }).click();
+    await page.getByRole("alert").filter({ hasText: "Queue unavailable" }).waitFor();
+    assert.equal(requests, 1, "offline retries must not display a response before connectivity returns");
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await page.getByText("Loading the queue…").waitFor();
+    release();
+    await page.getByText("No tickets are waiting.").waitFor();
+    assert(requests >= 2);
+  } finally { await browser.close(); }
+});
+
 test("public queue hides identity and clears stale tickets on refresh failure", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch();
   try {
@@ -889,6 +937,24 @@ test("staff can offer a review and recover from a rejected receiver", { timeout:
   } finally { await browser.close(); }
 });
 
+test("unreadable follow-up recovery remains visible when the date changes", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(8_000);
+    await page.addInitScript(() => sessionStorage.setItem("vaidyantra.staff.followup.pending.v1", "{"));
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.goto(baseURL + "/staff/#follow-up");
+    const alert = page.getByRole("alert").filter({ hasText: "Saved follow-up recovery is unreadable" });
+    await alert.waitFor();
+    await page.getByLabel("Facility date").fill("2031-02-01");
+    assert.equal(await alert.isVisible(), true);
+    assert.equal(await page.getByRole("button", { name: "Load follow-up" }).isDisabled(), true);
+    assert.equal(await page.getByRole("button", { name: "Retry follow-up" }).count(), 0);
+  } finally { await browser.close(); }
+});
+
 test("follow-up rejects a malformed retry list and supports keyboard recovery", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch();
   try {
@@ -908,6 +974,29 @@ test("follow-up rejects a malformed retry list and supports keyboard recovery", 
     malformed = false;
     await page.getByRole("button", { name: "Load follow-up" }).focus();
     await page.keyboard.press("Enter");
+    await page.getByText("Contact attempts are recorded by staff after they reach out. This screen does not send messages or verify delivery.").waitFor();
+    await page.getByText("No contact retries.").waitFor();
+  } finally { await browser.close(); }
+});
+
+test("follow-up reports an unavailable template service and allows retry", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8_000);
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [] }));
+    await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
+    let unavailable = true;
+    await page.route("**/api/message-templates", route => unavailable ? route.fulfill({ status: 404 }) : route.fulfill({ json: [] }));
+    await page.goto(baseURL + "/staff/#follow-up");
+    await page.getByLabel("Facility date").fill("2031-02-01");
+    await page.getByRole("button", { name: "Load follow-up" }).click();
+    await page.getByRole("alert").getByText("Follow-up could not load. Check your session and selections, then retry.").waitFor();
+    assert.equal(await page.getByText("No contact retries.").count(), 0);
+    unavailable = false;
+    await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByText("No contact retries.").waitFor();
   } finally { await browser.close(); }
 });
@@ -957,7 +1046,10 @@ test("recovering a draft after changing date does not show it in the new context
     await page.getByLabel("Facility date").fill("2031-02-01");
     await page.getByRole("button", { name: "Load follow-up" }).click();
     await page.getByLabel("Delay message template").selectOption("1");
-    await page.getByRole("button", { name: "Prepare delay message" }).click();
+    const delayAction = page.getByRole("button", { name: "Prepare delay message" });
+    assert.match(await delayAction.getAttribute("aria-describedby"), /^delay-context-44$/);
+    assert.match(await page.locator("#delay-context-44").innerText(), /Demo Patient 0044.*Appointment 44/);
+    await delayAction.click();
     await page.getByRole("region", { name: "Unconfirmed follow-up" }).waitFor();
     await page.getByLabel("Facility date").fill("2031-02-02");
     await page.getByRole("button", { name: "Retry follow-up" }).click();
@@ -991,6 +1083,10 @@ test("staff can record another failed contact and later complete follow-up", { t
     await page.goto(baseURL + "/staff/#follow-up");
     await page.getByLabel("Facility date").fill("2031-02-01");
     await page.getByRole("button", { name: "Load follow-up" }).click();
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("button", { name: "Record another failed attempt" }).click();
+    assert.equal(attempts.length, 0);
+    page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Record another failed attempt" }).click();
     await page.getByText("Follow-up saved. Reload the list to see the current status.").waitFor();
     assert.deepEqual(attempts[0], { outcome: "retry", expectedId: 11 });
@@ -1100,6 +1196,10 @@ test("staff can begin follow-up for an affected visit without overwriting existi
     let contact;
     await page.route("**/api/appointments/47/notice-attempts", async route => { contact = route.request().postDataJSON(); await route.fulfill({ json: { id: 10 } }); });
     await page.getByRole("button", { name: "Load follow-up" }).click();
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("button", { name: "Needs assisted contact" }).click();
+    assert.equal(contact, undefined);
+    page.once("dialog", dialog => dialog.accept());
     const contactResponse = page.waitForResponse((result) => result.url().endsWith("/api/appointments/47/notice-attempts") && result.request().method() === "POST");
     await page.getByRole("button", { name: "Needs assisted contact" }).click();
     await contactResponse;
@@ -1175,6 +1275,34 @@ test("preparation messages reject incomplete scheduled visit records", { timeout
   } finally { await browser.close(); }
 });
 
+test("message template selectors stay disabled while a draft request is in flight", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  try {
+    const page = await browser.newPage();
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [] }));
+    await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
+    await page.route("**/api/message-templates", route => route.fulfill({ json: [{ id: 9, purpose: "preparation", body: "Bring documents." }, { id: 8, purpose: "delay", body: "Expect a delay." }] }));
+    await page.route("**/api/appointments?date=*", route => route.fulfill({ json: [{ id: 52, instance: "instance", alias: "Demo Patient 0052", service: "general", status: "scheduled" }] }));
+    await page.route("**/api/appointments/52/message-drafts", async route => { await gate; await route.fulfill({ json: { content: "Bring documents." } }); });
+    await page.goto(baseURL + "/staff/#follow-up");
+    await page.getByLabel("Facility date").fill("2031-02-01");
+    await page.getByRole("button", { name: "Load follow-up" }).click();
+    await page.getByLabel("Preparation message template").selectOption("9");
+    await page.getByRole("button", { name: "Load scheduled visits" }).click();
+    await page.getByRole("button", { name: "Prepare message", exact: true }).click();
+    await page.getByRole("status").getByText("Working on follow-up…").waitFor();
+    assert.equal(await page.getByLabel("Preparation message template").isDisabled(), true);
+    assert.equal(await page.getByLabel("Delay message template").isDisabled(), true);
+    release();
+    await page.getByText("This draft has not been sent.").waitFor();
+    assert.equal(await page.getByLabel("Preparation message template").isEnabled(), true);
+  } finally { release(); await browser.close(); }
+});
+
 test("staff can prepare a preparation message with a safe retry", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch();
   try {
@@ -1241,6 +1369,7 @@ test("staff queue admission retries with the same policy and instance", { timeou
     await page.route("**/api/appointments/51/queue", async route => { calls.push({ headers: route.request().headers(), body: route.request().postData() }); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { id: 1 } }); });
     await page.goto(baseURL + "/staff/#queue"); await page.getByRole("button", { name: "Load outpatient queue" }).click();
     await page.getByText("Queue priority follows the published staff policy. Payment does not determine priority.").waitFor();
+    await page.getByText("Admitting a scheduled visit also checks the patient in.").waitFor();
     await page.getByLabel("Queue action reason").fill("é".repeat(101));
     assert.equal(await page.getByRole("button", { name: /Admit .* to queue/ }).isDisabled(), true);
     await page.getByText("Reason is too long. Use at most 200 UTF-8 bytes.").waitFor();
@@ -1250,6 +1379,22 @@ test("staff queue admission retries with the same policy and instance", { timeou
     assert.equal(calls.length, 2); assert.equal(calls[0].body, calls[1].body); assert.equal(calls[0].headers["idempotency-key"], calls[1].headers["idempotency-key"]);
     assert.equal(calls[0].headers["demo-instance"], "instance"); assert.equal(calls[0].headers["x-csrf-token"], "csrf");
     assert.deepEqual(JSON.parse(calls[0].body), { policyVersion: 3, entryKind: "walk_in", priority: "expedited", reason: "Arrived", expectedId: 0 });
+  } finally { await browser.close(); }
+});
+
+test("staff queue refuses malformed saved recovery without sending it", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(8_000);
+    await page.addInitScript(() => sessionStorage.setItem("vaidyantra.staff.queue.pending.v1", JSON.stringify({ id: 51, instance: "instance", actor: "owner", key: "key", body: {} })));
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    let writes = 0;
+    await page.route("**/api/appointments/*/queue", route => { writes++; return route.abort(); });
+    await page.goto(baseURL + "/staff/#queue");
+    await page.getByRole("alert").filter({ hasText: "Saved queue recovery is unreadable" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Retry queue action" }).count(), 0);
+    assert.equal(writes, 0);
   } finally { await browser.close(); }
 });
 
@@ -1279,6 +1424,26 @@ test("staff queue does not show an empty list when appointment data is invalid",
     await page.getByRole("button", { name: "Load outpatient queue" }).click();
     await page.getByText("No active admitted visits.").waitFor();
     assert.equal(requests, 3);
+  } finally { await browser.close(); }
+});
+
+test("staff queue refuses an invalid facility date before requesting appointments", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8_000);
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/queue-policy", route => route.fulfill({ json: { version: 3, allowExpedited: true } }));
+    await page.route("**/api/outpatient-queue", route => route.fulfill({ json: [] }));
+    await page.route("**/api/scheduling-policy", route => route.fulfill({ json: { today: null } }));
+    let requests = 0;
+    await page.route("**/api/appointments?date=*", route => { requests++; return route.fulfill({ json: [] }); });
+    await page.goto(baseURL + "/staff/#queue");
+    await page.getByRole("button", { name: "Load outpatient queue" }).click();
+    await page.getByRole("alert").filter({ hasText: "Facility date is unavailable" }).waitFor();
+    assert.equal(requests, 0);
+    assert.equal(await page.getByText("No active admitted visits.").count(), 0);
   } finally { await browser.close(); }
 });
 
@@ -1349,7 +1514,8 @@ test("bulk absence drafts show each patient and keep unreadable receipts retryab
     await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [] }));
     await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
     await page.route("**/api/scheduling-providers?*", route => route.fulfill({ json: [{ provider: "general", service: "general" }] }));
-    await page.route("**/api/message-templates", route => route.fulfill({ json: [{ id: 7, purpose: "absence", body: "Clinician absent" }] }));
+    let absenceTemplateAvailable = false;
+    await page.route("**/api/message-templates", route => route.fulfill({ json: absenceTemplateAvailable ? [{ id: 7, purpose: "absence", body: "Clinician absent: " + "Please contact reception for a replacement appointment. ".repeat(2) }] : [] }));
     await page.route("**/api/appointments/affected?*", route => route.fulfill({ json: [
       { id: 61, instance: "instance", alias: "Demo Patient 0061", service: "general", status: "scheduled", absenceId: 9, latestDelayId: 0, latestNoticeId: 0 },
       { id: 62, instance: "instance", alias: "Demo Patient 0062", service: "general", status: "scheduled", absenceId: 9, latestDelayId: 0, latestNoticeId: 0 },
@@ -1364,11 +1530,16 @@ test("bulk absence drafts show each patient and keep unreadable receipts retryab
     await page.getByLabel("Facility date").fill("2031-02-01");
     await page.getByLabel("Provider for affected visits").selectOption("general");
     await page.getByRole("button", { name: "Load follow-up" }).click();
+    await page.getByText("No absence template is available. Ask a scheduling administrator to publish one.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Draft absence notices for all 2 affected visits" }).isDisabled(), true);
+    absenceTemplateAvailable = true;
+    await page.getByRole("button", { name: "Load follow-up" }).click();
+    assert.match(await page.getByLabel("Absence message template").locator('option[value="7"]').textContent(), /replacement appointment.*replacement appointment/);
     await page.getByLabel("Absence message template").selectOption("7");
     const button = page.getByRole("button", { name: "Draft absence notices for all 2 affected visits" });
     await button.click();
     await page.getByText("0 drafted, 1 already drafted, 1 failed. Nothing has been sent.").waitFor();
-    await page.getByText(/draft could not be read/).waitFor();
+    await page.getByText("Demo Patient 0062 · Appointment 62: draft could not be read; run the batch again to confirm").waitFor();
     await button.click();
     await page.getByText("0 drafted, 2 already drafted, 0 failed. Nothing has been sent.").waitFor();
     const drafts = page.getByRole("list", { name: "Prepared absence notices" });

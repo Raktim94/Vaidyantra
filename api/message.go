@@ -113,6 +113,7 @@ type messageDraft struct {
 }
 
 func (a app) createMessageDraft(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
 	key, instance := r.Header.Get("Idempotency-Key"), r.Header.Get("Demo-Instance")
 	var input struct {
@@ -276,6 +277,7 @@ func (a app) createMessageDraft(w http.ResponseWriter, r *http.Request) {
 	respond(w, 201, saved)
 }
 func (a app) messageDrafts(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
 	instance := r.Header.Get("Demo-Instance")
 	if err != nil || id < 1 || instance == "" {

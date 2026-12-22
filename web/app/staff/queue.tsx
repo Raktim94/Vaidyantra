@@ -30,6 +30,22 @@ function isQueueItem(value: unknown): value is QueueItem {
 
 type Visit = { id: number; instance: string; alias: string; service: string; status: string };
 type Intent = { id: number; instance: string; actor: string; key: string; body: { policyVersion: number; entryKind: string; priority: string; reason: string; expectedId: number } };
+function isIntent(value: unknown): value is Intent {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Record<string, unknown>;
+  if (!item.body || typeof item.body !== "object") return false;
+  const body = item.body as Record<string, unknown>;
+  return Number.isSafeInteger(item.id) && (item.id as number) > 0 &&
+    typeof item.instance === "string" && item.instance.length > 0 &&
+    typeof item.actor === "string" && item.actor.length > 0 &&
+    typeof item.key === "string" && item.key.length > 0 &&
+    Number.isSafeInteger(body.policyVersion) && (body.policyVersion as number) > 0 &&
+    (body.entryKind === "scheduled" || body.entryKind === "walk_in") &&
+    (body.priority === "routine" || body.priority === "expedited") &&
+    typeof body.reason === "string" && body.reason.trim().length > 0 &&
+    new TextEncoder().encode(body.reason.trim()).length <= 200 &&
+    Number.isSafeInteger(body.expectedId) && (body.expectedId as number) >= 0;
+}
 const recoveryKey = "vaidyantra.staff.queue.pending.v1";
 export function QueueWorkspace({ actor, role, csrf, onExpired }: { actor: string; role: string; csrf: string; onExpired: () => void }) {
   const { demo } = useSite();
@@ -54,7 +70,7 @@ export function QueueWorkspace({ actor, role, csrf, onExpired }: { actor: string
   const [ready, setReady] = useState(false);
   const [recoveryError, setRecoveryError] = useState("");
   const [rejected, setRejected] = useState(false);
-  useEffect(() => { try { const raw = sessionStorage.getItem(recoveryKey); if (raw) { const item = JSON.parse(raw) as Intent; if (!item.id || !item.instance || !item.actor || !item.key || !item.body) throw new Error(); setPending(item); } setReady(true); } catch { setRecoveryError("Saved queue recovery is unreadable. Keep this tab and contact support."); } }, []);
+  useEffect(() => { try { const raw = sessionStorage.getItem(recoveryKey); if (raw) { const item: unknown = JSON.parse(raw); if (!isIntent(item)) throw new Error(); setPending(item); } setReady(true); } catch { setRecoveryError("Saved queue recovery is unreadable. Keep this tab and contact support."); } }, []);
   const [items, setItems] = useState<QueueItem[]>([]);
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [error, setError] = useState("");
@@ -70,11 +86,12 @@ export function QueueWorkspace({ actor, role, csrf, onExpired }: { actor: string
       if (schedule.status === 401) { onExpired(); return; }
       if (!schedule.ok) throw new Error("Facility date is unavailable.");
       const { today } = await schedule.json();
+      if (typeof today !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new Error("Facility date is unavailable.");
       const list = await fetch(`/api/appointments?date=${encodeURIComponent(today)}${selectedDepartment ? `&department=${encodeURIComponent(selectedDepartment)}` : ""}`, { cache: "no-store" });
       if (list.status === 401) { onExpired(); return; }
       if (!list.ok) throw new Error("Today's appointments are unavailable.");
       const appointments: unknown = await list.json();
-      if (!current || typeof current.version !== "number" || typeof current.allowExpedited !== "boolean" ||
+      if (!current || !Number.isSafeInteger(current.version) || current.version < 0 || typeof current.allowExpedited !== "boolean" ||
           !Array.isArray(queue) || !queue.every(isQueueItem) || !Array.isArray(appointments) || !appointments.every(isVisit) || typeof today !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(today)) {
         throw new Error("Queue information is incomplete. Retry loading the queue.");
       }
@@ -111,7 +128,7 @@ export function QueueWorkspace({ actor, role, csrf, onExpired }: { actor: string
     {pending && <div role="region" aria-label={t("Unconfirmed queue action")}><p>{t("Retry the original action to confirm its result. Keep this tab open.")}</p><button disabled={busy} onClick={() => void send(pending)}>{t("Retry queue action")}</button>{rejected && <><p>{t("Refresh the queue and check the current entry before clearing this request; an earlier attempt may have succeeded.")}</p><button disabled={busy} onClick={() => { if (!window.confirm(t("Have you checked the queue and want to clear this request?"))) return; try { sessionStorage.removeItem(recoveryKey); setPending(null); setRejected(false); } catch { setError("Could not clear saved recovery information."); } }}>{t("Clear checked queue request")}</button></>}</div>}
     {policy && <><p>{policy.version ? `${t("Policy")} ${policy.version} · ${policy.allowExpedited ? t("Expedited and routine") : t("Routine only")}` : t("No outpatient queue policy has been published.")}</p>
       {policy.version > 0 && <p>Queue priority follows the published staff policy. Payment does not determine priority.</p>}
-      {(role === "receptionist" || role === "identity_steward") && policy.version > 0 && <><label>{t("Queue action reason")} <input value={reason} maxLength={200} aria-describedby="queue-reason-help" aria-invalid={reasonBytes > 200} onChange={(event) => setReason(event.target.value)} /></label><p id="queue-reason-help">{reasonBytes > 200 ? "Reason is too long. Use at most 200 UTF-8 bytes." : "Required; maximum 200 UTF-8 bytes."}</p><label>{t("Visit kind")} <select value={kind} onChange={(event) => setKind(event.target.value)}><option value="scheduled">{t("Scheduled")}</option><option value="walk_in">{t("Walk-in")}</option></select></label><label>{t("Queue priority")} <select value={priority} onChange={(event) => setPriority(event.target.value)}><option value="routine">{t("Routine")}</option>{policy.allowExpedited && <option value="expedited">{t("Expedited")}</option>}</select></label><h3>{t("Today's appointments")}</h3>{visits.some((visit) => ["scheduled", "checked_in", "late"].includes(visit.status) && !items.some((item) => item.appointment.id === visit.id)) ? <ul>{visits.filter((visit) => ["scheduled", "checked_in", "late"].includes(visit.status) && !items.some((item) => item.appointment.id === visit.id)).map((visit) => <li key={visit.id}>{patientLabel(visit)} · {visit.service} · {visit.status}<button aria-label={`Admit ${patientLabel(visit)} to queue`} disabled={busy || !ready || Boolean(pending) || !validReason} onClick={() => start(visit, kind, priority, 0)}>{t("Admit to queue")}</button></li>)}</ul> : <p>No visits are waiting for queue admission.</p>}</>}
+      {(role === "receptionist" || role === "identity_steward") && policy.version > 0 && <><label>{t("Queue action reason")} <input value={reason} maxLength={200} aria-describedby="queue-reason-help" aria-invalid={reasonBytes > 200} onChange={(event) => setReason(event.target.value)} /></label><p id="queue-reason-help">{reasonBytes > 200 ? "Reason is too long. Use at most 200 UTF-8 bytes." : "Required; maximum 200 UTF-8 bytes."}</p><label>{t("Visit kind")} <select value={kind} onChange={(event) => setKind(event.target.value)}><option value="scheduled">{t("Scheduled")}</option><option value="walk_in">{t("Walk-in")}</option></select></label><label>{t("Queue priority")} <select value={priority} onChange={(event) => setPriority(event.target.value)}><option value="routine">{t("Routine")}</option>{policy.allowExpedited && <option value="expedited">{t("Expedited")}</option>}</select></label><h3>{t("Today's appointments")}</h3><p>Admitting a scheduled visit also checks the patient in.</p>{visits.some((visit) => ["scheduled", "checked_in", "late"].includes(visit.status) && !items.some((item) => item.appointment.id === visit.id)) ? <ul>{visits.filter((visit) => ["scheduled", "checked_in", "late"].includes(visit.status) && !items.some((item) => item.appointment.id === visit.id)).map((visit) => <li key={visit.id}>{patientLabel(visit)} · {visit.service} · {visit.status}<button aria-label={`Admit ${patientLabel(visit)} to queue`} disabled={busy || !ready || Boolean(pending) || !validReason} onClick={() => start(visit, kind, priority, 0)}>{t("Admit to queue")}</button></li>)}</ul> : <p>No visits are waiting for queue admission.</p>}</>}
       {items.length ? <ol>{items.map((item) => <li key={item.appointment.id}><strong>{patientLabel(item.appointment)}</strong> · {item.appointment.service} · {item.action.entryKind.replaceAll("_", " ")} · {t(item.action.priority)} · {t("ticket")} {item.action.ticket}<button aria-label={`Print queue ticket for ${patientLabel(item.appointment)}`} className="secondary" disabled={busy} onClick={() => setSlip({ ticket: item.action.ticket, service: item.appointment.service, date: facilityDate })}>{t("Print queue ticket")}</button>{(role === "receptionist" || role === "identity_steward") && <><button aria-label={`Set ${patientLabel(item.appointment)} to routine priority`} disabled={busy || !ready || Boolean(pending) || !validReason} onClick={() => start(item.appointment, item.action.entryKind, "routine", item.action.id)}>{t("Set routine")}</button>{policy.allowExpedited && <button aria-label={`Set ${patientLabel(item.appointment)} to expedited priority`} disabled={busy || !ready || Boolean(pending) || !validReason} onClick={() => start(item.appointment, item.action.entryKind, "expedited", item.action.id)}>{t("Set expedited")}</button>}</>}</li>)}</ol> : <p>{t("No active admitted visits.")}</p>}</>}
   </section>;
 }
