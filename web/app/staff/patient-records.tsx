@@ -2,6 +2,7 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { Register } from "./register";
+import { Attachments } from "./attachments";
 import { useT } from "../i18n";
 
 import { patientLabel, patientSearch, type Patient } from "../front-desk/model";
@@ -131,6 +132,7 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
     {!patient && patients.length > 0 && <ul>{patients.map((item) => <li key={item.id}>{patientLabel(item)} <button className="secondary" disabled={busy} onClick={() => void choose(item)}>{t("Open record")}</button></li>)}</ul>}
     {patient && <>
       <h3>{patientLabel(patient)}</h3>
+      <Attachments key={patient.id} patientId={patient.id} instance={instance} csrf={csrf} canWrite={canWrite} onExpired={onExpired} />
       <h4>{t("Birth date")}</h4>
       <p>{latestBirth ? `Recorded: ${latestBirth}` : "No birth date recorded."}</p>
       {canWrite && <form onSubmit={(event) => { event.preventDefault(); void submit(`/api/patients/${patient.id}/birth-date`, { birthDate, reason: birthReason.trim(), expectedPrior: latestBirth }, "Birth date recorded.", () => { setBirthDate(""); setBirthReason(""); }); }}>

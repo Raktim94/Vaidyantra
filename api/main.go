@@ -81,10 +81,13 @@ var waitlistSchema string
 //go:embed wristband_schema.sql
 var wristbandSchema string
 
+//go:embed attachments_schema.sql
+var attachmentsSchema string
+
 //go:embed bed_schema.sql
 var bedSchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema + "\n" + bedSchema
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema + "\n" + bedSchema + "\n" + attachmentsSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -186,6 +189,12 @@ func (a app) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/departments", a.requireStaff(receptionRead, a.activeDepartments))
 	mux.HandleFunc("GET /api/operations/departments", a.requireStaff(operationsRead, a.departmentDashboard))
 	mux.HandleFunc("GET /api/operations/recorded-arrivals", a.requireStaff(operationsRead, a.recordedArrivals))
+	mux.HandleFunc("GET /api/patients/{id}/attachments", a.attachmentAuth(receptionRead, a.listAttachments))
+	mux.HandleFunc("POST /api/patients/{id}/attachments", a.attachmentAuth(receptionWrite, a.uploadAttachment))
+	mux.HandleFunc("GET /api/attachments/{id}/download", a.attachmentAuth(receptionRead, a.downloadAttachment))
+	mux.HandleFunc("POST /api/attachments/{id}/grants", a.attachmentAuth(receptionWrite, a.createAttachmentGrant))
+	mux.HandleFunc("POST /api/attachments/{id}/revoke", a.attachmentAuth(receptionWrite, a.revokeAttachment))
+	mux.HandleFunc("POST /api/attachment-grants/{id}/revoke", a.attachmentAuth(receptionWrite, a.revokeAttachmentGrant))
 	mux.HandleFunc("GET /api/patients", a.requireStaff(receptionRead, a.patients))
 	mux.HandleFunc("POST /api/ai/intake-assist", a.requireStaff(receptionRead, a.intakeAssist))
 	mux.HandleFunc("POST /api/ai/daily-briefing", a.requireStaff(receptionRead, a.dailyBriefing))
