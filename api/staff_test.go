@@ -545,3 +545,23 @@ func TestPasswordChangeRequirementBlocksGovernedWrites(t *testing.T) {
 		t.Fatal("receptionist should be able to write after changing password")
 	}
 }
+
+// The password reset gate applies to every role and every operational permission,
+// including reads; otherwise a newly reset account could bypass the change.
+func TestPasswordChangeGateAcrossRoles(t *testing.T) {
+	roles := []string{"facility_admin", "receptionist", "reception_viewer", "doctor", "nurse", "bed_manager", "housekeeping", "pharmacist", "lab_technician", "identity_steward", "stores_manager", "stores_viewer", "scheduling_admin"}
+	permissions := []permission{receptionRead, receptionWrite, visitProgress, nursingHandoffs, facilityClockRead, scheduleRead, schedulePublish, identityResolve, inventoryRead, inventoryWrite, clinicalRead, clinicalWrite, labRead, labOrder, labResult, pharmacyRead, staffManage, bedRead, bedManage, bedWard, bedClean, operationsRead}
+	for _, role := range roles {
+		t.Run(role, func(t *testing.T) {
+			p := staffPrincipal{Role: role, MustChangePassword: true}
+			if !p.mayUsePermission(staffSelf) {
+				t.Fatal("account access required to change password")
+			}
+			for _, permission := range permissions {
+				if p.mayUsePermission(permission) {
+					t.Errorf("password change gate allowed %s", permission)
+				}
+			}
+		})
+	}
+}
