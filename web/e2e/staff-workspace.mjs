@@ -113,7 +113,17 @@ test("a signed-in receptionist can use the front desk for the daily flow", { tim
     await page.getByRole("button", { name: "Book appointment" }).click();
     await page.getByRole("link", { name: "Reschedule this appointment" }).click();
     await page.getByText("Find a replacement time for Demo Patient 5521").click();
+    const availability = "**/api/availability?*";
+    const noReplacement = route => route.fulfill({ json: [{ localTime: "09:00", policyVersion: 1, available: false, reason: "Full" }] });
+    await page.route(availability, noReplacement);
+    await page.getByLabel("Replacement date").fill("2031-04-08");
+    await page.getByRole("button", { name: "Find times" }).click();
+    const noTimes = page.getByRole("status").filter({ hasText: "No replacement times are available for this date." });
+    await noTimes.waitFor();
+    assert.equal(await page.getByRole("button", { name: "Move appointment" }).isDisabled(), true);
+    await page.unroute(availability, noReplacement);
     await page.getByLabel("Replacement date").fill("2031-04-07");
+    assert.equal(await noTimes.count(), 0, "changing the date clears the prior result");
     await page.getByRole("button", { name: "Find times" }).click();
     await page.getByLabel("Replacement time").selectOption("09:00");
     page.once("dialog", dialog => dialog.accept());

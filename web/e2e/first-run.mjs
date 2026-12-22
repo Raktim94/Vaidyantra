@@ -129,7 +129,15 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     // A patient creates an account, adds a dependent and asks for a visit; reception answers it.
     const patientContext = await browser.newContext();
     const patientPage = await patientContext.newPage();
+    const accountRead = "**/api/customer/me";
+    const failAccountRead = route => route.fulfill({ status: 503, json: { error: "Synthetic outage" } });
+    await patientPage.route(accountRead, failAccountRead);
     await patientPage.goto(new URL("/account/", page.url()).href);
+    await patientPage.getByRole("alert").filter({ hasText: "We could not check your account." }).waitFor();
+    assert.equal(await patientPage.getByRole("heading", { name: "Sign in", exact: true }).count(), 0, "an unavailable account is not signed out");
+    await patientPage.unroute(accountRead, failAccountRead);
+    await patientPage.getByRole("button", { name: "Retry", exact: true }).click();
+    await patientPage.getByRole("heading", { name: "Sign in", exact: true }).waitFor();
     await patientPage.getByRole("button", { name: "New here? Create an account" }).click();
     await patientPage.getByLabel("Your name").fill("Nila Roy");
     await patientPage.getByLabel("Email").fill("nila@example.test");
