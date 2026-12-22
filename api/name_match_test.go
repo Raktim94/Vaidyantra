@@ -16,6 +16,9 @@ func TestNameMatchRequiresReview(t *testing.T) {
 		{"Asha Rao", "Ravi Rao", false, false},
 		{"", "Asha Rao", true, false},
 		{"Al", "Bo", false, false},
+		{"Amir", "A mir", false, true},
+		{"Amir", "A mri", false, true},
+		{"Amir", "A mrx", false, false},
 	}
 	for _, tt := range tests {
 		if got := nameMatch(tt.a, tt.b, tt.sameBirth); got != tt.want {

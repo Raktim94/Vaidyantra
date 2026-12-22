@@ -49,6 +49,7 @@ func similarNameKeys(l, r string) bool {
 		return false
 	}
 	prev := make([]int, len(b)+1)
+	var prevPrev []int
 	for j := range prev {
 		prev[j] = j
 	}
@@ -61,7 +62,11 @@ func similarNameKeys(l, r string) bool {
 				cost = 1
 			}
 			next[j+1] = min(prev[j+1]+1, next[j]+1, prev[j]+cost)
+			if i > 0 && j > 0 && a[i] == b[j-1] && a[i-1] == b[j] {
+				next[j+1] = min(next[j+1], prevPrev[j-1]+1)
+			}
 		}
+		prevPrev = prev
 		prev = next
 	}
 	return prev[len(b)] <= limit
