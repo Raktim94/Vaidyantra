@@ -30,6 +30,10 @@ func (a app) recordNoticeAttempt(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
+	if input.ExpectedID != nil && *input.ExpectedID < 0 {
+		problem(w, 400, "Select a valid contact follow-up version.")
+		return
+	}
 	switch input.Outcome {
 	case "contacted", "retry", "assisted_contact":
 	default:

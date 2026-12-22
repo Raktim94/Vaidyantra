@@ -188,7 +188,20 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 	if list := call("GET", "/api/cancellation-reviews", "", reception, "", 200); !strings.Contains(list, `"escalationWorkState":"acknowledged"`) || !strings.Contains(list, `"ownerId":"`+receipt.RequesterID+`"`) || !strings.Contains(list, `"receiverId":"`+receiverID+`"`) {
 		t.Fatalf("acknowledgment changed ownership or offer: %s", list)
 	}
+	summary := func() map[string]int {
+		t.Helper()
+		var counts map[string]int
+		body := call("GET", "/api/scheduling/cancellation-summary", "", admin, "", 200)
+		if err := json.Unmarshal([]byte(body), &counts); err != nil {
+			t.Fatalf("invalid cancellation summary %s: %v", body, err)
+		}
+		return counts
+	}
+	beforeAcceptance := summary()
 	accepted := call("POST", action, `{"action":"accepted","detail":"Accepted","expectedRevision":6}`, receiver, "accept", 201)
+	if after := summary(); after["open"] != beforeAcceptance["open"] || after["overdue"] != beforeAcceptance["overdue"] {
+		t.Fatalf("accepting an unresolved review changed summary: before %v after %v", beforeAcceptance, after)
+	}
 	call("POST", action, `{"action":"resolved","detail":"Reviewed","expectedRevision":7}`, reception, "bad-resolve", 403)
 	// Two decisions from the same view must not both commit.
 	results := make(chan int, 2)
@@ -208,6 +221,9 @@ func checkCancellationReview(t *testing.T, ctx context.Context, db *pgxpool.Pool
 	firstCode, secondCode := <-results, <-results
 	if !((firstCode == 201 && secondCode == 409) || (firstCode == 409 && secondCode == 201)) {
 		t.Fatalf("concurrent actions returned %d and %d", firstCode, secondCode)
+	}
+	if after := summary(); after["open"] != beforeAcceptance["open"]-1 {
+		t.Fatalf("resolving review did not reduce open summary: before %v after %v", beforeAcceptance, after)
 	}
 	if replay := call("POST", action, `{"action":"accepted","detail":"Accepted","expectedRevision":6}`, receiver, "accept", 200); replay != accepted {
 		t.Fatal("action receipt changed after resolution")

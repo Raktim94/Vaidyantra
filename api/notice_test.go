@@ -30,6 +30,7 @@ func checkNoticeAttempts(t *testing.T, ctx context.Context, staff app, reception
 	path := fmt.Sprintf("/api/appointments/%d/notice-attempts", original)
 	const queue = "/api/appointments/notice-retries?date=2031-02-01"
 	const assisted = `{"outcome":"assisted_contact"}`
+	request("POST", path, `{"outcome":"retry","expectedId":-1}`, reception, "negative-version", 400)
 	request("POST", path, assisted, admin, "first", 403)
 	saved := request("POST", path, assisted, reception, "first", 201)
 	if replay := request("POST", path, assisted, reception, "first", 200); replay != saved {
@@ -52,6 +53,13 @@ func checkNoticeAttempts(t *testing.T, ctx context.Context, staff app, reception
 	request("POST", path, fmt.Sprintf(`{"outcome":"contacted","expectedId":%d}`, prior.ID), reception, "stale-notice", 409)
 	guarded := fmt.Sprintf(`{"outcome":"retry","expectedId":%d}`, current.ID)
 	receipt := request("POST", path, guarded, reception, "guarded-notice", 201)
+	var retried noticeAttempt
+	if err := json.Unmarshal([]byte(receipt), &retried); err != nil || retried.ID == current.ID || retried.Outcome != "retry" {
+		t.Fatalf("another failed attempt must create a new retry: %s (%v)", receipt, err)
+	}
+	if pending = request("GET", queue, "", reception, "", 200); !strings.Contains(pending, fmt.Sprintf(`"id":%d`, retried.ID)) {
+		t.Fatalf("latest failed attempt is not actionable: %s", pending)
+	}
 	request("POST", path, `{"outcome":"retry"}`, reception, "later-notice", 201)
 	if replay := request("POST", path, guarded, reception, "guarded-notice", 200); replay != receipt {
 		t.Fatal("guarded notice replay changed")

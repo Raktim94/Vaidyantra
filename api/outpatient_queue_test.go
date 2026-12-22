@@ -81,6 +81,7 @@ func checkOutpatientQueue(t *testing.T, ctx context.Context, db *pgxpool.Pool, s
 	intent := func(kind, priority string, version int) string {
 		return fmt.Sprintf(`{"policyVersion":%d,"entryKind":%q,"priority":%q,"reason":"Synthetic reception decision"}`, version, kind, priority)
 	}
+	call("POST", path(ids[0]), fmt.Sprintf(`{"policyVersion":%d,"entryKind":"scheduled","priority":"routine","reason":%q}`, p.Version, strings.Repeat("é", 101)), reception, "q-long-reason", 400)
 	call("POST", path(ids[0]), intent("scheduled", "routine", p.Version), admin, "q-a", 403)
 	call("POST", path(ids[0]), intent("scheduled", "expedited", p.Version), reception, "q-a", 409)
 	first := call("POST", path(ids[0]), intent("scheduled", "routine", p.Version), reception, "q-a", 201)
@@ -91,6 +92,14 @@ func checkOutpatientQueue(t *testing.T, ctx context.Context, db *pgxpool.Pool, s
 	}
 	call("POST", path(ids[1]), intent("walk_in", "routine", p.Version), reception, "q-b", 201)
 	call("POST", path(ids[1]), intent("walk_in", "expedited", p.Version), reception, "q-c", 409)
+	// Neither a privileged non-reception role nor a payment field can override
+	// the published policy for a walk-in, even during reprioritization.
+	call("POST", path(ids[1]), intent("walk_in", "expedited", p.Version), admin, "q-admin-priority", 403)
+	call("POST", path(ids[1]), fmt.Sprintf(`{"policyVersion":%d,"entryKind":"walk_in","priority":"expedited","reason":"Synthetic decision","payment":999}`, p.Version), reception, "q-walk-in-payment", 400)
+	var initialActions int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM outpatient_queue_actions WHERE appointment_id=$1`, ids[1]).Scan(&initialActions); err != nil || initialActions != 1 {
+		t.Fatalf("unauthorized or payment-based change altered walk-in history: %d %v", initialActions, err)
+	}
 	call("POST", policyPath, `{"allowExpedited":true,"reason":"Synthetic expedited queue"}`, admin, "q-policy-2", 409)
 	if replay := call("POST", path(ids[0]), intent("scheduled", "routine", p.Version), reception, "q-a", 200); replay != first {
 		t.Fatal("admission replay changed")
@@ -206,7 +215,7 @@ func checkOutpatientQueue(t *testing.T, ctx context.Context, db *pgxpool.Pool, s
 		t.Fatalf("FIFO admission time changed on reprioritization: %v", rows)
 	}
 	// Strict request parsing rejects attempts to add a payment-based priority.
-	call("POST", path(ids[0]), `{"payment":999}`, reception, "q-payment", 400)
+	call("POST", path(ids[0]), fmt.Sprintf(`{"policyVersion":%d,"entryKind":"scheduled","priority":"expedited","reason":"Synthetic decision","payment":999}`, p.Version), reception, "q-payment", 400)
 	var count int
 	if err := db.QueryRow(ctx, `SELECT count(*) FROM outpatient_queue_actions WHERE appointment_id=$1`, ids[1]).Scan(&count); err != nil || count != 2 {
 		t.Fatalf("history changed: %d %v", count, err)

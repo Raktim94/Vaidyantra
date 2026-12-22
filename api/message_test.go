@@ -123,6 +123,19 @@ func checkMessageDrafts(t *testing.T, ctx context.Context, db *pgxpool.Pool, sta
 		t.Fatal(err)
 	}
 	call("GET", path+"/message-drafts", "", "", "", 401)
+	for _, tc := range []struct {
+		instance string
+		status   int
+	}{{"", 400}, {"00000000-0000-0000-0000-000000000000", 409}} {
+		r := httptest.NewRequest("GET", path+"/message-drafts", nil).WithContext(ctx)
+		r.AddCookie(staffSessionCookie(reception))
+		r.Header.Set("Demo-Instance", tc.instance)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != tc.status || strings.Contains(w.Body.String(), "approximately 25 minutes") {
+			t.Fatalf("draft read with instance %q returned %d: %s", tc.instance, w.Code, w.Body)
+		}
+	}
 	if rows := call("GET", path+"/message-drafts", "", reception, "", 200); !strings.Contains(rows, "approximately 25 minutes") {
 		t.Fatalf("missing draft: %s", rows)
 	}
@@ -249,6 +262,20 @@ func checkProviderAbsence(t *testing.T, ctx context.Context, db *pgxpool.Pool, s
 	}
 	if replay := call("POST", path, with, reception, "absence-draft", 200); replay != created {
 		t.Fatal("absence draft changed on retry")
+	}
+	call("GET", path, "", "", "", 401)
+	var savedDrafts []messageDraft
+	if err := json.Unmarshal([]byte(call("GET", path, "", reception, "", 200)), &savedDrafts); err != nil {
+		t.Fatalf("decode saved absence drafts: %v", err)
+	}
+	found := false
+	for _, draft := range savedDrafts {
+		if draft.AppointmentID == int64(affected[0].ID) && draft.AbsenceID != nil && *draft.AbsenceID == absence.ID && draft.Content == "Your clinician cannot see you that day. Reception will help you rebook." {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("saved absence draft unavailable for review")
 	}
 	call("POST", path, fmt.Sprintf(`{"templateId":%d,"absenceId":%d}`, tmpl.ID, absence.ID+1000), reception, "absence-draft", 409)
 

@@ -277,11 +277,21 @@ func (a app) createMessageDraft(w http.ResponseWriter, r *http.Request) {
 }
 func (a app) messageDrafts(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
-	if err != nil || id < 1 {
-		problem(w, 400, "Select an appointment.")
+	instance := r.Header.Get("Demo-Instance")
+	if err != nil || id < 1 || instance == "" {
+		problem(w, 400, "Select an appointment from the current database.")
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT m.id,m.appointment_id,m.template_id,m.delay_id,m.absence_id,m.content,m.created_at FROM reception_message_drafts m JOIN demo_instance d ON d.id=m.instance_id WHERE m.appointment_id=$1 ORDER BY m.id DESC LIMIT 100`, id)
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	defer tx.Rollback(r.Context())
+	if !checkDemoInstance(w, r, tx, instance) {
+		return
+	}
+	rows, err := tx.Query(r.Context(), `SELECT m.id,m.appointment_id,m.template_id,m.delay_id,m.absence_id,m.content,m.created_at FROM reception_message_drafts m JOIN demo_instance d ON d.id=m.instance_id WHERE m.appointment_id=$1 ORDER BY m.id DESC LIMIT 100`, id)
 	if err != nil {
 		databaseError(w, err)
 		return

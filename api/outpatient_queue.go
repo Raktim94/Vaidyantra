@@ -287,6 +287,42 @@ func (a app) renderOutpatientQueue(w http.ResponseWriter, r *http.Request, priva
 	if !ok {
 		return
 	}
+	if !private {
+		// Keep patient and staff data out of the public query entirely, not
+		// merely out of its JSON representation.
+		rows, err := a.db.Query(r.Context(), `SELECT q.ticket::text,a.service,a.status FROM outpatient_queue_entries q
+ JOIN appointments a ON a.id=q.appointment_id
+ JOIN LATERAL (SELECT priority FROM outpatient_queue_actions WHERE appointment_id=a.id ORDER BY id DESC LIMIT 1) last ON true
+ WHERE a.status IN ('checked_in','late') AND a.starts_at >= $1 AND a.starts_at < $2
+ AND ($3::bigint = -1 OR ($3 = 0 AND a.department_id IS NULL) OR a.department_id = $3)
+ AND ($4::text = '' OR EXISTS (SELECT 1 FROM staff_grants g WHERE g.id::text=$4 AND g.active AND g.department_id IS NOT DISTINCT FROM a.department_id))
+ ORDER BY CASE last.priority WHEN 'expedited' THEN 0 ELSE 1 END,q.entered_at,a.id`, day, day.AddDate(0, 0, 1), department, doctorScope(r))
+		if err != nil {
+			databaseError(w, err)
+			return
+		}
+		defer rows.Close()
+		type publicTicket struct {
+			Ticket  string `json:"ticket"`
+			Service string `json:"service"`
+			Status  string `json:"status"`
+		}
+		result := []publicTicket{}
+		for rows.Next() {
+			var item publicTicket
+			if err := rows.Scan(&item.Ticket, &item.Service, &item.Status); err != nil {
+				databaseError(w, err)
+				return
+			}
+			result = append(result, item)
+		}
+		if err := rows.Err(); err != nil {
+			databaseError(w, err)
+			return
+		}
+		respond(w, 200, result)
+		return
+	}
 	rows, err := a.db.Query(r.Context(), `SELECT q.ticket::text,a.service,a.status,a.id,d.id::text,p.alias,a.starts_at,CASE WHEN $3 THEN p.full_name END,last.id,last.policy_version,last.entry_kind,last.priority,last.reason,last.recorded_at FROM outpatient_queue_entries q
  JOIN appointments a ON a.id=q.appointment_id JOIN patients p ON p.id=a.patient_id CROSS JOIN demo_instance d
  JOIN LATERAL (SELECT id,policy_version,entry_kind,priority,reason,recorded_at FROM outpatient_queue_actions WHERE appointment_id=a.id ORDER BY id DESC LIMIT 1) last ON true
@@ -299,16 +335,10 @@ func (a app) renderOutpatientQueue(w http.ResponseWriter, r *http.Request, priva
 		return
 	}
 	defer rows.Close()
-	type publicTicket struct {
-		Ticket  string `json:"ticket"`
-		Service string `json:"service"`
-		Status  string `json:"status"`
-	}
 	type privateTicket struct {
 		Appointment appointment `json:"appointment"`
 		Action      queueAction `json:"action"`
 	}
-	publicRows := []publicTicket{}
 	privateRows := []privateTicket{}
 	for rows.Next() {
 		var item privateTicket
@@ -319,15 +349,10 @@ func (a app) renderOutpatientQueue(w http.ResponseWriter, r *http.Request, priva
 			return
 		}
 		privateRows = append(privateRows, item)
-		publicRows = append(publicRows, publicTicket{ac.Ticket, ap.Service, ap.Status})
 	}
 	if err := rows.Err(); err != nil {
 		databaseError(w, err)
 		return
 	}
-	if private {
-		respond(w, 200, privateRows)
-	} else {
-		respond(w, 200, publicRows)
-	}
+	respond(w, 200, privateRows)
 }

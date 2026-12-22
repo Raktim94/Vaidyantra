@@ -32,7 +32,7 @@ function Stat({ title, value, tone = "", note }: { title: string; value: number 
 
 // A read-only summary built from the same server endpoints the other tabs use.
 // A section that fails to load shows an en dash rather than blocking the rest.
-export function Overview({ role, csrf, reviews, onExpired, onOpen }: { role: string; csrf: string; reviews: Review[]; onExpired: () => void; onOpen: (tab: string) => void }) {
+export function Overview({ role, csrf, reviews, onExpired, onOpen, active }: { role: string; csrf: string; reviews: Review[]; onExpired: () => void; onOpen: (tab: string) => void; active: boolean }) {
   const { demo } = useSite();
   const { t } = useT();
   const [data, setData] = useState<Data | null>(null);
@@ -58,7 +58,7 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen }: { role: str
     } catch (failure) { if (!(failure instanceof Error && failure.message === "expired")) setError(t("Some summary figures could not be loaded.")); }
     finally { setBusy(false); }
   }
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { if (active) void load(); }, [active]);
 
   const counts = new Map<string, number>();
   data?.visits?.forEach((visit) => counts.set(visit.status, (counts.get(visit.status) ?? 0) + 1));
@@ -72,7 +72,7 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen }: { role: str
 
   return <section aria-labelledby="overview-heading">
     <div className="overview-head"><div><h2 id="overview-heading">{t("Overview")}</h2><p>{data?.today ? `${t("Facility date")} ${data.today}${demo ? ` · ${t("Synthetic single facility")}` : ""}` : demo ? t("Synthetic single facility") : ""}</p></div>
-      <button className="secondary" disabled={busy} onClick={() => void load()}>{busy ? t("Refreshing…") : t("Refresh figures")}</button></div>
+      <button className="secondary" disabled={busy} onClick={() => void load()}>{role === "scheduling_admin" ? (busy ? t("Refreshing facility date…") : t("Refresh facility date")) : (busy ? t("Refreshing…") : t("Refresh figures"))}</button></div>
     {error && <p role="alert" className="error">{error}</p>}
     {busy && !data && <p role="status">{t("Loading overview…")}</p>}
     {data && reception && (!data.visits || data.queue === null || (canManageTasks && !data.tasks)) &&

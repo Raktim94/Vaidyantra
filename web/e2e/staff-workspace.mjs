@@ -41,7 +41,19 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     const schedulingOverview = page.getByRole("tabpanel", { name: "Overview", exact: true });
     await schedulingOverview.getByText("Scheduling overview").waitFor();
     await summaryResponse;
+    assert.equal(await schedulingOverview.getByRole("button", { name: "Refresh facility date", exact: true }).count(), 1);
+    assert.equal(await schedulingOverview.getByRole("button", { name: "Refresh figures", exact: true }).count(), 1);
     assert.equal(await schedulingOverview.getByRole("alert").count(), 0);
+    // A network failure must not leave stale figures looking current.
+    await page.route("**/api/scheduling/cancellation-summary", route => route.abort());
+    await schedulingOverview.getByRole("button", { name: "Refresh figures" }).click();
+    await schedulingOverview.getByRole("alert").waitFor();
+    const reviewCard = schedulingOverview.locator(".stat-card").filter({ hasText: "Open cancellation reviews" });
+    assert.equal(await reviewCard.locator("strong").textContent(), "–");
+    await page.unroute("**/api/scheduling/cancellation-summary");
+    await schedulingOverview.getByRole("button", { name: "Refresh figures" }).click();
+    await schedulingOverview.getByRole("alert").waitFor({ state: "hidden" });
+    await page.waitForFunction(() => [...document.querySelectorAll(".stat-card")].some(card => card.textContent.includes("Open cancellation reviews") && /^\d+$/.test(card.querySelector("strong")?.textContent ?? "")));
     assert.equal((await page.request.get(`${baseURL}/api/cancellation-reviews`)).status(), 403);
     await openTab(page, "Policy and absences");
     await page.getByLabel("Purpose").selectOption("absence");
@@ -77,6 +89,10 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     await row.getByRole("button", { name: "Draft absence notice" }).click();
     await page.getByText("Your clinician is away that day.").waitFor();
     await page.getByText("This draft has not been sent.").waitFor();
+    // A draft belongs to the selected context and must not remain visible
+    // when the receptionist switches to another facility date.
+    await page.getByRole("tabpanel", { name: "Follow-up" }).getByLabel("Facility date").fill("2031-03-04");
+    assert.equal(await page.getByRole("region", { name: "Prepared message" }).count(), 0);
 
     // A second booking that day; one click drafts a notice for every affected visit, and a repeat writes none.
     const second = await (await api.post(`${baseURL}/api/patients`, { headers: { ...headers, "Idempotency-Key": "e2e-patient-2" }, data: { code: "7732" } })).json();
@@ -92,6 +108,10 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     const all = page.getByRole("button", { name: "Draft absence notices for all 2 affected visits" });
     await all.click();
     await page.getByText("2 drafted, 0 already drafted, 0 failed. Nothing has been sent.").waitFor();
+    const prepared = page.getByRole("list", { name: "Prepared absence notices" });
+    await prepared.getByRole("listitem").filter({ hasText: "Demo Patient 7731" }).waitFor();
+    await prepared.getByRole("listitem").filter({ hasText: "Demo Patient 7732" }).waitFor();
+    assert.equal(await prepared.getByRole("listitem").count(), 2);
     await all.click();
     await page.getByText("0 drafted, 2 already drafted, 0 failed. Nothing has been sent.").waitFor();
     await signOut(page);

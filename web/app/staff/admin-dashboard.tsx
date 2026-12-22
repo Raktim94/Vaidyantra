@@ -31,7 +31,11 @@ export function AdminDashboard({ date, onExpired, onOpen }: { date: string; onEx
       setAbsences(absenceResponse.ok ? ((await absenceResponse.json()) as Absence[]) : null);
       setReviews(reviewResponse.ok ? ((await reviewResponse.json()) as ReviewSummary) : null);
       if (!absenceResponse.ok || !reviewResponse.ok) setError(t("Some summary figures could not be loaded."));
-    } catch { setError(t("Some summary figures could not be loaded.")); }
+    } catch {
+      setAbsences(null);
+      setReviews(null);
+      setError(t("Some summary figures could not be loaded."));
+    }
     finally { setBusy(false); }
   }
   useEffect(() => { void load(); }, [date]);

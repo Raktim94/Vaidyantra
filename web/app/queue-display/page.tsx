@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type Ticket = { ticket: string; service: string; status: string };
 type Display = { kind: "loading" } | { kind: "ready"; tickets: Ticket[]; updated: Date } | { kind: "error" };
@@ -10,12 +10,45 @@ type Display = { kind: "loading" } | { kind: "ready"; tickets: Ticket[]; updated
 export default function QueueDisplay() {
   const [display, setDisplay] = useState<Display>({ kind: "loading" });
   const [revision, setRevision] = useState(0);
+  const visibilityEpoch = useRef(0);
+
+  useEffect(() => {
+    // Background tabs can have their timers suspended indefinitely. On return,
+    // hide the old order until a fresh response arrives.
+    function visibilityChanged() {
+      // Invalidate in-flight responses synchronously, before React has had
+      // a chance to clean up the previous polling effect.
+      visibilityEpoch.current += 1;
+      setDisplay({ kind: "loading" });
+      if (!document.hidden) setRevision((value) => value + 1);
+    }
+    // A back-forward cache restore can bring back the old DOM without mounting
+    // the component again. Discard it and fetch the current queue on restore.
+    function pageRestored(event: PageTransitionEvent) {
+      if (!event.persisted) return;
+      visibilityEpoch.current += 1;
+      setDisplay({ kind: "loading" });
+      if (!document.hidden) setRevision((value) => value + 1);
+    }
+    document.addEventListener("visibilitychange", visibilityChanged);
+    window.addEventListener("pageshow", pageRestored);
+    return () => {
+      document.removeEventListener("visibilitychange", visibilityChanged);
+      window.removeEventListener("pageshow", pageRestored);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
     let controller: AbortController | null = null;
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
+      // Visibility restoration starts a fresh polling effect. Avoid requests
+      // while hidden, including timers that were queued before suspension.
+      if (!active || document.hidden) return;
+      const requestEpoch = visibilityEpoch.current;
+      // A queue order is only current once this refresh has succeeded.
+      if (active) setDisplay({ kind: "loading" });
       controller = new AbortController();
       const timeout = setTimeout(() => controller?.abort(), 10000);
       try {
@@ -25,11 +58,15 @@ export default function QueueDisplay() {
         if (!Array.isArray(data) || !data.every((item: unknown) => {
           if (!item || typeof item !== "object") return false;
           const row = item as Record<string, unknown>;
-          return typeof row.ticket === "string" && typeof row.service === "string" && (row.status === "checked_in" || row.status === "late");
+          // These fields are public only because their values come from a
+          // constrained server-side vocabulary. Never render arbitrary strings
+          // from a malformed response on a shared screen.
+          return typeof row.ticket === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.ticket) &&
+            (row.service === "general" || row.service === "follow-up") && (row.status === "checked_in" || row.status === "late");
         })) throw new Error("Invalid queue response");
-        if (active) setDisplay({ kind: "ready", tickets: data as Ticket[], updated: new Date() });
+        if (active && requestEpoch === visibilityEpoch.current && !document.hidden) setDisplay({ kind: "ready", tickets: data as Ticket[], updated: new Date() });
       } catch {
-        if (active) setDisplay({ kind: "error" });
+        if (active && requestEpoch === visibilityEpoch.current && !document.hidden) setDisplay({ kind: "error" });
       } finally {
         clearTimeout(timeout);
         if (active) timer = setTimeout(refresh, 15000);
