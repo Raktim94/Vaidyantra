@@ -136,8 +136,10 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
     if (busy || pending || !recoveryReady || (role !== "receptionist" && role !== "identity_steward") || !absenceTemplateId || targets.length === 0) return;
     setBusy(true); setError(""); setBulk(null); setDraft(null);
     const result = { drafted: 0, already: 0, failed: [] as string[], drafts: [] as { id: number; patient: string; text: string }[] };
+    let nextIndex = 0;
     try {
       for (const [index, item] of targets.entries()) {
+        nextIndex = index;
         const key = `absence-${item.absenceId}-template-${absenceTemplateId}-visit-${item.id}`;
         let response: Response;
         try {
@@ -166,7 +168,15 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
         result.failed.push(`${patientLabel(item)} · Appointment ${item.id}: ${issue?.error ?? "result unknown; run it again to confirm"}`);
       }
       setBulk(result);
-    } catch { setError("The batch stopped unexpectedly. Run it again to confirm the remaining drafts."); setBulk(result); }
+    } catch {
+      // The current request may have committed before an unexpected failure.
+      // Include it and every untouched visit so the operator can retry safely.
+      for (const remaining of targets.slice(nextIndex)) {
+        result.failed.push(`${patientLabel(remaining)} · Appointment ${remaining.id}: result unknown; run the batch again to confirm`);
+      }
+      setError("The batch stopped unexpectedly. Run it again to confirm the remaining drafts.");
+      setBulk(result);
+    }
     finally { setBusy(false); }
   }
   async function loadPreparationVisits() {
