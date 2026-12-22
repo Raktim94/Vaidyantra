@@ -146,6 +146,14 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 	if !strings.Contains(transliterationReview, "Demo Patient 7796") || count() != beforeTransliteration {
 		t.Fatalf("transliteration must prompt review without creating a chart: %s", transliterationReview)
 	}
+	// A fuzzy candidate must not silently reconcile any existing chart either.
+	var links int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM patient_reconciliations r JOIN patients p ON p.id=r.temporary_patient_id OR p.id=r.target_patient_id WHERE p.alias='Demo Patient 7796'`).Scan(&links); err != nil {
+		t.Fatal(err)
+	}
+	if links != 0 {
+		t.Fatal("a transliteration match must not reconcile charts automatically")
+	}
 	// A reviewer can confirm the exact reviewed set: two charts, never merged.
 	var firstReview struct {
 		Candidates []struct {
