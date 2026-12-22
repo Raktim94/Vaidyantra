@@ -503,8 +503,10 @@ func checkSharedTasks(t *testing.T, ctx context.Context, db *pgxpool.Pool, staff
 			t.Fatalf("attempt %d: %+v", i, delivery)
 		}
 	}
-	if delivery.State != "review" || taskList(fmt.Sprintf("/api/tasks?taskId=%d", recovery.ID), reception)[0].OwnerStaffID != owner {
-		t.Fatalf("failed delivery changed ownership or missed review: %+v", delivery)
+	afterFailedDelivery := taskList(fmt.Sprintf("/api/tasks?taskId=%d", recovery.ID), reception)[0]
+	afterFailedIntents := intents(fmt.Sprintf("/api/tasks/%d/notifications", recovery.ID), reception)
+	if delivery.State != "review" || afterFailedDelivery.Status != "open" || afterFailedDelivery.OwnerStaffID != owner || afterFailedDelivery.Version != recovery.Version || afterFailedDelivery.EscalationStaffID == nil || *afterFailedDelivery.EscalationStaffID != receiver || len(afterFailedIntents) != 2 {
+		t.Fatalf("failed delivery changed work or notification count: task=%+v intents=%+v", afterFailedDelivery, afterFailedIntents)
 	}
 	if _, err := db.Exec(ctx, `UPDATE staff_accounts SET enabled=true WHERE id=$1::uuid`, receiver); err != nil {
 		t.Fatal(err)
