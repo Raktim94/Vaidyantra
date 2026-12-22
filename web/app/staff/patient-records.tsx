@@ -127,7 +127,7 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
         throw new Error((await response.json().catch(() => null))?.error ?? "The result is unknown. Submit the same request again to confirm it.");
       }
       keys.current.delete(signature); if (selection.current !== generation) return;
-      reset(); setMessage(success);
+      reset(); setPreview(null); setReviewed(false); setMessage(success);
       try {
         await load(patient, generation);
       } catch {
@@ -145,13 +145,13 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
     const generation = selection.current;
     setBusy(true); setError("");
     try {
-      if (await load(patient, generation)) { setRefreshNeeded(false); setMessage("Patient record refreshed."); }
+      if (await load(patient, generation)) { setPreview(null); setReviewed(false); setRefreshNeeded(false); setMessage("Patient record refreshed. Compare charts again before linking."); }
     } catch {
       if (selection.current === generation) setError("Could not refresh the patient record. Try again.");
     } finally { if (selection.current === generation) setBusy(false); }
   }
   async function compareCharts() {
-    if (!patient || busy) return;
+    if (!patient || busy || refreshNeeded) return;
     const generation = selection.current;
     setBusy(true); setError(""); setMessage(""); setPreview(null); setReviewed(false);
     try {
