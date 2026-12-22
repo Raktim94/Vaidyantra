@@ -409,13 +409,34 @@ func (a app) changeOwnPassword(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	// Other sessions end; this one is re-issued so the person stays signed in.
-	if _, err = a.db.Exec(r.Context(), `UPDATE staff_accounts SET password_hash=$2, must_change_password=false, session_generation=gen_random_uuid() WHERE id=$1::text::uuid`, principal.StaffID, next); err != nil {
+	// Recheck the session and password under a transaction lock. A reset,
+	// revocation or concurrent password change must not be overwritten.
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	defer tx.Rollback(r.Context())
+	current, _, err := readStaffSession(r, tx, true)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && current.StaffID != principal.StaffID) {
+		problem(w, 401, "Your session has ended. Please sign in again.")
+		return
+	}
+	if err != nil {
 		databaseError(w, err)
 		return
 	}
 	var username string
-	if err = a.db.QueryRow(r.Context(), `SELECT username FROM staff_accounts WHERE id=$1::text::uuid`, principal.StaffID).Scan(&username); err != nil {
+	err = tx.QueryRow(r.Context(), `UPDATE staff_accounts SET password_hash=$2, must_change_password=false, session_generation=gen_random_uuid() WHERE id=$1::text::uuid AND issuer=$3 AND password_hash=$4 RETURNING username`, principal.StaffID, next, localIssuer, hash).Scan(&username)
+	if errors.Is(err, pgx.ErrNoRows) {
+		problem(w, 409, "Your password changed. Please sign in again.")
+		return
+	}
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	if err = tx.Commit(r.Context()); err != nil {
 		databaseError(w, err)
 		return
 	}
