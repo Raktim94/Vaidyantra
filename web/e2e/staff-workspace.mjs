@@ -571,6 +571,19 @@ test("an administrator withdraws a mistaken absence and records an early return"
     await list.getByText("in effect").waitFor();
     assert.equal(await list.getByRole("button", { name: /Record general return/ }).count(), 0);
     await list.getByLabel("Note for general").fill("Wrong clinician");
+    // A rejected request cannot be cleared until the matching list is reloaded.
+    await page.route("**/api/provider-absences/*/resolution", route => route.fulfill({ status: 409, json: { error: "Please check the current record." } }), { times: 1 });
+    await list.getByRole("button", { name: "Withdraw general absence" }).click();
+    const clear = list.getByRole("button", { name: "Clear checked resolution" });
+    await clear.waitFor();
+    assert.equal(await clear.isDisabled(), true);
+    await show("2031-05-06");
+    assert.equal(await clear.isDisabled(), true);
+    await show("2031-05-05");
+    assert.equal(await clear.isEnabled(), true);
+    page.once("dialog", dialog => dialog.accept());
+    await clear.click();
+    assert.equal(await clear.count(), 0);
     await list.getByRole("button", { name: "Withdraw general absence" }).click();
     await page.getByText(/Absence withdrawn/).waitFor();
     await list.getByText("withdrawn (Wrong clinician)").waitFor();
