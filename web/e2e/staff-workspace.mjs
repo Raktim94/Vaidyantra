@@ -297,6 +297,14 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByLabel("Link this temporary chart to patient ID").fill(String(permanent.id));
     await page.getByRole("button", { name: "Compare charts" }).click();
     await page.getByLabel("I compared these identities and verified that they refer to the same patient.").check();
+    const reconciliationReason = page.getByLabel("Reason", { exact: true }).last();
+    await reconciliationReason.fill("é".repeat(251));
+    await page.getByText("Maximum 500 UTF-8 bytes. 502 of 500 bytes used.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Link charts" }).isDisabled(), true);
+    await reconciliationReason.fill("é".repeat(250));
+    await page.getByText("Maximum 500 UTF-8 bytes. 500 of 500 bytes used.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Link charts" }).isEnabled(), true);
+    await reconciliationReason.fill("Same person confirmed at registration");
     await page.getByRole("button", { name: "Link charts" }).click();
     await page.getByText("Charts linked. No record was rewritten.").waitFor();
   } finally {
