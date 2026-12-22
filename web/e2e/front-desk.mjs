@@ -1257,6 +1257,34 @@ test("preparation messages reject incomplete scheduled visit records", { timeout
   } finally { await browser.close(); }
 });
 
+test("message template selectors stay disabled while a draft request is in flight", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  try {
+    const page = await browser.newPage();
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [] }));
+    await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
+    await page.route("**/api/message-templates", route => route.fulfill({ json: [{ id: 9, purpose: "preparation", body: "Bring documents." }, { id: 8, purpose: "delay", body: "Expect a delay." }] }));
+    await page.route("**/api/appointments?date=*", route => route.fulfill({ json: [{ id: 52, instance: "instance", alias: "Demo Patient 0052", service: "general", status: "scheduled" }] }));
+    await page.route("**/api/appointments/52/message-drafts", async route => { await gate; await route.fulfill({ json: { content: "Bring documents." } }); });
+    await page.goto(baseURL + "/staff/#follow-up");
+    await page.getByLabel("Facility date").fill("2031-02-01");
+    await page.getByRole("button", { name: "Load follow-up" }).click();
+    await page.getByLabel("Preparation message template").selectOption("9");
+    await page.getByRole("button", { name: "Load scheduled visits" }).click();
+    await page.getByRole("button", { name: "Prepare message", exact: true }).click();
+    await page.getByRole("status").getByText("Working on follow-up…").waitFor();
+    assert.equal(await page.getByLabel("Preparation message template").isDisabled(), true);
+    assert.equal(await page.getByLabel("Delay message template").isDisabled(), true);
+    release();
+    await page.getByText("This draft has not been sent.").waitFor();
+    assert.equal(await page.getByLabel("Preparation message template").isEnabled(), true);
+  } finally { release(); await browser.close(); }
+});
+
 test("staff can prepare a preparation message with a safe retry", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch();
   try {
