@@ -373,6 +373,22 @@ func checkSharedPhoneContacts(t *testing.T, ctx context.Context, db *pgxpool.Poo
 	add(parent, "(+91) 98765 43210", "self", "c-dup", 409)
 	// A relative may share the same number without gaining access to the other chart.
 	add(child, "+919876543210", "parent", "c-2", 201)
+	// Knowing a shared contact number does not establish a staff session or
+	// authorize access to either patient's identity or contact details.
+	for _, path := range []string{
+		"/api/contacts/lookup?phone=%2B919876543210",
+		fmt.Sprintf("/api/patients/%d/amendments", parent),
+		fmt.Sprintf("/api/patients/%d/amendments", child),
+		fmt.Sprintf("/api/patients/%d/contacts", parent),
+		fmt.Sprintf("/api/patients/%d/contacts", child),
+	} {
+		r := httptest.NewRequest("GET", path, nil).WithContext(ctx)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != 401 {
+			t.Fatalf("unauthenticated shared-phone request %s got %d, want 401", path, w.Code)
+		}
+	}
 
 	var lookup struct {
 		Shared     bool
