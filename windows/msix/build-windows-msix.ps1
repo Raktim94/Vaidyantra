@@ -13,7 +13,8 @@ param(
   [string]$Publisher = 'CN=NodeDR Vaidyantra Test',
   [string]$PublisherDisplayName = 'NodeDR',
   [string]$OutDir = '',
-  [string]$PfxPassword = 'vaidyantra-test'
+  [string]$PfxPassword = 'vaidyantra-test',
+  [switch]$SkipSign   # keep the .pfx and leave the package unsigned (for hosts where signtool cannot reach the key store)
 )
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -85,7 +86,7 @@ foreach ($n in $crt) { foreach ($d in $dirs) { $s = Join-Path $d $n; if (Test-Pa
 foreach ($need in 'vcruntime140.dll', 'msvcp140.dll') { if (-not (Test-Path "$stage\postgres\bin\$need")) { throw "$need not found to bundle" } }
 
 Write-Host '-- Launcher (.NET 8, self-contained)' -ForegroundColor Cyan
-dotnet publish (Join-Path $here 'Launcher\Launcher.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=none -o $stage
+dotnet publish (Join-Path $here 'Launcher\Launcher.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=none "-p:Version=$Version" -o $stage
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
 
 Write-Host '-- Manifest' -ForegroundColor Cyan
@@ -117,9 +118,11 @@ if ($Mode -eq 'Sideload') {
   [IO.File]::WriteAllBytes((Join-Path $OutDir 'Vaidyantra-test.cer'), $cert.Export([Security.Cryptography.X509Certificates.X509ContentType]::Cert))
   $signtool = (Get-Command signtool.exe -ErrorAction SilentlyContinue).Source
   if (-not $signtool) { $signtool = (Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1).FullName }
-  & $signtool sign /fd SHA256 /f $pfx /p $PfxPassword $msix
-  if ($LASTEXITCODE -ne 0) { throw 'signtool failed' }
-  Remove-Item $pfx   # the private key must not ship; the .cer is public
+  if (-not $SkipSign) {
+    & $signtool sign /fd SHA256 /f $pfx /p $PfxPassword $msix
+    if ($LASTEXITCODE -ne 0) { throw 'signtool failed' }
+    Remove-Item $pfx   # the private key must not ship; the .cer is public
+  }
   Copy-Item (Join-Path $here 'Install-Vaidyantra.ps1') $OutDir
   Copy-Item (Join-Path $here 'Repair-Vaidyantra.ps1') $OutDir
 }
