@@ -937,6 +937,24 @@ test("staff can offer a review and recover from a rejected receiver", { timeout:
   } finally { await browser.close(); }
 });
 
+test("unreadable follow-up recovery remains visible when the date changes", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(8_000);
+    await page.addInitScript(() => sessionStorage.setItem("vaidyantra.staff.followup.pending.v1", "{"));
+    await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.goto(baseURL + "/staff/#follow-up");
+    const alert = page.getByRole("alert").filter({ hasText: "Saved follow-up recovery is unreadable" });
+    await alert.waitFor();
+    await page.getByLabel("Facility date").fill("2031-02-01");
+    assert.equal(await alert.isVisible(), true);
+    assert.equal(await page.getByRole("button", { name: "Load follow-up" }).isDisabled(), true);
+    assert.equal(await page.getByRole("button", { name: "Retry follow-up" }).count(), 0);
+  } finally { await browser.close(); }
+});
+
 test("follow-up rejects a malformed retry list and supports keyboard recovery", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch();
   try {
