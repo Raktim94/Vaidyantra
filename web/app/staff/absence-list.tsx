@@ -58,7 +58,7 @@ export function AbsenceList({ actor, csrf, instance, onExpired }: { actor: strin
       const response = await fetch(`/api/provider-absences/${item.id}/resolution`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": item.instance, "Idempotency-Key": item.key }, body: JSON.stringify({ kind: item.kind, note: item.note }) });
       if (response.status === 401) { onExpired(); return; }
       if (!response.ok) {
-        if (response.status >= 400 && response.status < 500) setRejected(true);
+        if (response.status >= 400 && response.status < 500) { setRejected(true); setLoaded(""); setItems([]); }
         throw new Error((await response.json().catch(() => null))?.error ?? "The result is unknown. Retry the original request to confirm it.");
       }
       sessionStorage.removeItem(recoveryKey); setPending(null); setNotes((current) => ({ ...current, [item.id]: "" }));
@@ -86,7 +86,7 @@ export function AbsenceList({ actor, csrf, instance, onExpired }: { actor: strin
     {recoveryError && <p role="alert">{recoveryError}</p>}{error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
     {pending && <div role="region" aria-label="Unconfirmed absence resolution"><p>Confirm the {pending.kind === "withdrawn" ? "withdrawal" : "return"} for {pending.provider} on {pending.date}. Retry the original request; keep this tab open until it is confirmed.</p>
       <button type="button" disabled={busy} onClick={() => void send(pending)}>Retry absence resolution</button>
-      {rejected && <><p>Load the absence list and check the current record before clearing this request. An earlier attempt may have succeeded.</p><button type="button" disabled={busy} onClick={() => { if (!window.confirm("Have you checked the absence record and want to clear this request?")) return; try { sessionStorage.removeItem(recoveryKey); setPending(null); setRejected(false); } catch { setError("Could not clear saved recovery information."); } }}>Clear checked resolution</button></>}
+      {rejected && <><p>Load the absence list for {pending.date} and check the current record before clearing this request. An earlier attempt may have succeeded.</p><button type="button" disabled={busy || loaded !== pending.date || actor !== pending.actor || instance !== pending.instance} onClick={() => { if (!window.confirm("Have you checked the absence record and want to clear this request?")) return; try { sessionStorage.removeItem(recoveryKey); setPending(null); setRejected(false); } catch { setError("Could not clear saved recovery information."); } }}>Clear checked resolution</button></>}
     </div>}
     {loaded && (items.length === 0 ? <p>No absences declared for {loaded}.</p> : <ul>{items.map((item) => <li key={item.id}>
       <strong>{item.provider}</strong> · {item.date} · {item.reason} · {item.status === "active" ? "in effect" : `${item.status} (${item.note})`}
