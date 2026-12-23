@@ -6,7 +6,7 @@ import { useLiveReload } from "./tabs";
 
 type Item = { id: number; name: string; form: string; strength: string; baseUnit: string };
 type Line = { itemId: number; quantity: number; name?: string };
-type Purchase = { id: number; requesterStaffId: string; supplierName: string; state: string; revision: number; lines: Line[] };
+type Purchase = { id: number; requesterStaffId: string; supplierName: string; state: string; revision: number; lines: Line[]; rejectionNote?: string };
 const states = ["requested", "approved", "rejected", "ordered", "received_linked"] as const;
 
 export function Procurement({ actor, instance, csrf, canWrite, onExpired }: { actor: string; instance: string; csrf: string; canWrite: boolean; onExpired: () => void }) {
@@ -48,7 +48,7 @@ export function Procurement({ actor, instance, csrf, canWrite, onExpired }: { ac
       <button disabled={busy || !valid}>{t("Create purchase request")}</button>
     </form>}
     <Feedback error={t(error)} message={message} />
-    {requests.length === 0 ? <EmptyState>{t("No purchase requests.")} {canWrite ? t("Enter a vendor and choose an item to create one.") : t("Check back after a request is created.")}</EmptyState> : states.map(state => { const group = requests.filter(p => p.state === state); return group.length > 0 && <section key={state}><h3>{t(({ requested: "Requested", approved: "Approved", rejected: "Rejected", ordered: "Ordered", received_linked: "Receipt linked" })[state])}</h3><ul>{group.map(p => <li key={p.id}><p>{p.supplierName}</p><ul>{p.lines.map(line => <li key={line.itemId}>{line.name} — {line.quantity}</li>)}</ul>
+    {requests.length === 0 ? <EmptyState>{t("No purchase requests.")} {canWrite ? t("Enter a vendor and choose an item to create one.") : t("Check back after a request is created.")}</EmptyState> : states.map(state => { const group = requests.filter(p => p.state === state); return group.length > 0 && <section key={state}><h3>{t(({ requested: "Requested", approved: "Approved", rejected: "Rejected", ordered: "Ordered", received_linked: "Receipt linked" })[state])}</h3><ul>{group.map(p => <li key={p.id}><p>{p.supplierName}</p>{p.rejectionNote && <p>{t("Rejection reason")}: {p.rejectionNote}</p>}<ul>{p.lines.map(line => <li key={line.itemId}>{line.name} — {line.quantity}</li>)}</ul>
       {canWrite && p.state === "requested" && <div>{p.requesterStaffId === actor && <p className="help">{t("Another stores manager must approve this request.")}</p>}{p.requesterStaffId !== actor && <button disabled={busy} onClick={() => void submit(`/api/procurement/requests/${p.id}/approve`, { expectedRevision: p.revision })}>{t("Approve")}</button>}
         <label>{t("Rejection reason")} <input maxLength={300} value={notes[p.id] || ""} onChange={e => setNotes(current => ({ ...current, [p.id]: e.target.value }))} /></label><button className={p.requesterStaffId === actor ? undefined : "secondary"} disabled={busy || !notes[p.id]?.trim()} onClick={() => void submit(`/api/procurement/requests/${p.id}/reject`, { expectedRevision: p.revision, note: notes[p.id] })}>{t("Reject")}</button></div>}
       {canWrite && p.state === "approved" && <button disabled={busy} onClick={() => void submit(`/api/procurement/requests/${p.id}/order`, { expectedRevision: p.revision })}>{t("Mark ordered")}</button>}

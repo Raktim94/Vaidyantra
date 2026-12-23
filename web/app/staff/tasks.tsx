@@ -159,6 +159,7 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
       <p className="help">The selected colleague and note apply to the task action you choose below. Results show up to 200 tasks.</p>
       <label>{t("Note (required to complete or cancel)")} <input value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} /></label>
       <PersonSelect label={t("Colleague for handoff or escalation")} value={receiver} onChange={setReceiver} people={people} exclude={staffId} emptyLabel={t("Choose a colleague")} />
+      {people.length > 0 && !people.some((person) => (person.canReceiveTasks ?? person.role === "receptionist") && person.staffId !== staffId) && <p className="help">{t("No colleague can receive tasks yet. An administrator can add one in Team.")}</p>}
       {tasks.length === 0 ? <p>{t("No tasks.")}</p> : <ul>{tasks.map((task) => {
         const owner = task.ownerStaffId === staffId, offered = task.pendingOwnerId === staffId, open = task.status === "open";
         return <li key={task.id}><strong>{task.title}</strong> · {t(words(task.kind))} · {t(task.status)} · {t("due")} {new Date(task.dueAt).toLocaleString()}{task.overdue ? " (" + t("overdue") + ")" : ""}

@@ -26,13 +26,15 @@ type purchaseRequest struct {
 	Revision  int            `json:"revision"`
 	CreatedAt time.Time      `json:"createdAt"`
 	Lines     []purchaseLine `json:"lines"`
+	// Why it was turned down, so the requester can see it.
+	RejectionNote string `json:"rejectionNote,omitempty"`
 }
 
-const purchaseSelect = `SELECT p.id,p.requester_staff_id::text,p.supplier_name,p.state,p.revision,p.created_at,COALESCE((SELECT json_agg(json_build_object('itemId',l.item_id,'quantity',l.quantity,'name',CASE WHEN EXISTS(SELECT 1 FROM inventory_items o WHERE o.facility_id=i.facility_id AND o.instance_id=i.instance_id AND o.id<>i.id AND lower(o.name)=lower(i.name)) THEN concat(i.name,' ',i.strength,' (',i.form,')') ELSE i.name END) ORDER BY l.item_id) FROM purchase_request_lines l JOIN inventory_items i ON i.id=l.item_id AND i.facility_id=l.facility_id WHERE l.request_id=p.id),'[]'::json) FROM purchase_requests p `
+const purchaseSelect = `SELECT p.id,p.requester_staff_id::text,p.supplier_name,p.state,p.revision,p.created_at,COALESCE((SELECT json_agg(json_build_object('itemId',l.item_id,'quantity',l.quantity,'name',CASE WHEN EXISTS(SELECT 1 FROM inventory_items o WHERE o.facility_id=i.facility_id AND o.instance_id=i.instance_id AND o.id<>i.id AND lower(o.name)=lower(i.name)) THEN concat(i.name,' ',i.strength,' (',i.form,')') ELSE i.name END) ORDER BY l.item_id) FROM purchase_request_lines l JOIN inventory_items i ON i.id=l.item_id AND i.facility_id=l.facility_id WHERE l.request_id=p.id),'[]'::json),COALESCE((SELECT e.note FROM purchase_request_events e WHERE e.request_id=p.id AND e.facility_id=p.facility_id AND e.action='rejected' ORDER BY e.id DESC LIMIT 1),'') FROM purchase_requests p `
 
 func scanPurchase(row pgx.Row) (p purchaseRequest, err error) {
 	var lines []byte
-	err = row.Scan(&p.ID, &p.Requester, &p.Supplier, &p.State, &p.Revision, &p.CreatedAt, &lines)
+	err = row.Scan(&p.ID, &p.Requester, &p.Supplier, &p.State, &p.Revision, &p.CreatedAt, &lines, &p.RejectionNote)
 	if err == nil {
 		err = json.Unmarshal(lines, &p.Lines)
 	}

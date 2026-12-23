@@ -136,7 +136,9 @@ func TestProcurement(t *testing.T) {
 		if err := json.Unmarshal(response.Body.Bytes(), &rejected); err != nil {
 			t.Fatal(err)
 		}
-		call("POST", fmt.Sprintf("/api/procurement/requests/%d/reject", rejected.ID), `{"expectedRevision":1,"note":"Not needed"}`, "approver", "", 200)
+		if body := call("POST", fmt.Sprintf("/api/procurement/requests/%d/reject", rejected.ID), `{"expectedRevision":1,"note":"Not needed"}`, "approver", "", 200).Body.String(); !strings.Contains(body, `"rejectionNote":"Not needed"`) {
+			t.Fatalf("the requester cannot see why: %s", body)
+		}
 		var count int
 		if err := db.QueryRow(ctx, `SELECT count(*) FROM purchase_request_events WHERE request_id=$1 AND action='rejected' AND note='Not needed'`, rejected.ID).Scan(&count); err != nil || count != 1 {
 			t.Fatalf("rejection event: count=%d err=%v", count, err)
