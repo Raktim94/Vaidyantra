@@ -221,10 +221,10 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     const all = page.getByRole("button", { name: "Draft absence notices for all 2 affected visits" });
     // A network failure must leave the affected visit actionable, and retrying
     // the batch must not duplicate the draft that did succeed.
-    let interrupted = false;
+    // The first visit already has its single draft, so interrupt the second.
+    let posts = 0;
     const interruptDraft = async route => {
-      if (!interrupted && route.request().method() === "POST") {
-        interrupted = true;
+      if (route.request().method() === "POST" && ++posts === 2) {
         await route.abort("connectionfailed");
       } else {
         await route.continue();
@@ -232,7 +232,7 @@ test("staff sign in, declare an absence, and draft an absence notice", { timeout
     };
     await page.route("**/api/appointments/*/message-drafts", interruptDraft);
     await all.click();
-    await page.getByText("1 drafted, 0 already drafted, 1 failed. Nothing has been sent.").waitFor();
+    await page.getByText("0 drafted, 1 already drafted, 1 failed. Nothing has been sent.").waitFor();
     await page.getByText(/result unknown; run the batch again to confirm/).waitFor();
     await page.unroute("**/api/appointments/*/message-drafts", interruptDraft);
     await all.click();

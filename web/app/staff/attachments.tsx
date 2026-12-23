@@ -39,7 +39,7 @@ export function Attachments({ patientId, instance, csrf, canWrite, onExpired }: 
         await navigator.clipboard.writeText(`${window.location.origin}/api/attachments/${item.id}/download?grant=${encodeURIComponent(grant.token)}`); setMessage("Link copied. It expires in five minutes and requires a staff session.");
       })}>Copy expiring link</button>
       {grants[item.id] && <button type="button" disabled={busy} onClick={() => void run(async () => { await request(`/api/attachment-grants/${grants[item.id]}/revoke`, { method: "POST" }); setGrants(current => { const next = { ...current }; delete next[item.id]; return next; }); setMessage("Link revoked."); })}>Revoke link</button>}
-      <button type="button" disabled={busy} onClick={() => void run(async () => { await request(`/api/attachments/${item.id}/revoke`, { method: "POST" }); await load(); setMessage("Attachment revoked."); })}>Revoke attachment</button></>}
+      <button type="button" disabled={busy} onClick={() => { if (window.confirm("Revoke this attachment? Nobody can open it afterwards, and it cannot be restored.")) void run(async () => { await request(`/api/attachments/${item.id}/revoke`, { method: "POST" }); await load(); setMessage("Attachment revoked."); }); }}>Revoke attachment</button></>}
     </li>)}</ul>}
     {canWrite && <form onSubmit={upload}><label>Title <input required maxLength={200} value={title} onChange={e => setTitle(e.target.value)} /></label>
       <label>PDF, PNG or JPEG (maximum 10 MB) <input required type="file" accept="application/pdf,image/png,image/jpeg" onChange={e => setFile(e.target.files?.[0] ?? null)} /></label>

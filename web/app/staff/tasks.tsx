@@ -181,7 +181,7 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
       <h3>{t("Notification intents for you")}</h3>
       {inbox.length === 0 ? <p>{t("None waiting.")}</p> : <ul>{inbox.map((item) => <li key={item.id}>{t("Task")} {item.taskId} · {t(words(item.purpose))} · {t(item.state)}
         <button type="button" className="secondary" disabled={busy} onClick={() => void openNotificationTask(item.taskId)}>{t("Show task")}</button>
-        <button className="secondary" disabled={busy || item.state === "review"} onClick={() => void send(`/api/task-notifications/${item.id}/acknowledge`, null, "Acknowledged.", () => {}, false)}>{t("Acknowledge")}</button></li>)}</ul>}
+        <button className="secondary" disabled={busy || item.state === "review" || item.state === "acknowledged"} onClick={() => void send(`/api/task-notifications/${item.id}/acknowledge`, null, "Acknowledged.", () => {}, false)}>{t("Acknowledge")}</button></li>)}</ul>}
       <h3>{t("Notifications waiting for your review")}</h3>
       {review.length === 0 ? <p>{t("None waiting.")}</p> : <ul>{review.map((item) => <li key={item.id}>{t("Task")} {item.taskId} · {t(words(item.purpose))} · {t("{n} failed attempts", { n: item.attempts })}
         <button type="button" className="secondary" disabled={busy} onClick={() => void openNotificationTask(item.taskId)}>{t("Show task")}</button>
