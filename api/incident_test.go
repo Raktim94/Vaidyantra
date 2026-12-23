@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -42,7 +43,7 @@ func TestIncidentWorkflow(t *testing.T) {
 		exec(`DELETE FROM staff_grants WHERE staff_id IN (SELECT id FROM staff_accounts WHERE issuer=$1)`, issuer)
 		exec(`DELETE FROM staff_accounts WHERE issuer=$1`, issuer)
 	}()
-	exec(`INSERT INTO staff_accounts(issuer,subject) VALUES ($1,'admin'),($1,'admin2'),($1,'nurse'),($1,'doctor')`, issuer)
+	exec(`INSERT INTO staff_accounts(issuer,subject) VALUES ($1,'admin'),($1,'admin2'),($1,'nurse'),($1,'doctor'),($1,'receptionist')`, issuer)
 	exec(`INSERT INTO staff_grants(staff_id,facility_id,role) SELECT a.id,f.id,CASE WHEN a.subject LIKE 'admin%' THEN 'facility_admin' ELSE a.subject END FROM staff_accounts a CROSS JOIN staff_facility f WHERE a.issuer=$1`, issuer)
 	var instance, adminID, nurseID string
 	err = db.QueryRow(ctx, `SELECT id::text FROM demo_instance WHERE singleton`).Scan(&instance)
@@ -122,8 +123,37 @@ func TestIncidentWorkflow(t *testing.T) {
 			}
 		}
 	})
+	t.Run("waste and sharps routing", func(t *testing.T) {
+		reception := issue("receptionist")
+		call("POST", "/api/incidents", `{"kind":"waste","summary":"Synthetic waste","severity":"low","location":"Room A"}`, nurse, "incident-waste", 201)
+		call("POST", "/api/incidents", `{"kind":"sharps","summary":"Synthetic container","severity":"low","exposure":false}`, nurse, "incident-sharps", 201)
+		report := `{"kind":"sharps","summary":"Synthetic exposure","severity":"low","exposure":true,"containerRef":"BOX-1","location":"Room B"}`
+		var exposed incident
+		if e := json.Unmarshal([]byte(call("POST", "/api/incidents", report, nurse, "incident-exposure", 201)), &exposed); e != nil {
+			t.Fatal(e)
+		}
+		if exposed.Severity != "high" || exposed.Exposure == nil || !*exposed.Exposure || exposed.ContainerRef != "BOX-1" || exposed.Location != "Room B" {
+			t.Fatalf("exposure: %+v", exposed)
+		}
+		for token, count := range map[string]int{doctor: 1, reception: 0, nurse: 4, admin: 4} {
+			var rows []incident
+			if e := json.Unmarshal([]byte(call("GET", "/api/incidents", "", token, "", 200)), &rows); e != nil || len(rows) != count || (count > 0 && rows[0].ID != exposed.ID) {
+				t.Fatalf("expected %d reports with exposure first if visible, got %+v (%v)", count, rows, e)
+			}
+		}
+		path := fmt.Sprintf("/api/incidents/%d/actions", exposed.ID)
+		call("POST", path, `{"state":"under_review","expectedRevision":1}`, admin, "", 200)
+		call("POST", path, fmt.Sprintf(`{"state":"action_assigned","expectedRevision":2,"assignedTo":%q,"dueDate":"2031-01-01"}`, nurseID), admin, "", 200)
+		call("POST", path, `{"state":"action_done","expectedRevision":3,"doneNote":"Synthetic action"}`, nurse, "", 200)
+		call("POST", path, `{"state":"closed","expectedRevision":4}`, admin, "", 409)
+	})
+	t.Run("unknown kind violates database check", func(t *testing.T) {
+		_, e := db.Exec(ctx, `UPDATE incidents SET kind='unknown' WHERE id=$1`, item.ID)
+		if pg, ok := e.(*pgconn.PgError); !ok || pg.Code != "23514" || pg.ConstraintName != "incidents_kind_check" {
+			t.Fatalf("expected kind constraint violation, got %v", e)
+		}
+	})
 	if _, err = db.Exec(ctx, schema); err != nil {
 		t.Fatalf("schema reapplication: %v", err)
 	}
-	_ = nurseID
 }

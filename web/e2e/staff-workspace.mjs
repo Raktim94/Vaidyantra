@@ -1847,3 +1847,45 @@ test("Equipment shows a reported outage and records a check", { timeout: 30_000 
     assert.equal(await panel.getByRole("button", { name: "Resolve outage" }).count(), 0);
   } finally { await browser.close(); }
 });
+
+test("incident form records sharps exposure and locks high severity", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(8_000); let items = [];
+    await page.route("**/api/**", route => route.fulfill({ status: 503 }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/setup/status", route => route.fulfill({ json: { demo: true } }));
+    await page.route("**/api/incidents**", async route => {
+      const request = route.request();
+      if (request.method() === "GET") return route.fulfill({ json: items });
+      const body = request.postDataJSON();
+      items = [{ ...body, id: 1, state: "reported", revision: 1 }];
+      return route.fulfill({ json: items[0] });
+    });
+    let signedIn = false;
+    await page.route("**/api/staff/session", route => signedIn
+      ? route.fulfill({ json: { staffId: "staff-1", role: "facility_admin", instance: "instance-1", csrfToken: "csrf", mustChangePassword: false } })
+      : route.fulfill({ status: 401 }));
+    await page.route("**/api/staff/demo-accounts", route => route.fulfill({ json: [{ subject: "admin", label: "Demo administrator", role: "facility_admin" }] }));
+    await page.route("**/api/staff/demo-login", route => { signedIn = true; return route.fulfill({ json: {} }); });
+    await signIn(page, "Demo administrator", "Incidents");
+    await page.getByRole("combobox", { name: "Kind", exact: true }).selectOption("waste");
+    await page.getByLabel("Container reference").fill("BOX-1");
+    await page.getByLabel("Location", { exact: true }).fill("Room B");
+    const exposure = page.getByLabel("Exposure involving a person");
+    assert.equal(await exposure.count(), 0);
+    await page.getByRole("combobox", { name: "Kind", exact: true }).selectOption("sharps");
+    await exposure.check();
+    const severity = page.getByRole("combobox", { name: "Severity", exact: true });
+    assert.equal(await severity.inputValue(), "high");
+    assert.ok(await severity.isDisabled());
+    await page.getByLabel("Summary (synthetic data only)").fill("Synthetic exposure");
+    await page.getByRole("button", { name: "Report", exact: true }).click();
+    const report = page.getByRole("listitem").filter({ hasText: "Synthetic exposure" });
+    await report.getByText("Synthetic exposure · Sharps · High").waitFor();
+    await report.getByText("Exposure involving a person").waitFor();
+    await report.getByText("Container reference: BOX-1").waitFor();
+    await report.getByText("Location: Room B").waitFor();
+    assert.equal(await exposure.isChecked(), false);
+  } finally { await browser.close(); }
+});

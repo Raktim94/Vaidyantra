@@ -99,6 +99,9 @@ var sendoutSchema string
 //go:embed incident_schema.sql
 var incidentSchema string
 
+//go:embed incident_waste_schema.sql
+var incidentWasteSchema string
+
 //go:embed nursing_obs_schema.sql
 var nursingObsSchema string
 
@@ -117,7 +120,7 @@ var serviceRequestSchema string
 //go:embed emergency_schema.sql
 var emergencySchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + stockSafetySchema + "\n" + stockWriteoffSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + visitNoteSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema + "\n" + bedSchema + "\n" + attachmentsSchema + "\n" + serviceRequestSchema + "\n" + procurementSchema + "\n" + incidentSchema + "\n" + nursingObsSchema + "\n" + emergencySchema + "\n" + sendoutSchema + "\n" + equipmentSchema + "\n" + auditActionsSchema
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + stockSafetySchema + "\n" + stockWriteoffSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + visitNoteSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema + "\n" + bedSchema + "\n" + attachmentsSchema + "\n" + serviceRequestSchema + "\n" + procurementSchema + "\n" + incidentSchema + "\n" + incidentWasteSchema + "\n" + nursingObsSchema + "\n" + emergencySchema + "\n" + sendoutSchema + "\n" + equipmentSchema + "\n" + auditActionsSchema
 
 type app struct {
 	db          *pgxpool.Pool
