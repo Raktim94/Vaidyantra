@@ -4,13 +4,15 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useT } from "../i18n";
 import { departmentKindNames, facilityTypeNames } from "./setup-wizard";
 
-export type Department = { id: number; name: string; kind: string; active: boolean; members: number };
+export type Department = { id: number; name: string; kind: string; active: boolean; members: number };import { reveal, SessionExpired } from "./worklist-ui";
+
 type Profile = { name: string; type: string; address: string; phone: string; email: string; registrationId: string; publicListing: boolean };
 type Facility = { profile: Profile; departments: Department[]; operatingTimeZone: string };
 
 async function send(method: string, path: string, csrf: string, body: unknown) {
   const response = await fetch(path, { method, headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify(body) });
   if (response.ok) return;
+  if (response.status === 401) throw new SessionExpired();
   const issue = await response.json().catch(() => null);
   throw new Error(issue?.error ?? "That change could not be saved.");
 }
@@ -44,7 +46,7 @@ export function Organization({ csrf, onExpired, onChanged, onViewTeam }: { csrf:
   async function act(work: () => Promise<void>, done: string) {
     setBusy(true); setError(""); setNotice("");
     try { await work(); setNotice(done); await load(); onChanged?.(); return true; }
-    catch (failure) { setError(failure instanceof Error ? failure.message : t("That change could not be saved.")); return false; }
+    catch (failure) { if (failure instanceof SessionExpired) { onExpired(); return false; } setError(failure instanceof Error ? failure.message : t("That change could not be saved.")); return false; }
     finally { setBusy(false); }
   }
   function saveProfile(event: FormEvent) {
@@ -59,8 +61,8 @@ export function Organization({ csrf, onExpired, onChanged, onViewTeam }: { csrf:
 
   return <section aria-labelledby="organization-heading">
     <h2 id="organization-heading">{t("Organization")}</h2>
-    {error && <p role="alert" className="error">{error}</p>}
-    {notice && <p role="status" className="success">{notice}</p>}
+    {error && <p ref={reveal} role="alert" className="error">{error}</p>}
+    {notice && <p ref={reveal} role="status" className="success">{notice}</p>}
     {!facility || !profile ? (loading ? <p role="status">{t("Loading hospital settings…")}</p> : <button type="button" className="secondary" onClick={() => void loadInitial()}>{t("Retry")}</button>) : <>
       <h3>{t("Hospital details")}</h3>
       <form className="auth-card" onSubmit={saveProfile}>

@@ -190,6 +190,10 @@ func (a app) changeIncident(w http.ResponseWriter, r *http.Request) {
 			problem(w, 400, "Choose an assignee and due date.")
 			return
 		}
+		if in.DueDate < time.Now().In(a.zone).Format("2006-01-02") {
+			problem(w, 400, "Choose a due date from today onwards.")
+			return
+		}
 		var roles []string
 		err = tx.QueryRow(r.Context(), `SELECT ARRAY(SELECT g.role::text FROM staff_accounts a JOIN staff_grants g ON g.staff_id=a.id WHERE a.id::text=$1 AND a.enabled AND g.active AND g.facility_id=$2::uuid)`, in.AssignedTo, p.FacilityID).Scan(&roles)
 		if err != nil {

@@ -6,7 +6,10 @@ export const roleNames: Record<string, string> = {
 // Department matching is currently enforced for these selected assignments only.
 export function departmentScopeHint(role: string, assigned: boolean): string {
   if (role === "housekeeping") return assigned ? "Cleaning tasks are limited to the selected inpatient department." : "Select an inpatient department to work on cleaning tasks.";
-  if (role === "doctor" || role === "nurse") return assigned
+  if (role === "nurse") return assigned
+    ? "This assignment can access visits in the selected department. Beds need an inpatient department."
+    : "Without a department, this assignment can access only unassigned visits. Beds need an inpatient department.";
+  if (role === "doctor") return assigned
     ? "This assignment can access visits in the selected department, subject to its role."
     : "Without a department, this assignment can access only unassigned visits, subject to its role.";
   if (role === "lab_technician") return assigned

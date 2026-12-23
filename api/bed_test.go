@@ -168,10 +168,12 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	want(call("GET", "/api/bed-patients?code=9721", "", cleaner, ""), 403)
 	wardID := id(want(call("POST", "/api/wards", `{"name":"Ward A"}`, manager, ""), 201))
 	want(call("POST", "/api/wards", `{"name":"Ward A"}`, manager, ""), 409)
+	want(call("POST", "/api/wards", `{"name":"ward a"}`, manager, ""), 409)
 	mkBed := func(label, caps string, staffed bool) int {
 		return id(want(call("POST", "/api/beds", fmt.Sprintf(`{"wardId":%d,"label":%q,"capabilities":%s,"staffed":%v}`, wardID, label, caps, staffed), manager, ""), 201))
 	}
 	plain := mkBed("A1", `[]`, true)
+	want(call("POST", "/api/beds", fmt.Sprintf(`{"wardId":%d,"label":"a1","capabilities":[],"staffed":true}`, wardID), manager, ""), 409)
 	oxygen := mkBed("A2", `["oxygen","monitored"]`, true)
 	unstaffed := mkBed("A3", `["oxygen"]`, false)
 	adm := func(patient int, key, caps string) int {

@@ -305,6 +305,16 @@ func (a app) createWard(w http.ResponseWriter, r *http.Request) {
 	if input.DepartmentID != nil && !validInpatientDepartment(w, r, tx, *input.DepartmentID) {
 		return
 	}
+	// The UNIQUE constraint is case-sensitive; "General" and "general" are one ward to staff.
+	var taken bool
+	if err := tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM wards WHERE lower(name)=lower($1))", name).Scan(&taken); err != nil {
+		databaseError(w, err)
+		return
+	}
+	if taken {
+		problem(w, 409, "A ward with this name already exists.")
+		return
+	}
 	var id int
 	if err := tx.QueryRow(r.Context(), "INSERT INTO wards(name,department_id) VALUES ($1,$2) RETURNING id", name, input.DepartmentID).Scan(&id); err != nil {
 		if isUnique(err) {
@@ -342,6 +352,15 @@ func (a app) createBed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
+	var taken bool
+	if err := tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM beds WHERE ward_id=$1 AND lower(label)=lower($2))", input.WardID, label).Scan(&taken); err != nil {
+		databaseError(w, err)
+		return
+	}
+	if taken {
+		problem(w, 409, "This ward already has a bed with that label.")
+		return
+	}
 	var id int
 	err := tx.QueryRow(r.Context(), "INSERT INTO beds(ward_id, label, capabilities, staffed) VALUES ($1,$2,$3,$4) RETURNING id", input.WardID, label, caps, input.Staffed).Scan(&id)
 	if err != nil {

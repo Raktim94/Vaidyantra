@@ -38,6 +38,8 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
     const time = (value: number) => `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
     setHours((current) => ({ ...current, opens: time(now.opensMinute), closes: time(now.closesMinute), slot: String(now.slotMinutes) }));
   }).catch(() => undefined); }, []);
+  // Show the published choice, so publishing again with only a new reason keeps it.
+  useEffect(() => { void fetch("/api/queue-policy", { cache: "no-store" }).then((response) => response.ok ? response.json() : null).then((now) => { if (now) setExpedited(Boolean(now.allowExpedited)); }).catch(() => undefined); }, []);
   const [versionRevision, setVersionRevision] = useState(0);
   const versions = useResource<{ version: number; effectiveFrom: string | null; opensMinute: number; closesMinute: number; slotMinutes: number }[]>("scheduling-policy/versions", versionRevision);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());

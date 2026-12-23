@@ -90,6 +90,8 @@ func TestCatalogueImportRules(t *testing.T) {
 	call("POST", "/api/inventory/catalogue-imports", body(catalogueImportProfile, file, false), reception, "import-denied", http.StatusForbidden)
 	call("POST", "/api/inventory/catalogue-imports", body("tally-xml-v9", file, false), stores, "import-profile", http.StatusBadRequest)
 	call("POST", "/api/inventory/catalogue-imports", body(catalogueImportProfile, "name,form\nx,y\n", false), stores, "import-header", http.StatusBadRequest)
+	// A header with nothing under it used to return results:null, which crashed the page.
+	call("POST", "/api/inventory/catalogue-imports", body(catalogueImportProfile, "name,form,strength,base_unit\n", true), stores, "import-empty", http.StatusBadRequest)
 
 	var dry catalogueReport
 	if err := json.Unmarshal([]byte(call("POST", "/api/inventory/catalogue-imports", body(catalogueImportProfile, file, true), stores, "import-dry-1", http.StatusOK)), &dry); err != nil {

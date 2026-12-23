@@ -10,6 +10,7 @@ type Dept = { id: number; name: string; active: boolean };
 
 export { roleNames } from "./roles";
 import { roleNames, departmentScopeHint } from "./roles";
+import { reveal, SessionExpired } from "./worklist-ui";
 import { ManageAssignments } from "./assignments";
 
 function temporaryPassword() {
@@ -21,6 +22,7 @@ function temporaryPassword() {
 async function send(method: string, path: string, csrf: string, body: unknown) {
   const response = await fetch(path, { method, headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify(body) });
   if (response.ok) return;
+  if (response.status === 401) throw new SessionExpired();
   const issue = await response.json().catch(() => null);
   throw new Error(issue?.error ?? "That change could not be saved.");
 }
@@ -43,6 +45,8 @@ export function Team({ csrf, me, departmentRequest, onExpired, onPasswordChanged
   const [appliedRole, setAppliedRole] = useState("");
   const [appliedDepartment, setAppliedDepartment] = useState("");
   const [form, setForm] = useState({ name: "", username: "", role: "receptionist", password: "", departmentId: "" });
+  // A row's role or department is only chosen until Save: saving signs the person out.
+  const [draft, setDraft] = useState<{ id: string; role?: string; departmentId?: number } | null>(null);
   const [assignmentStaff, setAssignmentStaff] = useState<{ id: string; name: string } | null>(null);
   const [created, setCreated] = useState<{ username: string; password: string } | null>(null);
   const [reset, setReset] = useState<{ id: string; name: string; username: string; password: string } | null>(null);
@@ -76,7 +80,7 @@ export function Team({ csrf, me, departmentRequest, onExpired, onPasswordChanged
   async function act(work: () => Promise<void>, done: string) {
     setBusy(true); setError(""); setNotice("");
     try { await work(); setNotice(done); await load(); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : "That change could not be saved."); }
+    catch (failure) { if (failure instanceof SessionExpired) { onExpired(); return; } setError(failure instanceof Error ? failure.message : "That change could not be saved."); }
     finally { setBusy(false); }
   }
   function add(event: FormEvent) {
@@ -89,8 +93,8 @@ export function Team({ csrf, me, departmentRequest, onExpired, onPasswordChanged
   return <section aria-labelledby="team-heading">
     <h2 id="team-heading">{t("Team")}</h2>
     <p>{t("Everyone signs in with their own username and password. Pick the role that matches their job; each role sees only its own tools.")}</p>
-    {error && <p role="alert" className="error">{error}</p>}
-    {notice && <p role="status" className="success">{notice}</p>}
+    {error && <p ref={reveal} role="alert" className="error">{error}</p>}
+    {notice && <p ref={reveal} role="status" className="success">{notice}</p>}
     {created && <section className="auth-card" aria-label={t("New account sign-in details")}><h3>{t("New account sign-in details")}</h3><p>{t("Give these details directly to the team member. The password is temporary and must be changed at first sign-in.")}</p><dl className="summary"><dt>{t("Username")}</dt><dd>{created.username}</dd><dt>{t("Temporary password")}</dt><dd><code>{created.password}</code></dd></dl><button type="button" className="secondary" onClick={() => setCreated(null)}>{t("Hide sign-in details")}</button></section>}
     {resetDetails && <section className="auth-card" aria-label={t("Reset sign-in details")}><h3>{t("Reset sign-in details")}</h3><p>{t("Give these details directly to the team member. The password is temporary and must be changed at first sign-in.")}</p><dl className="summary"><dt>{t("Username")}</dt><dd>{resetDetails.username}</dd><dt>{t("Temporary password")}</dt><dd><code>{resetDetails.password}</code></dd></dl><button type="button" className="secondary" onClick={() => setResetDetails(null)}>{t("Hide reset details")}</button></section>}
     <form className="inline-fields" onSubmit={(event) => { event.preventDefault(); void changePage(0, search.trim(), roleFilter, departmentFilter, scopeFilter); }}>
@@ -110,11 +114,13 @@ export function Team({ csrf, me, departmentRequest, onExpired, onPasswordChanged
       <tbody>{accounts === null ? <tr><td colSpan={6}>{t("Loading team…")}</td></tr> : accounts.length === 0 ? <tr><td colSpan={6}>{t("No team members found on this page.")}</td></tr> : accounts.map((account) => <tr key={account.staffId}>
         <td data-label="Name">{account.displayName || "—"}{account.staffId === me && <span className="cell-meta"> ({t("you")})</span>}</td>
         <td data-label="Username">{account.username}</td>
-        <td data-label="Role"><select aria-label={`${t("Role")}: ${account.displayName}`} value={account.role} disabled={busy} onChange={(event) => void act(() => send("PATCH", `/api/staff/accounts/${account.staffId}`, csrf, { role: event.target.value }), `${t("Role updated. They sign in again to use it.")}`)}>
-          {Object.entries(roleNames).map(([id, name]) => <option key={id} value={id}>{t(name)}</option>)}</select></td>
-        <td data-label="Department"><select aria-label={`${t("Department")}: ${account.displayName}`} value={account.departmentId ?? 0} disabled={busy} onChange={(event) => void act(() => send("PATCH", `/api/staff/accounts/${account.staffId}`, csrf, { departmentId: Number(event.target.value) }), t("Department updated."))}>
+        <td data-label="Role"><select aria-label={`${t("Role")}: ${account.displayName}`} value={(draft?.id === account.staffId && draft.role) || account.role} disabled={busy} onChange={(event) => setDraft(event.target.value === account.role ? null : { id: account.staffId, role: event.target.value })}>
+          {Object.entries(roleNames).map(([id, name]) => <option key={id} value={id}>{t(name)}</option>)}</select>
+          {draft?.id === account.staffId && draft.role && <div className="row-actions"><button type="button" disabled={busy} onClick={() => void act(async () => { await send("PATCH", `/api/staff/accounts/${account.staffId}`, csrf, { role: draft.role }); setDraft(null); }, t("Role updated. They sign in again to use it."))}>{t("Save role")}</button><button type="button" className="secondary" onClick={() => setDraft(null)}>{t("Cancel")}</button></div>}</td>
+        <td data-label="Department"><select aria-label={`${t("Department")}: ${account.displayName}`} value={draft?.id === account.staffId && draft.departmentId !== undefined ? draft.departmentId : account.departmentId ?? 0} disabled={busy} onChange={(event) => setDraft(Number(event.target.value) === (account.departmentId ?? 0) ? null : { id: account.staffId, departmentId: Number(event.target.value) })}>
           <option value={0}>{t("None")}</option>
-          {departments.filter((item) => item.active || item.id === account.departmentId).map((item) => <option key={item.id} value={item.id}>{item.name}{item.active ? "" : ` (${t("switched off")})`}</option>)}</select><span className="cell-meta">{t(departmentScopeHint(account.role, account.departmentId !== null))}</span></td>
+          {departments.filter((item) => item.active || item.id === account.departmentId).map((item) => <option key={item.id} value={item.id}>{item.name}{item.active ? "" : ` (${t("switched off")})`}</option>)}</select>
+          {draft?.id === account.staffId && draft.departmentId !== undefined && <div className="row-actions"><button type="button" disabled={busy} onClick={() => void act(async () => { await send("PATCH", `/api/staff/accounts/${account.staffId}`, csrf, { departmentId: draft.departmentId }); setDraft(null); }, t("Department updated."))}>{t("Save department")}</button><button type="button" className="secondary" onClick={() => setDraft(null)}>{t("Cancel")}</button></div>}<span className="cell-meta">{t(departmentScopeHint(account.role, account.departmentId !== null))}</span></td>
         <td data-label="Status">{account.enabled ? (account.lockedUntil && new Date(account.lockedUntil) > new Date() ? t("Locked") : account.mustChangePassword ? t("Temporary password") : t("Active")) : t("Disabled")}</td>
         <td><div className="row-actions">
           <button type="button" className="secondary" disabled={busy} onClick={() => setAssignmentStaff({ id: account.staffId, name: account.displayName || account.username || account.staffId })}>{t("Assignments")}</button>
@@ -124,7 +130,7 @@ export function Team({ csrf, me, departmentRequest, onExpired, onPasswordChanged
       </tr>)}</tbody>
     </table></div>
     {assignmentStaff && <ManageAssignments key={assignmentStaff.id} csrf={csrf} staffId={assignmentStaff.id} name={assignmentStaff.name} departments={departments} onClose={() => setAssignmentStaff(null)} onChanged={() => changePage(offset)} />}
-    {reset && <form className="auth-card" onSubmit={(event) => { event.preventDefault(); void act(async () => { await send("PATCH", `/api/staff/accounts/${reset.id}`, csrf, { password: reset.password }); setResetDetails({ username: reset.username, password: reset.password }); setReset(null); }, t("Password reset. Give the person the sign-in details shown above.")); }}>
+    {reset && <form ref={reveal} className="auth-card" onSubmit={(event) => { event.preventDefault(); void act(async () => { await send("PATCH", `/api/staff/accounts/${reset.id}`, csrf, { password: reset.password }); setResetDetails({ username: reset.username, password: reset.password }); setReset(null); }, t("Password reset. Give the person the sign-in details shown above.")); }}>
       <h3>{t("Reset password")}</h3>
       <dl className="summary"><dt>{t("Name")}</dt><dd>{reset.name}</dd><dt>{t("Username")}</dt><dd>{reset.username}</dd></dl>
       <label>{t("Temporary password")}<input value={reset.password} minLength={10} maxLength={128} onChange={(event) => setReset({ ...reset, password: event.target.value })} required /></label>

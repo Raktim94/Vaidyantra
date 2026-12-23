@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { useT } from "../i18n";
+import { useLiveReload } from "./tabs";
 
 type Task = { id: number; bedLabel: string; wardName: string };
 
@@ -16,7 +17,14 @@ export function CleaningWorklist({ csrf, onExpired }: { csrf: string; onExpired:
     setTasks(await response.json());
   }, [onExpired, t]);
   useEffect(() => { void load(); }, [load]);
+  useLiveReload(load, true);
+  const inFlight = useRef(false);
   async function complete(id: number) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try { await finish(id); } finally { inFlight.current = false; }
+  }
+  async function finish(id: number) {
     setError("");
     const response = await fetch(`/api/cleaning/${id}/complete`, { method: "POST", headers: { "X-CSRF-Token": csrf } });
     if (response.status === 401) { onExpired(); return; }

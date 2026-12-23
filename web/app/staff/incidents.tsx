@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useT } from "../i18n";
 import { EmptyState, Feedback, WorklistSection } from "./worklist-ui";
 import { useDirectory } from "./directory";
+import { useLiveReload } from "./tabs";
 
 const kinds: Record<string, string> = { incident: "Incident", complaint: "Complaint", waste: "Waste", sharps: "Sharps" };
 type Incident = { createdBy: string; containerRef?: string; location?: string; exposure?: boolean; id: number; kind: string; summary: string; severity: string; state: string; revision: number; assignedTo: string; dueDate: string; doneNote: string; doneBy: string };
@@ -17,10 +18,11 @@ export function Incidents({ role, actor, instance, csrf, onExpired }: { role: st
   const [exposure, setExposure] = useState(false);
   const hasContainer = kind === "waste" || kind === "sharps";
   const forceHigh = kind === "sharps" && exposure;
-  const [assignee, setAssignee] = useState(""); const [dueDate, setDueDate] = useState(""); const [note, setNote] = useState("");
+  const [drafts, setDrafts] = useState<Record<number, { assignee?: string; dueDate?: string; note?: string }>>({});
   const [items, setItems] = useState<Incident[] | null>(null); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const key = useRef<string | null>(null);
   async function load() { const response = await fetch("/api/incidents", { cache: "no-store" }); if (response.status === 401) { onExpired(); return; } if (!response.ok) throw new Error(t("Could not load reports.")); setItems(await response.json()); }
   useEffect(() => { void load().catch(() => setError(t("Could not load reports."))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLiveReload(load, true);
   async function send(path: string, body: object, creating = false) {
     setBusy(true); setError(""); setMessage(""); if (creating && !key.current) key.current = crypto.randomUUID();
     try { const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": instance, ...(creating ? { "Idempotency-Key": key.current! } : {}) }, body: JSON.stringify(body) });
@@ -60,16 +62,18 @@ export function Incidents({ role, actor, instance, csrf, onExpired }: { role: st
       if (canDone) { target = "action_done"; label = "Mark action done"; }
       if (admin && state === "action_done" && actor !== item.doneBy && actor !== item.assignedTo) { target = "verified"; label = "Verify action"; }
       if (admin && state === "verified") { target = "closed"; label = "Close report"; }
+      const { assignee = "", dueDate = "", note = "" } = drafts[item.id] ?? {};
+      const edit = (change: { assignee?: string; dueDate?: string; note?: string }) => setDrafts((current) => ({ ...current, [item.id]: { ...current[item.id], ...change } }));
       return <li key={item.id}><p>{item.summary} · {t(kinds[item.kind])} · {t(item.severity === "high" ? "High" : item.severity === "medium" ? "Medium" : "Low")}</p>
         {item.exposure && <p>{t("Exposure involving a person")}</p>}
         {item.containerRef && <p>{t("Container reference")}: {item.containerRef}</p>}
         {item.location && <p>{t("Location")}: {item.location}</p>}
         {item.assignedTo && <p>{t("Assigned to")}: {nameOf(item.assignedTo)} · {t("Due date")}: {item.dueDate}</p>}{item.doneNote && <p>{item.doneNote}</p>}
-        {target === "action_assigned" && <><label>{t("Assign to")} <select value={assignee} onChange={e => setAssignee(e.target.value)}><option value="">{t("Choose a colleague")}</option>{people.filter(person =>
+        {target === "action_assigned" && <><label>{t("Assign to")} <select value={assignee} onChange={e => edit({ assignee: e.target.value })}><option value="">{t("Choose a colleague")}</option>{people.filter(person =>
           (item.kind !== "waste" && item.kind !== "sharps") || person.staffId === item.createdBy ||
           person.role === "facility_admin" || (item.exposure && person.role === "doctor")
-        ).map(person => <option key={person.staffId} value={person.staffId}>{person.displayName}</option>)}</select></label><label>{t("Due date")} <input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} /></label></>}
-        {canDone && <label>{t("Completion note")} <input maxLength={200} value={note} onChange={e => setNote(e.target.value)} /></label>}
+        ).map(person => <option key={person.staffId} value={person.staffId}>{person.displayName}</option>)}</select></label><label>{t("Due date")} <input type="date" value={dueDate} onChange={e => edit({ dueDate: e.target.value })} /></label></>}
+        {canDone && <label>{t("Completion note")} <input maxLength={200} value={note} onChange={e => edit({ note: e.target.value })} /></label>}
         {target && <button disabled={busy || (target === "action_assigned" && (!assignee || !dueDate)) || (canDone && !note.trim())} onClick={() => void send(`/api/incidents/${item.id}/actions`, { state: target, expectedRevision: item.revision, assignedTo: assignee, dueDate, doneNote: note })}>{t(label)}</button>}
       </li>;
     })}</ul></section>)}

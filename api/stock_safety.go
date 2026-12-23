@@ -32,7 +32,7 @@ func (a app) listExpiringInventory(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT r.id,i.name,i.base_unit,r.lot,r.expiry::text,
+	rows, err := a.db.Query(r.Context(), `SELECT r.id,CASE WHEN EXISTS(SELECT 1 FROM inventory_items o WHERE o.facility_id=i.facility_id AND o.instance_id=i.instance_id AND o.id<>i.id AND lower(o.name)=lower(i.name)) THEN concat(i.name,' ',i.strength,' (',i.form,')') ELSE i.name END,i.base_unit,r.lot,r.expiry::text,
  b.physical,b.central,b.quarantined
  FROM inventory_receipts r JOIN demo_instance di ON di.id=r.instance_id
  JOIN inventory_items i ON i.id=r.item_id AND i.facility_id=r.facility_id

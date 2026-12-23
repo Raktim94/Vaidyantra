@@ -64,9 +64,14 @@ export function SetupWizard({ onDone }: { onDone: () => void }) {
     catch (failure) { setError(failure instanceof Error ? failure.message : "The token could not be checked."); }
     finally { setBusy(false); }
   }
-  function profileNext(event: FormEvent) { event.preventDefault(); if (!draft.facilityName.trim()) { setError("Enter the hospital or clinic name."); return; } go(3); }
+  function profileNext(event: FormEvent) { event.preventDefault(); if (!draft.facilityName.trim()) { setError("Enter the hospital or clinic name."); return; }
+    // The same rules the server applies at the last step.
+    if (draft.phone.trim() && !/^[0-9+()\-. /]{5,40}$/.test(draft.phone.trim())) { setError("Enter a phone number using digits, spaces, + ( ) - only."); return; }
+    if (draft.email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(draft.email.trim())) { setError("Enter a valid contact email address."); return; }
+    go(3); }
   function adminNext(event: FormEvent) {
     event.preventDefault();
+    if (!admin.name.trim()) { setError("Enter your name."); return; }
     if (admin.password !== admin.again) { setError("The two passwords do not match."); return; }
     go(4);
   }
@@ -87,6 +92,7 @@ export function SetupWizard({ onDone }: { onDone: () => void }) {
       onDone();
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : "Setup failed.";
+      if (/already complete/i.test(message)) { onDone(); return; }
       if (/setup token/i.test(message)) setStep(1);
       setError(message);
     } finally { setBusy(false); }

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useT } from "../i18n";
 import { EmptyState, Feedback, WorklistSection } from "./worklist-ui";
+import { useLiveReload } from "./tabs";
 
 type Request = { id: number; kind: string; subject: string; priority: string; note: string; contaminated: boolean; state: string; revision: number };
 const next: Record<string, [string, string]> = {
@@ -27,6 +28,7 @@ export function ServiceWorklist({ role, instance, csrf, onExpired }: { role: str
     setItems(await response.json());
   }
   useEffect(() => { void load().catch(() => setError(t("Could not load service requests."))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLiveReload(load, true);
   async function send(path: string, body: object, creating = false) {
     setBusy(true); setError(""); setMessage("");
     if (creating && !key.current) key.current = crypto.randomUUID();

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useT } from "../i18n";
 import { patientLabel, patientSearch, type Patient } from "../front-desk/model";
+import { useLiveReload } from "./tabs";
 
 type Bed = { version: number; id: number; label: string; capabilities: string[]; staffed: boolean; blockedReason?: string; status: string; admissionId?: number };
 type Ward = { version: number; id: number; name: string; departmentId?: number; beds: Bed[] };
@@ -47,12 +48,20 @@ export function Beds({ csrf, manager, onExpired }: { csrf: string; manager: bool
   const load = useCallback(async () => {
     const response = await fetch("/api/beds", { cache: "no-store" });
     if (response.status === 401) { onExpired(); return; }
-    if (!response.ok) { setError(t("Beds could not be loaded.")); return; }
+    if (!response.ok) { setError((await response.json().catch(() => null))?.error ?? t("Beds could not be loaded.")); return; }
     setData(await response.json());
   }, [onExpired, t]);
   useEffect(() => { void load(); }, [load]);
+  useLiveReload(load, true);
 
+  const inFlight = useRef(false);
   async function send(path: string, method: string, body?: unknown, idempotency?: string): Promise<boolean> {
+    if (inFlight.current) return false;
+    inFlight.current = true;
+    try { return await request(path, method, body, idempotency); }
+    finally { inFlight.current = false; }
+  }
+  async function request(path: string, method: string, body?: unknown, idempotency?: string): Promise<boolean> {
     setError(""); setMessage("");
     const response = await fetch(path, { method, headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, ...(idempotency ? { "Idempotency-Key": idempotency } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
     if (response.status === 401) { onExpired(); return false; }
@@ -93,7 +102,7 @@ export function Beds({ csrf, manager, onExpired }: { csrf: string; manager: bool
     <p className="help">{t("A reserved bed is only a plan. The receiving ward accepts the handoff, then confirms the patient is physically in the bed. A bed is ready again only after its cleaning task is done.")}</p>
     {error && <p role="alert" className="error">{error}</p>}
     {message && <p role="status" className="help">{message}</p>}
-    {data === null ? <p role="status">{t("Loading")}…</p> : <>
+    {data === null ? (!error && <p role="status">{t("Loading")}…</p>) : <>
       {data.cleaning.length > 0 && <><h3>{t("Cleaning")}</h3><ul className="request-list">{data.cleaning.map((c) => <li key={c.id}>{c.wardName} · {c.bedLabel}{" "}
         {!manager && <button onClick={() => void send(`/api/cleaning/${c.id}/complete`, "POST")}>{t("Cleaning done")}</button>}</li>)}</ul></>}
       <h3>{t("Admissions")}</h3>
@@ -130,11 +139,11 @@ export function Beds({ csrf, manager, onExpired }: { csrf: string; manager: bool
               {readyBeds.map((b) => <option key={b.id} value={b.id}>{b.ward} · {b.label}{b.capabilities.length ? ` (${b.capabilities.map(capLabel).join(", ")})` : ""}{b.staffed ? "" : ` · ${t("not staffed")}`}</option>)}
             </select></div>
           <button disabled={!pick[a.id] || !a.requirementsVerified} onClick={() => void send(`/api/admissions/${a.id}/reserve`, "POST", { bedId: Number(pick[a.id]), reservationVersion: a.reservationVersion })}>{t("Reserve bed")}</button>
-          <button className="secondary" onClick={() => void send(`/api/admissions/${a.id}/cancel`, "POST", { reservationVersion: a.reservationVersion })}>{t("Cancel admission")}</button>
+          <button className="secondary" onClick={() => { if (window.confirm(`${t("Cancel the admission for")} ${a.patientName}?`)) void send(`/api/admissions/${a.id}/cancel`, "POST", { reservationVersion: a.reservationVersion }); }}>{t("Cancel admission")}</button>
         </div>}
         {!manager && a.status === "bed_reserved" && <button onClick={() => void send(`/api/admissions/${a.id}/accept`, "POST", { reservationVersion: a.reservationVersion })}>{t("Accept patient")}</button>}
         {!manager && a.status === "accepted" && <button onClick={() => void send(`/api/admissions/${a.id}/place`, "POST", { reservationVersion: a.reservationVersion })}>{t("Patient is in the bed")}</button>}
-        {!manager && a.status === "placed" && !a.transfer?.bedId && <button className="secondary" onClick={() => void send(`/api/admissions/${a.id}/discharge`, "POST", { reservationVersion: a.reservationVersion })}>{t("Patient has left the bed")}</button>}
+        {!manager && a.status === "placed" && !a.transfer?.bedId && <button className="secondary" onClick={() => { if (window.confirm(`${t("Confirm that the patient has left the bed:")} ${a.patientName}?`)) void send(`/api/admissions/${a.id}/discharge`, "POST", { reservationVersion: a.reservationVersion }); }}>{t("Patient has left the bed")}</button>}
       </li>)}</ul>}
       <h3>{t("Wards and beds")}</h3>
       {data.wards.length === 0 ? <p className="help">{t("No wards yet.")}</p> : data.wards.map((w) => <fieldset key={w.id}><legend>{w.name}</legend>

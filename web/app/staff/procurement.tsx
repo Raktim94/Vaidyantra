@@ -2,13 +2,14 @@
 import { EmptyState, Feedback, WorklistSection } from "./worklist-ui";
 import { useEffect, useState } from "react";
 import { useT } from "../i18n";
+import { useLiveReload } from "./tabs";
 
 type Item = { id: number; name: string; form: string; strength: string; baseUnit: string };
 type Line = { itemId: number; quantity: number; name?: string };
 type Purchase = { id: number; requesterStaffId: string; supplierName: string; state: string; revision: number; lines: Line[] };
 const states = ["requested", "approved", "rejected", "ordered", "received_linked"] as const;
 
-export function Procurement({ actor, instance, csrf, canWrite }: { actor: string; instance: string; csrf: string; canWrite: boolean }) {
+export function Procurement({ actor, instance, csrf, canWrite, onExpired }: { actor: string; instance: string; csrf: string; canWrite: boolean; onExpired: () => void }) {
   const { t } = useT();
   const [message, setMessage] = useState("");
   const [items, setItems] = useState<Item[]>([]), [requests, setRequests] = useState<Purchase[]>([]);
@@ -20,10 +21,12 @@ export function Procurement({ actor, instance, csrf, canWrite }: { actor: string
     setItems(await catalogue.json()); setRequests(await list.json());
   }
   useEffect(() => { void load().catch(() => setError("Could not load purchase requests.")); }, []);
+  useLiveReload(load);
   async function submit(path: string, body: object, key?: string) {
     setBusy(true); setError(""); setMessage("");
     try {
       const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": instance, ...(key ? { "Idempotency-Key": key } : {}) }, body: JSON.stringify(body) });
+      if (response.status === 401) { onExpired(); return; }
       if (!response.ok) throw new Error("Could not save the purchase request. Refresh and try again.");
       await load(); setMessage(t("Purchase request saved.")); return true;
     } catch { setError("Could not save the purchase request. Refresh and try again."); return false; } finally { setBusy(false); }

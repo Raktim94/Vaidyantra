@@ -6,14 +6,20 @@ export function WorklistSection({ children, labelledBy }: { children: ReactNode;
   return <section className="worklist" aria-labelledby={labelledBy}>{children}</section>;
 }
 
+// On long pages a result can appear far from the button that caused it. Used as a ref,
+// this brings it into view once, when it appears.
+export function reveal(node: HTMLElement | null) { node?.scrollIntoView({ block: "nearest" }); }
+
+export class SessionExpired extends Error {}
+
 export function InlineError({ children }: { children: ReactNode }) {
-  return <p className="error" role="alert">{children}</p>;
+  return <p ref={reveal} className="error" role="alert">{children}</p>;
 }
 
 export function Feedback({ error, message }: { error: string; message: string }) {
   return <>
     {error && <InlineError>{error}</InlineError>}
-    <div aria-live="polite">{!error && message && <p className="success" role="status">{message}</p>}</div>
+    <div aria-live="polite">{!error && message && <p ref={reveal} className="success" role="status">{message}</p>}</div>
   </>;
 }
 

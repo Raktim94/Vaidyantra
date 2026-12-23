@@ -1487,7 +1487,7 @@ test("scheduling admin publishes a policy with recoverable session-bound retry",
     await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "admin", role: "scheduling_admin", csrfToken: "csrf", instance: "instance" } }));
     await page.route("**/api/cancellation-reviews", route => route.fulfill({ status: 403, json: { error: "Forbidden" } }));
     const calls = [];
-    await page.route("**/api/queue-policy", async route => { calls.push({ headers: route.request().headers(), body: route.request().postData() }); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { version: 1 } }); });
+    await page.route("**/api/queue-policy", async route => { if (route.request().method() !== "POST") return route.fulfill({ json: { allowExpedited: false } }); calls.push({ headers: route.request().headers(), body: route.request().postData() }); if (calls.length === 1) await route.abort("connectionfailed"); else await route.fulfill({ json: { version: 1 } }); });
     await page.goto(baseURL + "/staff/#policy");
     await page.getByRole("heading", { name: "Reception policy administration" }).waitFor();
     await page.getByLabel("Policy reason").fill("Approved outpatient queue");

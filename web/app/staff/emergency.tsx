@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useT } from "../i18n";
 import { EmptyState, Feedback, WorklistSection } from "./worklist-ui";
+import { useLiveReload } from "./tabs";
 
 type Case = { id: number; subject: string; arrivalNote: string; triageLevel: number; state: string; destination: string; nextReassessmentAt: string; revision: number; overdue: boolean };
 type EmergencyProps = { role: string; instance: string; csrf: string; onExpired: () => void };
@@ -76,6 +77,7 @@ function EmergencyBoard({ role, instance, csrf, onExpired }: EmergencyProps) {
   const key = useRef<string | null>(null);
   async function load() { const r = await fetch("/api/emergency", { cache: "no-store" }); if (r.status === 401) { onExpired(); return; } if (!r.ok) throw new Error(t("Could not load emergency cases.")); setItems(await r.json()); }
   useEffect(() => { void load().catch(() => setError(t("Could not load emergency cases."))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLiveReload(load, true);
   async function send(path: string, body: object, creating = false) {
     setBusy(true); setError(""); setMessage(""); if (creating && !key.current) key.current = crypto.randomUUID();
     try { const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": instance, ...(creating ? { "Idempotency-Key": key.current! } : {}) }, body: JSON.stringify(body) });

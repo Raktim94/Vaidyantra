@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useT } from "../i18n";
 import { LabSendouts } from "./lab-sendouts";
+import { useLiveReload } from "./tabs";
 
 type Test = { code: string; name: string };
 type Order = { id: number; appointmentId: number; patient: string; linkedPatient: string | null; testCode: string; department: string | null; status: string; result: string | null; orderedAt: string; collectedAt: string | null; resultedAt: string | null; rejectionId: number | null; rejectionReason: string | null; rejectionNote: string | null; rejectionOwner: string | null; rejectionOwnerName: string | null; rejectionOwnerEnabled: boolean | null };
@@ -47,6 +48,7 @@ export function LabOrders({ actor, instance, csrf, onExpired, appointmentId }: P
       setCatalogue(tests); setDepartments(await departmentResponse.json()); setChoice((current) => current || tests[0]?.code || ""); setOrders(await orderResponse.json()); setOffset(pageOffset); setStatus(requestedStatus); setAppliedPatient(requestedPatient); setError("");
     } catch { setError(t("Lab orders could not be loaded. Try again.")); }
   }
+  useLiveReload(() => load(), true);
   useEffect(() => {
     if (!doctor) {
       try {
@@ -114,7 +116,7 @@ export function LabOrders({ actor, instance, csrf, onExpired, appointmentId }: P
       <button type="submit" disabled={busy || orders === null}>{t("Search")}</button>
       <small className="help" id="lab-search-hint">{t("A permanent chart search also finds orders on linked temporary charts. Each order shows its original chart alias.")}</small>
     </form>}
-    {doctor && <><div className="inline-fields"><label>{t("Test")}<select value={choice} onChange={(event) => setChoice(event.target.value)}>{catalogue.map((item) => <option key={item.code} value={item.code}>{t(item.name)}</option>)}</select></label><label>{t("Laboratory department")}<select value={department} onChange={(event) => setDepartment(event.target.value)}><option value="">{t("Unassigned laboratory")}</option>{departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><button type="button" disabled={busy || !choice || orders === null} onClick={() => void send(`/api/appointments/${appointmentId}/lab-orders`, { testCode: choice, ...(department ? { departmentId: Number(department) } : {}) }, "Lab test ordered.")}>{busy ? t("Saving…") : t("Order test")}</button></div><p className="help">{t("Unassigned orders are visible to laboratory staff without a department.")}</p></>}
+    {doctor && <><div className="inline-fields"><label>{t("Test")}<select value={choice} onChange={(event) => setChoice(event.target.value)}>{catalogue.map((item) => <option key={item.code} value={item.code}>{t(item.name)}</option>)}</select></label><label>{t("Laboratory department")}<select value={department} onChange={(event) => setDepartment(event.target.value)}><option value="">{t("Unassigned laboratory")}</option>{departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>{departments.length > 0 && !department && <span className="help">{t("Only technicians without a department will see this order.")}</span>}</label><button type="button" disabled={busy || !choice || orders === null} onClick={() => void send(`/api/appointments/${appointmentId}/lab-orders`, { testCode: choice, ...(department ? { departmentId: Number(department) } : {}) }, "Lab test ordered.")}>{busy ? t("Saving…") : t("Order test")}</button></div><p className="help">{t("Unassigned orders are visible to laboratory staff without a department.")}</p></>}
     {orders === null ? (!error && <p role="status">{t("Loading lab orders…")}</p>) : orders.length === 0 ? <p className="empty-state">{t(status || appliedPatient ? "No lab orders match these filters. Adjust the filters to see other orders." : "No lab orders yet. Create an order to see it here.")}</p> : <ul className="lab-order-list">{orders.map((order) => <li key={order.id}>
       <div className="lab-order-header"><div><strong>{t(testName(order.testCode))}</strong><span className="cell-meta">{order.department ?? t("Unassigned laboratory")}</span>{!doctor && <span className="cell-meta">{order.patient} · {t("Visit")} {order.appointmentId}</span>}</div><span className="lab-status">{t(order.status)}</span></div>
       {order.linkedPatient && <p className="help">Original chart: {order.patient}. Linked permanent chart: {order.linkedPatient}. The order and sample label remain on the original chart.</p>}

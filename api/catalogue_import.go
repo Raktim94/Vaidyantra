@@ -69,6 +69,9 @@ func checkCatalogueRows(file string) ([]catalogueRowResult, error) {
 	if len(records) == 0 || strings.Join(records[0], ",") != strings.Join(catalogueHeader, ",") {
 		return nil, errors.New("The first line must be the header: name,form,strength,base_unit.")
 	}
+	if len(records) == 1 {
+		return nil, errors.New("The file has no rows below the header.")
+	}
 	if len(records)-1 > maxCatalogueImportRows {
 		return nil, fmt.Errorf("A file can hold at most %d rows.", maxCatalogueImportRows)
 	}

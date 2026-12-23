@@ -20,6 +20,15 @@ export function VisitNote({ appointmentId, instance, csrf, onExpired }: { appoin
   // A retry of the same text reuses its key, so a lost response cannot sign a second note.
   const pending = useRef<{ text: string; key: string } | null>(null);
 
+  // The draft lives only on this screen, so ask before a reload or close drops it.
+  const unsigned = !note && Object.values(draft).some((value) => value.trim());
+  useEffect(() => {
+    if (!unsigned) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsigned]);
+
   useEffect(() => {
     let active = true;
     (async () => {

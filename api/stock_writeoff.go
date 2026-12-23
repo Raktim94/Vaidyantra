@@ -29,7 +29,7 @@ func (a app) pendingWriteoffs(w http.ResponseWriter, r *http.Request) {
 		CanApprove bool   `json:"canApprove"`
 	}
 	p := requestStaffPrincipal(r)
-	rows, err := a.db.Query(r.Context(), `SELECT q.id,i.name,r.lot,i.base_unit,q.quantity,q.reason,q.note,q.requested_by<>$2::text::uuid
+	rows, err := a.db.Query(r.Context(), `SELECT q.id,CASE WHEN EXISTS(SELECT 1 FROM inventory_items o WHERE o.facility_id=i.facility_id AND o.instance_id=i.instance_id AND o.id<>i.id AND lower(o.name)=lower(i.name)) THEN concat(i.name,' ',i.strength,' (',i.form,')') ELSE i.name END,r.lot,i.base_unit,q.quantity,q.reason,q.note,q.requested_by<>$2::text::uuid
  FROM stock_writeoff_requests q JOIN demo_instance d ON d.id=q.instance_id
  JOIN inventory_receipts r ON r.id=q.receipt_id JOIN inventory_items i ON i.id=r.item_id
  WHERE q.facility_id=$1::text::uuid AND NOT EXISTS (SELECT 1 FROM stock_writeoffs WHERE request_id=q.id)

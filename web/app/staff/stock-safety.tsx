@@ -3,6 +3,7 @@ import { EmptyState, Feedback, WorklistSection } from "./worklist-ui";
 
 import { useEffect, useState } from "react";
 import { useT } from "../i18n";
+import { useLiveReload } from "./tabs";
 
 type Batch = { receiptId: number; itemName: string; baseUnit: string; lot: string; expiry: string; quantity: number; central: number; quarantined: boolean };
 
@@ -10,7 +11,7 @@ type Pending = Pick<Batch, "itemName" | "baseUnit" | "lot" | "quantity"> & { id:
 const reasons: Record<string, string> = { expired: "Expired", damaged: "Damaged", recalled: "Recalled", cold_chain: "Cold chain", other: "Other" };
 const writeoffs = "/api/inventory/writeoffs";
 
-export function StockSafety({ instance, csrf, canWrite }: { instance: string; csrf: string; canWrite: boolean }) {
+export function StockSafety({ instance, csrf, canWrite, onExpired }: { instance: string; csrf: string; canWrite: boolean; onExpired: () => void }) {
   const { t } = useT();
   const [message, setMessage] = useState("");
   const [days, setDays] = useState("30");
@@ -27,6 +28,7 @@ export function StockSafety({ instance, csrf, canWrite }: { instance: string; cs
     setBusy(true); setError(""); setMessage(""); setLoaded(false);
     try {
       const response = await fetch(`/api/inventory/expiring?days=${encodeURIComponent(windowDays)}`, { cache: "no-store" });
+      if (response.status === 401) { onExpired(); return; }
       if (!response.ok) throw new Error();
       setBatches(await response.json()); setLoaded(true);
       if (canWrite) {
@@ -38,6 +40,7 @@ export function StockSafety({ instance, csrf, canWrite }: { instance: string; cs
     finally { setBusy(false); }
   }
   useEffect(() => { void load("30"); }, []);
+  useLiveReload(() => load(days));
   async function saveWriteoff(path: string, body: object) {
     setBusy(true); setError(""); setMessage("");
     try {
@@ -46,6 +49,7 @@ export function StockSafety({ instance, csrf, canWrite }: { instance: string; cs
         headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": instance, "Idempotency-Key": crypto.randomUUID() },
         body: JSON.stringify(body)
       });
+      if (response.status === 401) { onExpired(); return; }
       if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? "The change could not be saved.");
       setWritingOff(null);
       await load(days); setMessage(t("Stock update saved."));
@@ -56,6 +60,7 @@ export function StockSafety({ instance, csrf, canWrite }: { instance: string; cs
     setBusy(true); setError(""); setMessage("");
     try {
       const response = await fetch("/api/inventory/quarantine-events", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": instance, "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify({ receiptId: batch.receiptId, kind: batch.quarantined ? "released" : kind, note }) });
+      if (response.status === 401) { onExpired(); return; }
       if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? "The change could not be saved.");
       setSelected(null); setNote(""); await load(days); setMessage(t("Stock update saved."));
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save quarantine event."); } finally { setBusy(false); }

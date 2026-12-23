@@ -108,6 +108,7 @@ func TestEquipment(t *testing.T) {
 		return result.ID
 	}
 	id := create(t, assets, asset, admin, "equipment-key", 201)
+	call(t, "POST", assets, strings.Replace(asset, "EQ-53", "eq-53", 1), admin, "equipment-case", 409)
 	outage := create(t, outages, report, admin, "outage-key", 201)
 	action := func(t *testing.T, token, name string, rev, want int) {
 		t.Helper()

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, type KeyboardEvent } from "react";
+import { Fragment, createContext, useContext, useEffect, useRef, type KeyboardEvent } from "react";
 import { useT } from "../i18n";
 
 export type Tab = { id: string; label: string };
@@ -45,6 +45,29 @@ export function TabList({ tabs: unsorted, active, onSelect }: { tabs: Tab[]; act
   </>;
 }
 
+const PanelActive = createContext(false);
+export const workspaceRefresh = "vaidyantra:refresh";
+
+// Panels stay mounted, so each one reloads when its tab is opened again and on
+// "Refresh workspace". Screens where a late update can hurt also poll.
+export function useLiveReload(load: () => unknown, poll = false) {
+  const active = useContext(PanelActive);
+  const latest = useRef(load);
+  latest.current = load;
+  const mounted = useRef(false);
+  useEffect(() => {
+    if (!active) return;
+    // A background reload must not surface as an unhandled rejection; the panel keeps what it had.
+    const run = () => { if (document.visibilityState === "visible") void Promise.resolve(latest.current()).catch(() => undefined); };
+    // The panel's own first load already covers the first render.
+    if (mounted.current) run();
+    window.addEventListener(workspaceRefresh, run);
+    const timer = poll ? window.setInterval(run, 30_000) : 0;
+    return () => { window.removeEventListener(workspaceRefresh, run); window.clearInterval(timer); };
+  }, [active, poll]);
+  useEffect(() => { mounted.current = true; }, []);
+}
+
 export function TabPanel({ id, active, children }: { id: string; active: string; children: React.ReactNode }) {
-  return <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={id !== active} tabIndex={0}>{children}</div>;
+  return <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={id !== active} tabIndex={0}><PanelActive.Provider value={id === active}>{children}</PanelActive.Provider></div>;
 }

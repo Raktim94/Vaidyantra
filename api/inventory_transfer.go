@@ -60,15 +60,19 @@ func (a app) dispatchInventory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var available int64
-	var eligible bool
-	err = tx.QueryRow(ctx, `SELECT central,NOT expired AND NOT quarantined FROM inventory_batch_balances
- WHERE receipt_id=$1 AND instance_id=$2::text::uuid AND facility_id=$3::text::uuid`, in.ReceiptID, instance, facility).Scan(&available, &eligible)
+	var eligible, quarantined bool
+	err = tx.QueryRow(ctx, `SELECT central,NOT expired AND NOT quarantined,quarantined FROM inventory_batch_balances
+ WHERE receipt_id=$1 AND instance_id=$2::text::uuid AND facility_id=$3::text::uuid`, in.ReceiptID, instance, facility).Scan(&available, &eligible, &quarantined)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 404, "Receipt not found in this database.")
 		return
 	}
 	if err != nil {
 		databaseError(w, err)
+		return
+	}
+	if quarantined {
+		problem(w, 409, "This lot is quarantined and cannot be dispatched.")
 		return
 	}
 	if !eligible || available < in.Quantity {
@@ -198,7 +202,7 @@ func (a app) listInventoryStock(w http.ResponseWriter, r *http.Request) {
  SELECT receipt_id,'central'::text location,central quantity FROM inventory_batch_balances
  UNION ALL SELECT d.receipt_id,'in transit',sum(d.quantity) FROM inventory_dispatches d LEFT JOIN inventory_transfer_receipts t ON t.dispatch_id=d.id WHERE t.id IS NULL GROUP BY d.receipt_id
  UNION ALL SELECT d.receipt_id,'ward: '||d.destination,sum(t.quantity) FROM inventory_dispatches d JOIN inventory_transfer_receipts t ON t.dispatch_id=d.id GROUP BY d.receipt_id,d.destination
- ) SELECT r.id,i.name,i.base_unit,r.lot,r.expiry::text,b.location,b.quantity,r.expiry < (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date FROM balances b JOIN inventory_receipts r ON r.id=b.receipt_id JOIN demo_instance x ON x.id=r.instance_id JOIN inventory_items i ON i.id=r.item_id WHERE b.quantity>0 AND r.facility_id=$3::text::uuid AND (r.id,b.location)>($1,$2) ORDER BY r.id,b.location LIMIT 501`, afterID, afterLocation, requestStaffPrincipal(r).FacilityID)
+ ) SELECT r.id,CASE WHEN EXISTS(SELECT 1 FROM inventory_items o WHERE o.facility_id=i.facility_id AND o.instance_id=i.instance_id AND o.id<>i.id AND lower(o.name)=lower(i.name)) THEN concat(i.name,' ',i.strength,' (',i.form,')') ELSE i.name END,i.base_unit,r.lot,r.expiry::text,b.location,b.quantity,r.expiry < (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date FROM balances b JOIN inventory_receipts r ON r.id=b.receipt_id JOIN demo_instance x ON x.id=r.instance_id JOIN inventory_items i ON i.id=r.item_id WHERE b.quantity>0 AND r.facility_id=$3::text::uuid AND (r.id,b.location)>($1,$2) ORDER BY r.id,b.location LIMIT 501`, afterID, afterLocation, requestStaffPrincipal(r).FacilityID)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -231,7 +235,7 @@ type inventoryTransferLine struct {
 }
 
 func (a app) listInventoryTransfers(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.db.Query(r.Context(), `SELECT d.id,d.receipt_id,i.name,i.base_unit,r.lot,d.destination,d.quantity,t.quantity,CASE WHEN t.id IS NULL THEN NULL ELSE d.quantity-t.quantity END FROM inventory_dispatches d JOIN demo_instance x ON x.id=d.instance_id JOIN inventory_receipts r ON r.id=d.receipt_id JOIN inventory_items i ON i.id=r.item_id LEFT JOIN inventory_transfer_receipts t ON t.dispatch_id=d.id AND t.facility_id=d.facility_id WHERE d.facility_id=$1::text::uuid ORDER BY d.id DESC LIMIT 200`, requestStaffPrincipal(r).FacilityID)
+	rows, err := a.db.Query(r.Context(), `SELECT d.id,d.receipt_id,CASE WHEN EXISTS(SELECT 1 FROM inventory_items o WHERE o.facility_id=i.facility_id AND o.instance_id=i.instance_id AND o.id<>i.id AND lower(o.name)=lower(i.name)) THEN concat(i.name,' ',i.strength,' (',i.form,')') ELSE i.name END,i.base_unit,r.lot,d.destination,d.quantity,t.quantity,CASE WHEN t.id IS NULL THEN NULL ELSE d.quantity-t.quantity END FROM inventory_dispatches d JOIN demo_instance x ON x.id=d.instance_id JOIN inventory_receipts r ON r.id=d.receipt_id JOIN inventory_items i ON i.id=r.item_id LEFT JOIN inventory_transfer_receipts t ON t.dispatch_id=d.id AND t.facility_id=d.facility_id WHERE d.facility_id=$1::text::uuid ORDER BY d.id DESC LIMIT 200`, requestStaffPrincipal(r).FacilityID)
 	if err != nil {
 		databaseError(w, err)
 		return

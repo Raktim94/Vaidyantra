@@ -53,6 +53,17 @@ func (a app) createEquipment(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	defer tx.Rollback(ctx)
 	actor := requestStaffPrincipal(r).StaffID
+	// Asset tags differing only by case are the same label on the machine. A retry of the
+	// same request is excluded so it still replays.
+	var taken bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM equipment WHERE instance_id=$1::uuid AND lower(asset_tag)=lower($2) AND request_key<>$3)`, instance, tag, key).Scan(&taken); err != nil {
+		databaseError(w, err)
+		return
+	}
+	if taken {
+		problem(w, 409, "Asset tag already used.")
+		return
+	}
 	var id int64
 	err := tx.QueryRow(ctx, `INSERT INTO equipment(instance_id,created_by,request_key,asset_tag,name,location)
 		VALUES($1::uuid,$2::uuid,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING id`,

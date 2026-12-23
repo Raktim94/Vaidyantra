@@ -179,7 +179,7 @@ type inventoryWorklistLine struct {
 }
 
 func (a app) listInventoryWorklist(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.db.Query(r.Context(), `SELECT r.id,r.item_id,i.name,i.base_unit,EXISTS(SELECT 1 FROM inventory_item_approvals a WHERE a.item_id=i.id AND a.instance_id=r.instance_id AND a.facility_id=r.facility_id),r.supplier,r.delivery_ref,r.lot,r.expiry::text,r.quantity,r.condition,x.accepted,x.quarantined,x.rejected FROM inventory_receipts r JOIN demo_instance d ON d.id=r.instance_id JOIN inventory_items i ON i.id=r.item_id AND i.facility_id=r.facility_id LEFT JOIN inventory_inspections x ON x.receipt_id=r.id AND x.facility_id=r.facility_id WHERE r.facility_id=$1::text::uuid ORDER BY r.id DESC LIMIT 200`, requestStaffPrincipal(r).FacilityID)
+	rows, err := a.db.Query(r.Context(), `SELECT r.id,r.item_id,CASE WHEN EXISTS(SELECT 1 FROM inventory_items o WHERE o.facility_id=i.facility_id AND o.instance_id=i.instance_id AND o.id<>i.id AND lower(o.name)=lower(i.name)) THEN concat(i.name,' ',i.strength,' (',i.form,')') ELSE i.name END,i.base_unit,EXISTS(SELECT 1 FROM inventory_item_approvals a WHERE a.item_id=i.id AND a.instance_id=r.instance_id AND a.facility_id=r.facility_id),r.supplier,r.delivery_ref,r.lot,r.expiry::text,r.quantity,r.condition,x.accepted,x.quarantined,x.rejected FROM inventory_receipts r JOIN demo_instance d ON d.id=r.instance_id JOIN inventory_items i ON i.id=r.item_id AND i.facility_id=r.facility_id LEFT JOIN inventory_inspections x ON x.receipt_id=r.id AND x.facility_id=r.facility_id WHERE r.facility_id=$1::text::uuid ORDER BY r.id DESC LIMIT 200`, requestStaffPrincipal(r).FacilityID)
 	if err != nil {
 		databaseError(w, err)
 		return

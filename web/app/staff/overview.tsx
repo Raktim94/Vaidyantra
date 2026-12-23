@@ -9,6 +9,7 @@ import { AdminDashboard } from "./admin-dashboard";
 import { Dashboard, OnboardingCard } from "./dashboard";
 import { facilityClock, patientLabel, services, type Service } from "../front-desk/model";
 import { useSite } from "../site";
+import { useLiveReload } from "./tabs";
 
 type Visit = { id: number; alias: string; fullName?: string; service: Service; status: string; startsAt?: string };
 type Task = { id: number; title: string; status: string; overdue: boolean; dueAt: string };
@@ -39,6 +40,7 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen, active }: { r
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [patients, setPatients] = useState<number | null>(null);
+  const [critical, setCritical] = useState<number | null>(null);
   const reception = ["receptionist", "reception_viewer", "identity_steward", "facility_admin"].includes(role);
   const canManageTasks = role === "receptionist" || role === "identity_steward";
   const doctor = role === "doctor";
@@ -58,11 +60,17 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen, active }: { r
         reception ? read<{ patients: number }>("/api/dashboard", onExpired) : null,
       ]);
       setPatients(dashboard?.patients ?? null);
+      // A critical result must be visible on the screen a doctor lands on.
+      if (doctor) {
+        const lab = await read<{ criticalAcks?: { acknowledgedAt: string | null }[] }>("/api/lab/sendouts", onExpired);
+        setCritical(lab ? (lab.criticalAcks ?? []).filter((item) => !item.acknowledgedAt).length : null);
+      }
       setData({ today, timeZone: policy?.timeZone ?? "", visits, queue: queue ? queue.length : null, tasks, items: items ? items.length : null });
     } catch (failure) { if (!(failure instanceof Error && failure.message === "expired")) setError(t("Some summary figures could not be loaded.")); }
     finally { setBusy(false); }
   }
   useEffect(() => { if (active) void load(); }, [active]);
+  useLiveReload(load, doctor);
 
   const counts = new Map<string, number>();
   data?.visits?.forEach((visit) => counts.set(visit.status, (counts.get(visit.status) ?? 0) + 1));
@@ -120,7 +128,7 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen, active }: { r
       <div className="quick-links">{canManageTasks && <button className="secondary" onClick={() => onOpen("intake")}>{t("AI intake")}</button>}<button className="secondary" onClick={() => onOpen("patients")}>{t("Find a patient")}</button><button className="secondary" onClick={() => onOpen("follow-up")}>{t("Follow-up")}</button></div>
     </>}
     {reception && <BedScenario />}
-    {doctor && <><p className="help">{t("These counts follow your current assignment's department; they do not indicate personal patient assignment.")}</p><div className="stat-grid"><Stat title="Handed-off visits" value={data?.visits ? counts.get("handed_off") ?? 0 : null} /><Stat title="Checked in at the desk" value={data?.visits ? waiting : null} tone={waiting ? "warn" : ""} /></div><div className="quick-links"><button className="secondary" onClick={() => onOpen("doctor")}>{t("Open doctor view")}</button></div></>}
+    {doctor && <><p className="help">{t("These counts follow your current assignment's department; they do not indicate personal patient assignment.")}</p>{critical ? <p role="alert" className="error">{t("Critical results waiting for acknowledgement")}: <strong>{critical}</strong></p> : null}<div className="stat-grid"><Stat title="Handed-off visits" value={data?.visits ? counts.get("handed_off") ?? 0 : null} /><Stat title="Checked in at the desk" value={data?.visits ? waiting : null} tone={waiting ? "warn" : ""} /></div><div className="quick-links"><button className="secondary" onClick={() => onOpen("doctor")}>{t("Open doctor view")}</button></div></>}
     {stores && <div className="stat-grid"><Stat title="Catalogue items" value={data?.items ?? null} /></div>}
     {role === "scheduling_admin" && <AdminDashboard date={data?.today ?? ""} onExpired={onExpired} onOpen={onOpen} />}
     {stores && <div className="quick-links"><button className="secondary" onClick={() => onOpen("inventory")}>{t("Open inventory")}</button></div>}

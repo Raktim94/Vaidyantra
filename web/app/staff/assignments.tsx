@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useT } from "../i18n";
 import { departmentScopeHint, roleNames } from "./roles";
 import { roleSummary } from "./sign-in";
+import { reveal } from "./worklist-ui";
 
 type Assignment = { id: string; role: string; departmentId: number | null; department: string | null; primary: boolean };
 type Department = { id: number; name: string; active: boolean };
@@ -29,7 +30,7 @@ export function AssignmentPicker({ csrf, current, name, role }: { csrf: string; 
       {active && <small className="help">{t(departmentScopeHint(active.role, active.departmentId !== null))}</small>}</div>
     {items.length > 1 && <label>{t("Switch assignment")}<select value={current} disabled={busy} onChange={event => { if (event.target.value) void select(event.target.value); }}>
       <option value="">{t("Choose an assignment")}</option>{items.map(item => <option key={item.id} value={item.id}>{t(roleNames[item.role] ?? item.role)} · {item.department ?? t("No department")}</option>)}
-    </select></label>}{error && <p role="alert" className="error">{t(error)}</p>}
+    </select></label>}{error && <p ref={reveal} role="alert" className="error">{t(error)}</p>}
   </section>;
 }
 
@@ -52,6 +53,7 @@ export function ManageAssignments({ csrf, staffId, name, departments, onClose, o
     setBusy(true); setError("");
     try {
       const r = await fetch(url, { method, headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, ...(body ? { body: JSON.stringify(body) } : {}) });
+      if (r.status === 401) { window.location.reload(); return; }
       if (!r.ok) { const issue = await r.json().catch(() => null); throw new Error(issue?.error ?? "Assignment could not be changed."); }
       await onChanged();
       await load();
@@ -63,7 +65,7 @@ export function ManageAssignments({ csrf, staffId, name, departments, onClose, o
     <h3>{t("Manage assignments")}</h3>
     <p>{t("Team member")}: <strong>{name}</strong></p>
     <p>{t("Each session uses one assignment at a time. Removing an assignment ends access through it.")}</p>
-    {error && <p role="alert" className="error">{t(error)}</p>}
+    {error && <p ref={reveal} role="alert" className="error">{t(error)}</p>}
     {items === null ? (error ? <button type="button" className="secondary" disabled={busy} onClick={() => void retryLoad()}>{t("Retry loading assignments")}</button> : <p role="status">{t("Loading assignments…")}</p>) : <ul>{items.map(item => <li key={item.id}>{t(roleNames[item.role] ?? item.role)} · {item.department ?? t("No department")} {item.primary ? `(${t("Primary")})` : <button type="button" disabled={busy} onClick={() => void mutate("DELETE", `${path}/${item.id}`)}>{t("Remove assignment")}</button>}<p className="help">{t(departmentScopeHint(item.role, item.departmentId !== null))}</p></li>)}</ul>}
     <form onSubmit={add}>
       <label>{t("Additional role")}<select value={role} onChange={event => setRole(event.target.value)}>{Object.entries(roleNames).filter(([id]) => id !== "facility_admin").map(([id,name]) => <option key={id} value={id}>{t(name)}</option>)}</select></label>

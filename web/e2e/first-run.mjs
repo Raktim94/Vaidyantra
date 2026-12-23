@@ -597,6 +597,7 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     });
     await page.reload();
     await page.getByRole('tab', { name: 'Beds', exact: true }).click();
+    page.once('dialog', (dialog) => dialog.accept());
     await beds.getByRole('listitem').filter({ hasText: admission.patientName }).getByRole('button', { name: 'Cancel admission' }).click();
     await beds.getByRole('alert').filter({ hasText: 'Synthetic cancellation rejected' }).waitFor();
     await page.route(`**/api/admissions/${admission.id}/{accept,place,discharge}`, async (route) => {
@@ -664,6 +665,7 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await current.getByText(/Transfer destination:/).waitFor({ state: 'hidden' });
     assert.equal(transferAction, 'place');
     assert.equal(await current.getByText(/Transfer destination:/).count(), 0);
+    page.once('dialog', (dialog) => dialog.accept());
     await current.getByRole('button', { name: 'Patient has left the bed' }).click();
     await current.getByText(/Discharged, bed to be cleaned/).waitFor();
 

@@ -4,6 +4,7 @@ import { EmptyState, InlineError, WorklistSection } from "./worklist-ui";
 import { useEffect, useState } from "react";
 import { useT } from "../i18n";
 import { facilityClock, patientLabel, services, type Appointment } from "../front-desk/model";
+import { useLiveReload } from "./tabs";
 
 type FacilityClock = { today: string; timeZone: string };
 
@@ -32,6 +33,7 @@ export function NursingWorklist({ onExpired }: { onExpired: () => void }) {
     void load();
     return () => controller.abort();
   }, [revision]);
+  useLiveReload(() => setRevision(value => value + 1));
   const handedOff = data?.visits.filter(visit => visit.status === "handed_off") ?? [];
   return <WorklistSection labelledBy="nursing-heading">
     <div className="overview-head"><div><h2 id="nursing-heading">{t("Nursing worklist")}</h2>

@@ -108,6 +108,7 @@ func TestIncidentWorkflow(t *testing.T) {
 		call("POST", path, `{"state":"under_review","expectedRevision":2}`, admin, "", 409)
 	})
 	call("POST", path, `{"state":"under_review","expectedRevision":1}`, admin, "", 200)
+	call("POST", path, fmt.Sprintf(`{"state":"action_assigned","expectedRevision":2,"assignedTo":%q,"dueDate":"2020-01-01"}`, adminID), admin2, "", 400)
 	call("POST", path, fmt.Sprintf(`{"state":"action_assigned","expectedRevision":2,"assignedTo":%q,"dueDate":"2031-01-01"}`, adminID), admin2, "", 200)
 	call("POST", path, `{"state":"action_done","expectedRevision":3,"doneNote":"Synthetic correction"}`, admin, "", 200)
 	t.Run("high severity requires verification", func(t *testing.T) { call("POST", path, `{"state":"closed","expectedRevision":4}`, admin2, "", 409) })

@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useT } from "../i18n";
 import { EmptyState, Feedback, WorklistSection } from "./worklist-ui";
+import { useLiveReload } from "./tabs";
 
 const utilities = { power: "Power", water: "Water", oxygen: "Oxygen", network: "Network", hvac: "HVAC" };
 const states = { needs_check: "Needs check", out_of_service: "Out of service", ready: "Ready" };
@@ -40,6 +41,7 @@ export function Equipment({ manager, instance, csrf, onExpired }: Props) {
     finally { setBusy(false); }
   }
   useEffect(() => { void refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useLiveReload(load);
 
   async function submit(event: FormEvent<HTMLFormElement>, path: string, revision?: number) {
     event.preventDefault();
