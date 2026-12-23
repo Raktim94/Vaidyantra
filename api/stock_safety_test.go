@@ -13,27 +13,28 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func TestStockSafetyExpiryBalances(t *testing.T) {
+func stockFixture(t *testing.T) (context.Context, *pgxpool.Pool, func(string, ...any)) {
+	t.Helper()
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
 		t.Fatal("DATABASE_URL must point to a disposable PostgreSQL database")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	admin, err := pgxpool.New(ctx, url)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	t.Cleanup(admin.Close)
 	namespace := fmt.Sprintf("stock_safety_test_%d", time.Now().UnixNano())
 	if _, err = admin.Exec(ctx, `CREATE SCHEMA `+namespace); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		if _, err := admin.Exec(context.Background(), `DROP SCHEMA `+namespace+` CASCADE`); err != nil {
 			t.Errorf("cleanup schema: %v", err)
 		}
-	}()
+	})
 	config, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +44,7 @@ func TestStockSafetyExpiryBalances(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(db.Close)
 	exec := func(q string, args ...any) {
 		t.Helper()
 		if _, err := db.Exec(ctx, q, args...); err != nil {
@@ -61,6 +62,12 @@ func TestStockSafetyExpiryBalances(t *testing.T) {
 	exec(`INSERT INTO inventory_inspections(receipt_id,accepted,quarantined,rejected,note,actor_staff_id,instance_id,request_key) SELECT id,8,0,2,'fixture',actor_staff_id,instance_id,'inspection-'||lot FROM inventory_receipts WHERE lot='inside'`)
 	exec(`INSERT INTO inventory_dispatches(receipt_id,destination,quantity,actor_staff_id,instance_id,request_key) SELECT id,'Synthetic ward',5,actor_staff_id,instance_id,'dispatch' FROM inventory_receipts WHERE lot='inside'`)
 	exec(`INSERT INTO inventory_transfer_receipts(dispatch_id,quantity,actor_staff_id,instance_id,request_key) SELECT id,3,actor_staff_id,instance_id,'transfer' FROM inventory_dispatches`)
+	return ctx, db, exec
+}
+
+func TestStockSafetyExpiryBalances(t *testing.T) {
+	ctx, db, exec := stockFixture(t)
+	const issuer = "https://stock-safety-fixture.invalid"
 	a := app{db: db, zone: time.UTC, staffAccess: true}
 	token, err := a.createStaffSession(ctx, issuer, "stores")
 	if err != nil {

@@ -16,6 +16,7 @@ type expiringInventory struct {
 	Lot         string `json:"lot"`
 	Expiry      string `json:"expiry"`
 	Quantity    int64  `json:"quantity"`
+	Central     int64  `json:"central"`
 	Quarantined bool   `json:"quarantined"`
 }
 
@@ -32,12 +33,12 @@ func (a app) listExpiringInventory(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	rows, err := a.db.Query(r.Context(), `SELECT r.id,i.name,i.base_unit,r.lot,r.expiry::text,
- r.quantity-COALESCE(x.rejected,0)-COALESCE((SELECT sum(d.quantity-t.quantity) FROM inventory_dispatches d JOIN inventory_transfer_receipts t ON t.dispatch_id=d.id AND t.facility_id=d.facility_id WHERE d.receipt_id=r.id AND d.facility_id=r.facility_id),0) AS quantity, COALESCE((SELECT q.kind <> 'released' FROM batch_quarantine_events q WHERE q.receipt_id=r.id AND q.facility_id=r.facility_id ORDER BY q.id DESC LIMIT 1),false)
+ b.physical,b.central,b.quarantined
  FROM inventory_receipts r JOIN demo_instance di ON di.id=r.instance_id
  JOIN inventory_items i ON i.id=r.item_id AND i.facility_id=r.facility_id
- LEFT JOIN inventory_inspections x ON x.receipt_id=r.id AND x.facility_id=r.facility_id
- WHERE r.facility_id=$1::text::uuid AND r.expiry BETWEEN (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date AND (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date+$2::integer
- AND r.quantity-COALESCE(x.rejected,0)-COALESCE((SELECT sum(d.quantity-t.quantity) FROM inventory_dispatches d JOIN inventory_transfer_receipts t ON t.dispatch_id=d.id AND t.facility_id=d.facility_id WHERE d.receipt_id=r.id AND d.facility_id=r.facility_id),0)>0
+ JOIN inventory_batch_balances b ON b.receipt_id=r.id
+ WHERE r.facility_id=$1::text::uuid AND b.physical>0 AND (b.quarantined OR
+ (b.expired AND b.central>0) OR r.expiry BETWEEN (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date AND (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date+$2::integer)
  ORDER BY r.expiry,r.id LIMIT 200`, requestStaffPrincipal(r).FacilityID, days)
 	if err != nil {
 		databaseError(w, err)

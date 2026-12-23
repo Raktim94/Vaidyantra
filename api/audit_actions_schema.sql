@@ -9,6 +9,7 @@ ALTER TABLE staff_reception_audit DROP CONSTRAINT IF EXISTS staff_reception_audi
   'task.create', 'task.change', 'notification.record', 'inventory.item.create',
   'inventory.receipt.create', 'inventory.item.approve', 'inventory.receipt.inspect', 'inventory.transfer.dispatch',
   'inventory.transfer.receive', 'inventory.discrepancy.claim', 'inventory.discrepancy.reclaim', 'inventory.discrepancy.resolve',
+  'inventory.writeoff.request', 'inventory.writeoff.approve',
   'inventory.quarantine.recall', 'inventory.quarantine.cold_chain_exception', 'inventory.quarantine.released', 'visit_note.signed',
   'inventory.catalogue_import', 'patient.registration_review', 'lab.order', 'lab.collect',
   'lab.result', 'lab.reject', 'lab.resolve', 'lab.takeover',
