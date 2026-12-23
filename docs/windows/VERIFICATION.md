@@ -28,7 +28,7 @@ Package: `Vaidyantra-1.0.7.0` (x64). Built on the spare Windows 11 Home laptop i
 
 ## Not verified
 
-- Microsoft Store submission and certification. The Store package uses a placeholder identity (`NodeDR.Vaidyantra`, `CN=NodeDR Vaidyantra Test`). It must be rebuilt with the identity values from Partner Center (see `windows/msix/STORE-LISTING.md`).
+- Microsoft Store submission and certification. From 1.0.8.0 the Store package carries the Partner Center identity (`NODEDRINFOTECHLIMITED.Vaidyantra`).
 - Windows App Certification Kit (needs the full Windows SDK installer, not available without admin here).
 - Windows 10, ARM64, low-memory machines, and a machine without the WebView2 runtime (the launcher shows an install message; untested).
 - Uninstall: app files are removed, but the data folder `%LOCALAPPDATA%\Vaidyantra` (database, runtime copy, logs) is kept by design so patient data is not destroyed.

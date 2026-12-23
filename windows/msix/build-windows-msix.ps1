@@ -17,6 +17,12 @@ param(
   [switch]$SkipSign   # keep the .pfx and leave the package unsigned (for hosts where signtool cannot reach the key store)
 )
 $ErrorActionPreference = 'Stop'
+# Store packages use the Partner Center product identity (public values, product 9P6STTH53ZT8).
+if ($Mode -eq 'Store') {
+  if (-not $PSBoundParameters.ContainsKey('Name')) { $Name = 'NODEDRINFOTECHLIMITED.Vaidyantra' }
+  if (-not $PSBoundParameters.ContainsKey('Publisher')) { $Publisher = 'CN=11C721FC-E399-4888-B532-7BFCD5C491B3' }
+  if (-not $PSBoundParameters.ContainsKey('PublisherDisplayName')) { $PublisherDisplayName = 'NODEDR INFOTECH LIMITED' }
+}
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repo = Resolve-Path (Join-Path $here '..\..')
 if (-not $OutDir) { $OutDir = Join-Path $repo 'windows\out' }

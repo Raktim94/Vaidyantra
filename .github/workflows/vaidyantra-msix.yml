@@ -7,8 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Package version (4 parts, e.g. 1.0.1.0)'
-        default: '1.0.0.0'
+        description: 'Package version (4 parts, e.g. 1.0.9.0)'
+        default: '1.0.8.0'
 
 concurrency:
   group: msix-${{ github.ref }}
@@ -30,10 +30,10 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Build sideload package
         shell: pwsh
-        run: ./windows/msix/build-windows-msix.ps1 -Mode Sideload -Version '${{ inputs.version || '1.0.0.0' }}' -OutDir "$PWD/windows/out/sideload"
-      - name: Build Store package (unsigned, test identity)
+        run: ./windows/msix/build-windows-msix.ps1 -Mode Sideload -Version '${{ inputs.version || '1.0.8.0' }}' -OutDir "$PWD/windows/out/sideload"
+      - name: Build Store package (unsigned, Partner Center identity)
         shell: pwsh
-        run: ./windows/msix/build-windows-msix.ps1 -Mode Store -Version '${{ inputs.version || '1.0.0.0' }}' -OutDir "$PWD/windows/out/store"
+        run: ./windows/msix/build-windows-msix.ps1 -Mode Store -Version '${{ inputs.version || '1.0.8.0' }}' -OutDir "$PWD/windows/out/store"
       - name: Validate packages
         shell: pwsh
         run: |
