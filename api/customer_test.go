@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -171,8 +172,11 @@ func TestCustomerAccountsDependentsAndBookingRequests(t *testing.T) {
 	}
 	var created struct{ ID int64 }
 	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	if rec := call(create, "POST", "/api/customer/booking-requests", good(`,"dependentId":`+itoa(dep.ID)), alice); rec.Code != 409 {
+		t.Fatalf("the same waiting request twice must be refused, got %d", rec.Code)
+	}
 	for i := 0; i < customerMaxOpen; i++ {
-		rec = call(create, "POST", "/api/customer/booking-requests", good(""), alice)
+		rec = call(create, "POST", "/api/customer/booking-requests", strings.Replace(good(""), "a week", fmt.Sprintf("%d days", i+2), 1), alice)
 	}
 	if rec.Code != 409 {
 		t.Fatalf("more than %d waiting requests must be refused, got %d", customerMaxOpen, rec.Code)

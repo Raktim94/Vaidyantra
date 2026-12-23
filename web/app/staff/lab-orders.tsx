@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useT } from "../i18n";
 import { useSite } from "../site";
 import { LabSendouts } from "./lab-sendouts";
@@ -20,6 +20,7 @@ export function LabOrders({ actor, instance, csrf, onExpired, appointmentId }: P
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [departments, setDepartments] = useState<{ id: number; name: string }[]>([]);
   const [department, setDepartment] = useState("");
+  const preset = useRef(false);
   const [choice, setChoice] = useState("");
   const [result, setResult] = useState<Record<number, string>>({});
   const [critical, setCritical] = useState<Record<number, boolean>>({});
@@ -47,7 +48,8 @@ export function LabOrders({ actor, instance, csrf, onExpired, appointmentId }: P
       if ([catalogueResponse, orderResponse, departmentResponse].some((response) => response.status === 401)) { onExpired(); return; }
       if (!catalogueResponse.ok || !orderResponse.ok || !departmentResponse.ok) throw new Error();
       const tests: Test[] = await catalogueResponse.json();
-      setCatalogue(tests); setDepartments(await departmentResponse.json()); setChoice((current) => current || tests[0]?.code || ""); setOrders(await orderResponse.json()); setOffset(pageOffset); setStatus(requestedStatus); setAppliedPatient(requestedPatient); setError("");
+      setCatalogue(tests); const found: { id: number; name: string }[] = await departmentResponse.json(); setDepartments(found);
+      if (!preset.current && found.length === 1) { preset.current = true; setDepartment(String(found[0].id)); } setChoice((current) => current || tests[0]?.code || ""); setOrders(await orderResponse.json()); setOffset(pageOffset); setStatus(requestedStatus); setAppliedPatient(requestedPatient); setError("");
     } catch { setError(t("Lab orders could not be loaded. Try again.")); }
   }
   useLiveReload(() => load(), true);

@@ -460,6 +460,17 @@ func (a app) customerCreateBookingRequest(w http.ResponseWriter, r *http.Request
 		problem(w, 409, "You have 5 requests waiting for a reply. Cancel one or wait for the clinic to answer.")
 		return
 	}
+	var twice bool
+	if err = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM online_booking_requests WHERE account_id=$1::text::uuid AND status='requested'
+ AND dependent_id IS NOT DISTINCT FROM $2 AND department_id IS NOT DISTINCT FROM $3 AND preferred_date=$4 AND preferred_window=$5 AND lower(reason)=lower($6))`,
+		p.ID, in.DependentID, in.DepartmentID, date.Format("2006-01-02"), in.Window, in.Reason).Scan(&twice); err != nil {
+		databaseError(w, err)
+		return
+	}
+	if twice {
+		problem(w, 409, "You already sent this request. The clinic will reply to it.")
+		return
+	}
 	phone := in.Phone
 	if phone == "" {
 		phone = p.Phone

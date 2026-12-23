@@ -267,7 +267,7 @@ test("a signed-in receptionist can use the front desk for the daily flow", { tim
     assert.equal(await page.getByLabel("Time", { exact: true }).inputValue(), "08:00");
     await page.getByRole("button", { name: "Book appointment" }).click();
     await page.getByRole("link", { name: "Reschedule this appointment" }).click();
-    await page.getByText("Find a replacement time for Demo Patient 5521").click();
+    await page.getByLabel("Replacement date").waitFor();
     const availability = "**/api/availability?*";
     const noReplacement = route => route.fulfill({ json: [{ localTime: "09:00", policyVersion: 1, available: false, reason: "Full" }] });
     await page.route(availability, noReplacement);
@@ -1109,8 +1109,8 @@ test("daily briefing ranks today's counts and works without a model", { timeout:
     await signIn(page, "Demo receptionist");
     await page.getByRole("button", { name: "Make today's briefing" }).click();
     const panel = page.locator(".briefing");
-    await panel.getByText("patients are late for their appointment").waitFor();
-    await panel.getByText("patients are waiting at the desk").waitFor();
+    await panel.getByText("patient is late for their appointment").waitFor();
+    await panel.getByText("patient is waiting at the desk").waitFor();
     assert.match(await panel.locator(".attention li").first().innerText(), /late/);
     assert.equal(/Demo Patient|alias|fullName/.test(sent), false);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
@@ -1424,6 +1424,8 @@ test("doctor selects the destination laboratory department", { timeout: 60_000 }
     await page.getByRole("button", { name: "Visit note", exact: true }).click();
     const lab = page.getByRole("region", { name: "Visit lab orders" });
     const destination = lab.getByLabel("Laboratory department");
+    await page.waitForFunction(() => [...document.querySelectorAll("select")].some((s) => s.value === "123"));
+    assert.equal(await destination.inputValue(), "123", "the only laboratory department is preselected");
     await destination.selectOption("123");
     for (const width of [375, 768, 1440]) {
       await page.setViewportSize({ width, height: 800 });

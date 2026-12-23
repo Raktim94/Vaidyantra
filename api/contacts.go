@@ -14,6 +14,11 @@ import (
 
 var phoneNumber = regexp.MustCompile(`^\+?[0-9]{7,15}$`)
 
+// samePhoneSQL drops "+" and an Indian country code, so both spellings of one number match.
+func samePhoneSQL(value string) string {
+	return `regexp_replace(` + value + `, '^[+]?(91(?=[0-9]{10}$))?', '')`
+}
+
 func normalizePhone(v string) string {
 	return strings.Map(func(r rune) rune {
 		if strings.ContainsRune(" -().", r) {
@@ -180,7 +185,7 @@ func insertContact(ctx context.Context, tx pgx.Tx, patientID int64, phone, relat
 		return saved, err
 	}
 	var current bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM patient_contacts c WHERE c.patient_id=$1 AND c.kind='phone' AND c.value=$2
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM patient_contacts c WHERE c.patient_id=$1 AND c.kind='phone' AND `+samePhoneSQL("c.value")+`=`+samePhoneSQL("$2::text")+`
  AND NOT EXISTS (SELECT 1 FROM patient_contact_events e WHERE e.contact_id=c.id))`, patientID, phone).Scan(&current); err != nil {
 		return saved, err
 	}

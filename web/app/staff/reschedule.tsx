@@ -9,7 +9,7 @@ type Slot = { localTime: string; policyVersion: number; available: boolean; reas
 type Appointment = { id: number; instance: string; alias: string; fullName?: string; service: string; status: string };
 
 // Selection is advisory: the server rechecks policy and capacity when moving.
-export function Reschedule({ appointment, onMove, onExpired, disabled }: { appointment: Appointment; onMove: (target: { localTime: string; policyVersion: number }) => void; onExpired: () => void; disabled: boolean }) {
+export function Reschedule({ startOpen, appointment, onMove, onExpired, disabled }: { startOpen?: boolean; appointment: Appointment; onMove: (target: { localTime: string; policyVersion: number }) => void; onExpired: () => void; disabled: boolean }) {
   const { t } = useT();
   const [date, setDate] = useState("");
   const [slots, setSlots] = useState<Slot[] | null>(null);
@@ -27,7 +27,7 @@ export function Reschedule({ appointment, onMove, onExpired, disabled }: { appoi
     finally { setLoading(false); }
   }
   const chosen = slots?.find((slot) => slot.localTime === selection && slot.available);
-  return <details><summary>{t("Find a replacement time for {patient}", { patient: patientLabel(appointment) })}</summary>
+  return <details open={startOpen || undefined}><summary>{t("Find a replacement time for {patient}", { patient: patientLabel(appointment) })}</summary>
     <form onSubmit={(event) => void find(event)}><label>{t("Replacement date")} <input type="date" disabled={loading || disabled} value={date} onChange={(event) => { setDate(event.target.value); setSlots(null); setSelection(""); setError(""); }} required /></label><button disabled={loading || disabled}>{t("Find times")}</button></form>
     {loading && <p role="status">{t("Finding replacement times…")}</p>}
     {error && <p role="alert">{error}</p>}

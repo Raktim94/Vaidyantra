@@ -213,7 +213,7 @@ export function FollowUp({ actor, role, csrf, onExpired }: { actor: string; role
       {directVisits.loading && <p role="status">{t("Finding the appointment…")}</p>}
       {directVisits.error && <p role="alert">{t("Could not load this appointment. Refresh to retry.")}</p>}
       {directVisits.ready && !directVisit && <p>{t("This appointment is no longer scheduled.")}</p>}
-      {directVisit && <Reschedule appointment={directVisit} disabled={busy || Boolean(pending) || !recoveryReady}
+      {directVisit && <Reschedule startOpen appointment={directVisit} disabled={busy || Boolean(pending) || !recoveryReady}
         onExpired={onExpired} onMove={(target) => start(directVisit, "reschedule", target)} />}
     </section>}
     <form onSubmit={(event) => void load(event)}>

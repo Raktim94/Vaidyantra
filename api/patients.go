@@ -63,7 +63,7 @@ func (a app) listPatients(w http.ResponseWriter, r *http.Request, code, name, ph
    AND ($3 = '' OR EXISTS (
        SELECT 1 FROM patient_contacts c
        WHERE c.patient_id = p.id AND c.instance_id = d.id AND c.kind = 'phone'
-         AND c.value IN ($3, '+' || ltrim($3, '+'), ltrim($3, '+'))
+         AND `+samePhoneSQL("c.value")+` = `+samePhoneSQL("$3::text")+`
          AND NOT EXISTS (SELECT 1 FROM patient_contact_events e WHERE e.contact_id = c.id)
    ))
  ORDER BY p.id DESC LIMIT 100`, code, name, phone)

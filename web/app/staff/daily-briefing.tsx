@@ -12,6 +12,11 @@ const lines: Record<string, string> = {
   checkedIn: "patients are waiting at the desk", noShow: "patients did not show up", scheduled: "patients have not arrived yet", clear: "Nothing needs attention right now.",
 };
 
+const single: Record<string, string> = {
+  late: "patient is late for their appointment", overdueReviews: "cancellation review is overdue", overdueTasks: "task is overdue",
+  checkedIn: "patient is waiting at the desk", noShow: "patient did not show up", scheduled: "patient has not arrived yet",
+};
+
 // Advisory only. Sends today's counts (no names or IDs); the server ranks them by fixed rules
 // and a model may add one sentence. It never changes a record.
 export function DailyBriefing({ csrf, counts, onExpired, onOpen }: { csrf: string; counts: BriefingCounts; onExpired: () => void; onOpen: (tab: string) => void }) {
@@ -41,7 +46,7 @@ export function DailyBriefing({ csrf, counts, onExpired, onOpen }: { csrf: strin
       {result.narrative && <p className="briefing-narrative">{result.narrative}</p>}
       <ul className="attention">{result.items.map((item) => <li key={item.key}>
         <span>{t(item.priority === "high" ? "High" : item.priority === "medium" ? "Medium" : "Info")}</span>{" "}
-        {item.key === "clear" ? t(lines.clear) : <><strong>{item.count}</strong> {t(lines[item.key] ?? item.key)}</>}{" "}
+        {item.key === "clear" ? t(lines.clear) : <><strong>{item.count}</strong> {t((item.count === 1 ? single[item.key] : lines[item.key]) ?? item.key)}</>}{" "}
         <button className="secondary" onClick={() => onOpen(item.tab)}>{t("Open")}</button></li>)}</ul>
       <p className="help">{result.disclaimer}</p></>}</div>
   </div>;

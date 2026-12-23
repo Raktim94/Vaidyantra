@@ -5,8 +5,8 @@
 # Optional: BACKUP_DIR (default: ./backups under the repo), PG_BIN (directory holding
 # pg_dump and psql when they are not on PATH).
 #
-# Scope: the dump covers the PostgreSQL database only. Attachments are not covered: no
-# attachment store exists yet.
+# Scope: the PostgreSQL database, plus uploaded attachments when FRONT_DESK_ATTACHMENT_DIR
+# or FRONT_DESK_DATA_DIR says where they are.
 set -euo pipefail
 
 : "${DATABASE_URL:?Set DATABASE_URL to the demo database}"
@@ -45,6 +45,16 @@ mv -- "$partial" "$dump"
 "${PG_BIN:+$PG_BIN/}pg_restore" --list "$dump" > /dev/null
 
 bytes=$(stat -c %s -- "$dump")
+attachments="${FRONT_DESK_ATTACHMENT_DIR:-${FRONT_DESK_DATA_DIR:+$FRONT_DESK_DATA_DIR/attachments}}"
+if [[ -n "$attachments" && -d "$attachments" ]]; then
+  files="$backup_dir/vaidyantra-demo-$stamp.attachments.tar.gz"
+  tar -C "$attachments" -czf "$files" .
+  (cd -- "$backup_dir" && sha256sum -- "$(basename -- "$files")" > "$(basename -- "$files").sha256")
+  echo "attachments file: $files"
+else
+  echo "attachments: none found (set FRONT_DESK_ATTACHMENT_DIR to include them)"
+fi
+
 echo "backup file: $dump"
 echo "sha256 file: $dump.sha256"
 echo "bytes: $bytes"
