@@ -2,7 +2,8 @@ import ScreenshotGallery from '../components/ScreenshotGallery';
 import Image from 'next/image';
 import Journey from '../components/Journey';
 import { Footer, Header } from '../components/SiteChrome';
-import { repo } from '../lib/legal';
+import CopyCommand from '../components/CopyCommand';
+import { demo, installCommand, repo } from '../lib/legal';
 
 const features = [
   ['01', 'Patient records', 'Find or register a patient by name, chart code or phone. A possible existing chart stops duplicate registration.'],
@@ -14,7 +15,7 @@ const features = [
 ];
 const faqs = [
   ['Is Vaidyantra ready for real patients?', 'No. This is a single-facility prototype and is not approved for clinical use.'],
-  ['Can I try it?', 'Yes, on your own machine. The repository documents a Docker image and a from-source setup, both for a single facility. There is no verified public deployment, so this website is an introduction rather than the application.'],
+  ['Can I try it?', 'Yes, right now. The live demo opens straight into the staff workspace with synthetic data and no password, and it resets every three hours. You can also install your own copy with one command.'],
   ['Does the intake assistant make clinical decisions?', 'No. It provides advisory suggestions. Deterministic safety rules run even without an AI provider, and a live model-backed request has not been verified.'],
   ['How do I install it?', 'Run the one-command installer from the repository (needs Docker with Compose). It starts the app and PostgreSQL and prints a one-time setup token; the first visit creates your administrator, who then adds staff with their own passwords. No demo data is created. The installer has not yet been run against a real Docker host, so treat it as untested.'],
   ['Can I contribute?', 'Yes. Explore the repository, documentation, and roadmap to see what is implemented and where help is needed.'],
@@ -31,11 +32,11 @@ export default function Home() {
             <h1>Open-source outpatient reception software.</h1>
             <p className="lede">Vaidyantra explores a simpler, more connected front desk: find a patient, book a time, welcome the arrival and record the handoff, all in one place.</p>
             <div className="cta-grid">
-              <a className="btn amber wide" href={`${repo}/blob/main/TUTORIAL.md`}>Follow the tutorial</a>
-              <a className="btn dim" href="#journey">See how it works</a>
-              <a className="btn dim" href={`${repo}/blob/main/docs/README.md`}>Read the docs</a>
-              <a className="btn dim" href={repo}>GitHub repository</a>
-              <a className="btn dim" href={`${repo}/blob/main/ROADMAP.md`}>View the roadmap</a>
+              <a className="btn amber wide" href={demo}><span className="live-dot dark" aria-hidden="true" />Try the live demo</a>
+              <a className="btn dim wide2" href="#install">Install in one command</a>
+              <a className="btn dim wide2" href={`${repo}/blob/main/TUTORIAL.md`}>Follow the tutorial</a>
+                            <a className="btn dim wide2" href={`${repo}/blob/main/docs/README.md`}>Read the docs</a>
+              <a className="btn dim wide2" href={repo}>GitHub repository</a>
             </div>
             <ul className="trust"><li>Open source</li><li>Self-hosted</li><li>Per-person staff accounts</li><li>Reception first</li></ul>
             <figure className="window">
@@ -43,6 +44,27 @@ export default function Home() {
               <Image src="/reception.png" width={1440} height={1183} alt="Earlier Vaidyantra reception workspace showing a patient and appointment queue" priority />
               <figcaption>Earlier reception screen, shown with synthetic data. The current app has moved on; the repository shows what is built today.</figcaption>
             </figure>
+          </div>
+        </section>
+
+        <section className="section" id="install">
+          <div className="wrap install-grid">
+            <div>
+              <p className="mono-label dotted">Install</p>
+              <h2>One command. Your own hospital front desk.</h2>
+              <p className="sub">Needs Docker with Compose. The installer starts the app and PostgreSQL, waits until they are healthy and prints the address and a one-time setup token. Paste the token, create your administrator, then add staff from the Team tab.</p>
+              <CopyCommand command={installCommand} />
+              <ol className="steps">
+                <li>Run the command on any Linux, macOS or WSL2 machine with Docker.</li>
+                <li>Open <code>http://localhost:18080</code> and paste the setup token.</li>
+                <li>Create your administrator and add your team. No sample data is created.</li>
+              </ol>
+              <div className="row-btns">
+                <a className="btn solid" href={demo}>Or try it live first</a>
+                <a className="btn ghost" href={`${repo}#quick-start`}>Other ways to install</a>
+              </div>
+            </div>
+            <img className="install-anim" src="/install-animated.svg" alt="Terminal animation: run the one-line installer, open the address, paste the setup token" width={1000} height={344} loading="lazy" />
           </div>
         </section>
 
@@ -86,7 +108,7 @@ export default function Home() {
                 <div><dt>Reception journey</dt><dd>Working</dd></div>
                 <div><dt>First-run setup and staff accounts</dt><dd>Built, password sign-in</dd></div>
                 <div><dt>Real-world validation</dt><dd>Still needed</dd></div>
-                <div><dt>Live deployment</dt><dd>Not verified</dd></div>
+                <div><dt>Public synthetic demo</dt><dd>Live, resets every 3 hours</dd></div>
                 <div><dt>One-command install</dt><dd>Written, untested on Docker</dd></div>
                 <div><dt>Doctor visit note</dt><dd>Demo, signed and immutable</dd></div>
                 <div><dt>Backup and restore</dt><dd>Checked on a scratch database</dd></div>

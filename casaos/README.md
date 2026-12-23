@@ -11,4 +11,4 @@ Plain HTTP on a trusted local network works (the session cookie is then not mark
 
 ## Status
 
-The manifest pins `ghcr.io/raktim94/vaidyantra:0.2.0`, which must be published (the **Publish demo image** workflow, run by hand) before the manifest can pull. It has not been tested in the CasaOS or ZimaOS interface and has not been submitted to an app store. The earlier `0.1.0` image is demo-only and has no setup flow.
+The manifest pins `ghcr.io/raktim94/vaidyantra:0.3.0`, which must be published (the **Publish demo image** workflow, run by hand) before the manifest can pull. It has not been tested in the CasaOS or ZimaOS interface and has not been submitted to an app store. The earlier `0.1.0` image is demo-only and has no setup flow.

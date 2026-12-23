@@ -10,7 +10,7 @@
 # never overwrites an existing .env and never touches stored data. No demo data is created.
 set -euo pipefail
 
-VERSION="${VAIDYANTRA_VERSION:-0.2.0}"
+VERSION="${VAIDYANTRA_VERSION:-0.3.0}"
 PORT="${VAIDYANTRA_PORT:-18080}"
 RAW="https://raw.githubusercontent.com/Raktim94/Vaidyantra/main"
 

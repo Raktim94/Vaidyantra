@@ -8,9 +8,12 @@
 
 **Open-source hospital management software, starting with outpatient reception.**
 
+Designed, built and maintained by **[Raktim Ranjit](https://raktimranjit.com/)**
+
 Register patients, book appointments, manage arrivals and hand patients off, with capacity and status rules enforced by the server and the database.
 
 [![Reception CI](https://github.com/Raktim94/Vaidyantra/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/Raktim94/Vaidyantra/actions/workflows/check.yml)
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](./LICENSE)
 [![Status: pre-pilot](https://img.shields.io/badge/status-pre--pilot-6d4aff)](#project-status)
 [![Next.js + TypeScript](https://img.shields.io/badge/web-Next.js_+_TypeScript-3178c6)](web/package.json)
 [![Go](https://img.shields.io/badge/API-Go-00add8)](api/go.mod)
@@ -19,6 +22,25 @@ Register patients, book appointments, manage arrivals and hand patients off, wit
 [Quick start](#quick-start) · [Screenshots](#screenshots) · [Features](#features) · [Architecture](#architecture) · [Tutorial](TUTORIAL.md) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md) · [Website](https://vaidyantra.raktimranjit.in) ([source](website/)) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 </div>
+
+<p align="center">
+  <a href="https://vaidyantra-demo.nodedrdev.com/staff/"><img src="https://img.shields.io/badge/Try%20the-live%20demo-0f766e?style=for-the-badge" alt="Open the Vaidyantra live demo"></a>
+  <a href="https://vaidyantra.raktimranjit.in/"><img src="https://img.shields.io/badge/Visit-vaidyantra.raktimranjit.in-6d4aff?style=for-the-badge" alt="Visit the Vaidyantra website"></a>
+</p>
+
+**Live demo:** <https://vaidyantra-demo.nodedrdev.com/staff/> opens straight into the staff workspace with synthetic data and no password. It is reset every three hours, so please do not enter real information.
+
+## Install in one command
+
+<p align="center">
+  <img src="docs/assets/install-animated.svg" alt="Terminal animation: run the one-line installer, open the address, paste the setup token" width="100%">
+</p>
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Raktim94/Vaidyantra/main/install.sh | bash
+```
+
+Needs Docker with Compose. It starts the app and PostgreSQL, waits until they are healthy and prints the address and a one-time setup token. Open the address, paste the token and create your administrator; then add staff from the **Team** tab. More options (Docker by hand, from source) are under [Quick start](#quick-start).
 
 ## Overview
 
@@ -565,3 +587,7 @@ Backup and restore are checked separately. `scripts/backup.sh` writes a custom-f
 ## Contributing
 
 Read [Contributing](CONTRIBUTING.md) for the workflow and verification steps, [Security](SECURITY.md) for the data boundary and how to report an issue, and the [roadmap](ROADMAP.md) for what comes next. Attach check results to pull requests.
+
+## License
+
+Vaidyantra is free software under the [GNU Affero General Public License v3.0](./LICENSE) (AGPL-3.0). Copyright (C) 2026 [Raktim Ranjit](https://raktimranjit.com/). If you run a modified version as a network service, the AGPL requires you to offer its users the corresponding source code. See [NOTICE](./NOTICE).

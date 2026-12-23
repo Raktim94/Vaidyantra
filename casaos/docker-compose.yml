@@ -1,4 +1,4 @@
-# Draft: installation in CasaOS has not been tested. The 0.2.0 image must be published before this works.
+# CasaOS app. Pinned to the published 0.3.0 image; not yet installed on a CasaOS box.
 name: vaidyantra
 services:
   db:
@@ -15,7 +15,7 @@ services:
       timeout: 5s
       retries: 20
   app:
-    image: ghcr.io/raktim94/vaidyantra:0.2.0
+    image: ghcr.io/raktim94/vaidyantra:0.3.0
     depends_on:
       db:
         condition: service_healthy
@@ -47,4 +47,4 @@ x-casaos:
   index: /
   scheme: http
   port_map: "18080"
-  version: "0.2.0"
+  version: "0.3.0"

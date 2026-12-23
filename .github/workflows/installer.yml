@@ -1,0 +1,36 @@
+name: One-command installer
+
+# Runs the published one-line installer exactly as a user would (outside a checkout,
+# pulling the released image) on a clean runner, then checks first-run setup is offered.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - install.sh
+      - deploy/release/**
+      - .github/workflows/installer.yml
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run install.sh from outside the checkout (release mode)
+        run: |
+          mkdir -p "$RUNNER_TEMP/user" && cp install.sh "$RUNNER_TEMP/user/install.sh"
+          cd "$RUNNER_TEMP/user"
+          bash install.sh | tee install.out
+          grep -q "Vaidyantra is running." install.out
+          grep -Eq "^  [0-9a-f-]{8,}" install.out || grep -q "setup token" install.out
+      - name: First run offers setup and serves the staff app
+        run: |
+          curl -fsS http://127.0.0.1:18080/api/setup/status | tee status.json
+          grep -q '"setupRequired":true' status.json
+          curl -fsS http://127.0.0.1:18080/staff/ | grep -qi vaidyantra
+          curl -fsS http://127.0.0.1:18080/healthz
+      - name: Logs on failure
+        if: failure()
+        run: cd "$RUNNER_TEMP/user/vaidyantra" && docker compose logs --tail 100
