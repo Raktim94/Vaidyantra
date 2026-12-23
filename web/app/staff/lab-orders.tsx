@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useT } from "../i18n";
+import { LabSendouts } from "./lab-sendouts";
 
 type Test = { code: string; name: string };
 type Order = { id: number; appointmentId: number; patient: string; linkedPatient: string | null; testCode: string; department: string | null; status: string; result: string | null; orderedAt: string; collectedAt: string | null; resultedAt: string | null; rejectionId: number | null; rejectionReason: string | null; rejectionNote: string | null; rejectionOwner: string | null; rejectionOwnerName: string | null; rejectionOwnerEnabled: boolean | null };
@@ -129,5 +130,6 @@ export function LabOrders({ actor, instance, csrf, onExpired, appointmentId }: P
       <span> {t("Page")} {Math.floor(offset / 200) + 1} </span>
       <button type="button" className="secondary" disabled={busy || orders.length < 200} onClick={() => void changePage(offset + 200)}>{t("Next page")}</button>
     </div>}
+    <LabSendouts orders={orders ?? []} doctor={doctor} instance={instance} csrf={csrf} onExpired={onExpired} />
   </section>;
 }
