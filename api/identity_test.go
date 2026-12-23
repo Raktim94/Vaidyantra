@@ -384,7 +384,9 @@ func checkNearMatchRegistration(t *testing.T, ctx context.Context, db *pgxpool.P
 		t.Fatal("registration replay changed")
 	}
 	keyed(`{"code":"7707","fullName":"Retry Test"}`, 409)
-	if count() != before+6 {
+	// Seven successful registrations remain, including the reviewed page fixture
+	// and the two spelling/transliteration fixtures.
+	if count() != before+7 {
 		t.Fatalf("unexpected patient count %d", count())
 	}
 }
