@@ -935,52 +935,25 @@ test("AI intake assistant suggests urgency and never lowers a red flag", { timeo
   }
 });
 
-test("language follows the browser preference and can be changed from the menu", { timeout: 60_000 }, async () => {
+test("only English is offered, even to a Bengali browser with a saved Bengali choice", { timeout: 60_000 }, async () => {
   const browser = await chromium.launch();
   try {
     const context = await browser.newContext({ locale: "bn-BD" });
+    await context.addInitScript(() => localStorage.setItem("vaidyantra.language.v1", "bn"));
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
     await page.goto(`${baseURL}/staff/`);
     await page.getByRole("button", { name: "Demo receptionist", exact: true }).click();
-    await page.getByRole("tab", { name: "সারসংক্ষেপ" }).waitFor();
-    assert.equal(await page.locator("html").getAttribute("lang"), "bn");
-    await page.getByRole("tab", { name: "এআই ইনটেক" }).click();
-    await page.getByLabel("আসার কারণ").fill("হঠাৎ বুকে ব্যথা এবং শ্বাসকষ্ট");
-    await page.getByRole("button", { name: "প্রস্তাব দিন", exact: true }).click();
-    await page.getByText("সম্ভাব্য জরুরি অবস্থা").waitFor();
-    await page.getByRole("tab", { name: "সারি", exact: true }).click();
-    await page.getByRole("heading", { name: "বহির্বিভাগের সারি" }).waitFor();
-    await page.getByRole("button", { name: "বহির্বিভাগের সারি লোড করুন" }).waitFor();
-    await page.getByRole("tab", { name: "রোগী", exact: true }).click();
-    await page.getByRole("heading", { name: "রোগীর পরিচয় ও পরিচর্যাকারীর প্রবেশাধিকার" }).waitFor();
-    await page.getByRole("heading", { name: "রোগী নিবন্ধন করুন" }).waitFor();
-    await page.getByLabel("নাম, রোগীর কোড বা ফোন").fill("9999");
-    await page.getByRole("button", { name: "রোগী খুঁজুন", exact: true }).click();
-    await page.getByText("কোনো রোগীর রেকর্ড মেলেনি। খোঁজ যাচাই করে আবার চেষ্টা করুন।").waitFor();
-    await page.getByRole("tab", { name: "ফলো-আপ", exact: true }).click();
-    await page.getByRole("heading", { name: "রিসেপশন ফলো-আপ" }).waitFor();
-    await page.getByLabel("সুবিধার তারিখ").fill("2039-01-01");
-    await page.getByRole("button", { name: "ফলো-আপ লোড করুন" }).click();
-    await page.getByText("কোনো অমীমাংসিত বিলম্ব নেই।").waitFor();
-    await page.getByText("পুনরায় যোগাযোগের কাজ নেই।").waitFor();
-    await page.getByRole("tab", { name: "কাজ", exact: true }).click();
-    await page.getByRole("heading", { name: "যৌথ কাজ" }).waitFor();
-    await page.getByRole("button", { name: "কাজ তৈরি করুন" }).waitFor();
-    await page.getByRole("button", { name: "কাজ লোড করুন" }).click();
-    await page.getByRole("heading", { name: "আপনার জন্য বিজ্ঞপ্তির অনুরোধ" }).waitFor();
-    // The menu overrides the browser preference and the choice is remembered.
-    await page.getByLabel("Language / ভাষা").selectOption("en");
-    await page.getByRole("tab", { name: "Overview" }).waitFor();
-    await page.reload();
     await page.getByRole("tab", { name: "Overview" }).waitFor();
     assert.equal(await page.locator("html").getAttribute("lang"), "en");
+    assert.equal(await page.locator(".language-select").count(), 0);
   } finally {
     await browser.close();
   }
 });
 
-test("inventory screen is available in Bengali", { timeout: 60_000 }, async () => {
+
+test("inventory screen is available in Bengali", { timeout: 60_000, skip: "Bengali is hidden; see the enabled list in app/i18n.tsx" }, async () => {
   const browser = await chromium.launch();
   try {
     const context = await browser.newContext({ locale: "bn-BD" });
@@ -1018,7 +991,7 @@ test("AI intake shows a loading state while the suggestion is pending", { timeou
   }
 });
 
-test("AI intake and the language menu fit a 375 px screen", { timeout: 60_000 }, async () => {
+test("AI intake fits a 375 px screen", { timeout: 60_000 }, async () => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
@@ -1026,9 +999,6 @@ test("AI intake and the language menu fit a 375 px screen", { timeout: 60_000 },
     await signIn(page, "Demo receptionist", "AI intake");
     const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     assert(await fits(), "intake page overflows before a result");
-    const menu = page.getByLabel("Language / ভাষা");
-    const box = await menu.boundingBox();
-    assert(box && box.x >= 0 && box.x + box.width <= 375 && box.height >= 24, "language menu is off screen or too small");
     await page.getByLabel("Reason for visit").fill("Sudden chest pain and short of breath");
     await page.getByRole("button", { name: "Suggest", exact: true }).click();
     await page.locator(".ai-result").waitFor();

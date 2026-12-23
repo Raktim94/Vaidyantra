@@ -5,6 +5,11 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 export type Locale = "en" | "bn";
 const storageKey = "vaidyantra.language.v1";
 
+// Languages offered to users. The Bengali dictionary below is kept; add "bn"
+// here to offer it again (the menu and browser detection follow this list).
+const enabled: readonly Locale[] = ["en"];
+const isEnabled = (value: unknown): value is Locale => enabled.includes(value as Locale);
+
 // English text is the key. A missing Bengali entry falls back to English, so a
 // new string is never blank. Clinical wording should be reviewed by a native
 // speaker before any pilot.
@@ -427,10 +432,10 @@ export const useT = () => useContext(I18n);
 function detect(): Locale {
   try {
     const saved = localStorage.getItem(storageKey);
-    if (saved === "en" || saved === "bn") return saved;
+    if (isEnabled(saved)) return saved;
   } catch { /* storage may be blocked; fall through to the browser preference */ }
   const preferred = typeof navigator === "undefined" ? [] : navigator.languages?.length ? navigator.languages : [navigator.language];
-  for (const tag of preferred) { const base = tag.toLowerCase().split("-")[0]; if (base === "bn") return "bn"; if (base === "en") return "en"; }
+  for (const tag of preferred) { const base = tag.toLowerCase().split("-")[0]; if (isEnabled(base)) return base; }
   return "en";
 }
 
@@ -446,6 +451,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 
 export function LanguageSelect() {
   const { locale, setLocale, t } = useT();
+  if (enabled.length < 2) return null;
   return <label className="language-select"><span className="sr-only">{t("Language")}</span>
     <select aria-label="Language / ভাষা" value={locale} onChange={(event) => setLocale(event.target.value as Locale)}><option value="en">English</option><option value="bn">বাংলা</option></select></label>;
 }
