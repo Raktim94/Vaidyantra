@@ -341,16 +341,16 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     // Register a patient: the server numbers the chart.
     await page.getByRole("tab", { name: "Patients", exact: true }).click();
     const patients = page.getByRole("tabpanel", { name: "Patients", exact: true });
-    await patients.getByLabel("Full name").first().fill("Meera Das");
+    await patients.getByLabel("Full name").first().fill("Tanuja Bhowmick");
     const registration = page.waitForResponse(response => response.url().endsWith("/api/patients") && response.request().method() === "POST");
     await patients.getByRole("button", { name: "Register patient" }).click();
     const registeredResponse = await registration;
     assert.equal(registeredResponse.status(), 201);
     const registeredPatient = await registeredResponse.json();
     assert.match(registeredPatient.alias, /^Patient \d{4,}$/);
-    assert.equal(registeredPatient.fullName, "Meera Das");
+    assert.equal(registeredPatient.fullName, "Tanuja Bhowmick");
     await patients.getByText(/Registered Patient \d{4}/).waitFor();
-    await patients.getByText(`Registered ${registeredPatient.alias}. Meera Das`, { exact: true }).waitFor();
+    await patients.getByText(`Registered ${registeredPatient.alias}. Tanuja Bhowmick`, { exact: true }).waitFor();
 
     // Waitlist: add the patient, invite them to a released time, record the outcome.
     await page.getByRole("tab", { name: "Waitlist", exact: true }).click();
@@ -413,13 +413,13 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await waitlist.getByText("Nobody is waiting for this day and service.").waitFor();
     await waitlist.getByRole("button", { name: "Invite next person" }).click();
     await waitlist.getByRole("alert").filter({ hasText: "Nobody waiting" }).waitFor();
-    await waitlist.getByLabel("Name or four-digit chart code").fill("Meera");
+    await waitlist.getByLabel("Name or four-digit chart code").fill("Tanuja");
     await waitlist.getByRole("button", { name: "Find patient" }).click();
     await waitlist.getByRole("button", { name: "Add to waitlist" }).first().click(); // newest match first: the patient just registered
     await waitlist.getByText(/was added to the waitlist/).waitFor();
-    await waitlist.getByRole("listitem").filter({ hasText: "Meera Das" }).getByText("Waiting", { exact: true }).waitFor();
+    await waitlist.getByRole("listitem").filter({ hasText: "Tanuja Bhowmick" }).getByText("Waiting", { exact: true }).waitFor();
     await waitlist.getByRole("button", { name: "Invite next person" }).click();
-    const invited = waitlist.getByRole("listitem").filter({ hasText: "Meera Das" });
+    const invited = waitlist.getByRole("listitem").filter({ hasText: "Tanuja Bhowmick" });
     await invited.getByText(/Invited for/).waitFor();
     await invited.getByRole("button", { name: "Patient told" }).click();
     await invited.getByText(/patient told/).waitFor();
@@ -439,7 +439,7 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await page.getByRole("tab", { name: "Wristbands", exact: true }).click();
     const bands = page.getByRole("tabpanel", { name: "Wristbands", exact: true });
     await bands.getByLabel("Date", { exact: true }).fill(new Date(Date.now() + 2 * 86400000).toLocaleDateString("en-CA"));
-    const visitRow = bands.getByRole("listitem").filter({ hasText: "Meera Das" });
+    const visitRow = bands.getByRole("listitem").filter({ hasText: "Tanuja Bhowmick" });
     await visitRow.getByRole("button", { name: "Issue band" }).click();
     const label = visitRow.getByLabel("Wristband label");
     const bandCode = (await label.locator(".band-code").textContent()).trim();
@@ -448,7 +448,7 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await visitRow.getByRole("button", { name: "Issue band" }).click();
     await bands.getByRole("alert").filter({ hasText: "already has a wristband" }).waitFor();
     await bands.getByLabel("Band code").fill(bandCode);
-    await bands.getByLabel("Full name").fill("Meera Das");
+    await bands.getByLabel("Full name").fill("Tanuja Bhowmick");
     await bands.getByRole("button", { name: "Check", exact: true }).click();
     await bands.getByRole("alert").filter({ hasText: "Check two identifiers" }).waitFor(); // a barcode and one identifier is not enough
     await bands.getByLabel("Chart code").fill("0000");
@@ -518,7 +518,7 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     assert.equal(bedUpdate.postDataJSON().version, 0);
     await bedRow.getByRole('button', { name: 'Mark staffed' }).click();
     await bedRow.getByRole('button', { name: 'Mark not staffed' }).waitFor();
-    await beds.getByLabel("Name or four-digit chart code").fill("Meera");
+    await beds.getByLabel("Name or four-digit chart code").fill("Tanuja");
     await beds.getByRole("group", { name: "Bed must have" }).getByLabel("Oxygen").check();
     await beds.getByRole("button", { name: "Find patient" }).click();
     await beds.getByRole("button", { name: "Admit", exact: true }).first().click();
@@ -536,10 +536,10 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await page.getByLabel("Switch assignment").selectOption({ label: "Housekeeping · Day Care" });
     await page.getByRole("heading", { name: "Cleaning tasks" }).waitFor();
     assert.equal(await page.getByRole("tab", { name: "Beds", exact: true }).count(), 0);
-    assert.equal(await page.getByText("Meera Das", { exact: true }).count(), 0);
+    assert.equal(await page.getByText("Tanuja Bhowmick", { exact: true }).count(), 0);
     await page.getByLabel("Switch assignment").selectOption({ label: "Bed manager · No department" });
     await page.getByRole("tab", { name: "Beds", exact: true }).click();
-    await beds.getByText("Meera Das", { exact: true }).waitFor();
+    await beds.getByText("Tanuja Bhowmick", { exact: true }).waitFor();
     assert.equal(await page.getByRole("tab", { name: "Patients", exact: true }).count(), 0);
     await page.getByLabel("Switch assignment").selectOption({ label: "Nurse · Day Care" });
     await page.getByRole("tab", { name: "Beds", exact: true }).click();
