@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# usage: mcodex <name> <prompt-file> [minutes=30] [model=gpt-6.1-terra]  -- runs Codex ON THIS MAC (owner's Codex account)
+set -uo pipefail
+name="$1"; prompt="$2"; mins="${3:-30}"; model="${4:-gpt-6.1-terra}"
+cd ~/code/vaidyantra-codex && git fetch -q origin
+wt=~/code/vwt/$name
+[ -d "$wt" ] || git worktree add -q -B "codex/$name" "$wt" origin/main
+cd "$wt"
+perl -e 'alarm shift; exec @ARGV' $((mins*60)) codex exec -m "$model" -c model_reasoning_effort=medium \
+  --sandbox workspace-write -c sandbox_workspace_write.network_access=true \
+  -C "$wt" --skip-git-repo-check -o "$wt/.codex-last.txt" - < "$prompt" > "$wt/.codex-run.log" 2>&1
+echo "codex exit=$?"; tail -45 "$wt/.codex-last.txt" 2>/dev/null; git status --short | grep -v '^?? \.codex' | head -30

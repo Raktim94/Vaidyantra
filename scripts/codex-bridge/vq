@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# usage: vq [go-test-regex] [e2e-file] [e2e-name-pattern]   (run from inside a Vaidyantra worktree)
+# Syncs the current worktree to the test host (192.168.1.76, not prod) and runs vet/build/targeted tests/web build/optional e2e there.
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"; name="mac-$(basename "$root")"
+rsync -az --delete --exclude .git --exclude node_modules --exclude web/out --exclude web/.next --exclude '.vq*' --exclude '.codex-*' "$root/" "casaos:vtest/$name/"
+ssh casaos "bash ~/vq.sh \$HOME/vtest/$name '${1:-}' '${2:-}' '${3:-}'"
