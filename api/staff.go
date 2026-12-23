@@ -29,6 +29,7 @@ const (
 	scheduleRead      permission = "schedule.read"
 	schedulePublish   permission = "schedule.publish"
 	staffSelf         permission = "staff.self"
+	incidentWork      permission = "incident.work"
 	serviceWork       permission = "service.work"
 	identityResolve   permission = "identity.resolve"
 	inventoryRead     permission = "inventory.read"
@@ -79,6 +80,9 @@ func (p staffPrincipal) mayUsePermission(required permission) bool {
 }
 
 func (p staffPrincipal) allows(required permission) bool {
+	if required == incidentWork {
+		return p.Role != "" && p.allows(staffSelf)
+	}
 	if required == serviceWork {
 		return p.Role == "doctor" || p.Role == "nurse" || p.Role == "housekeeping"
 	}
