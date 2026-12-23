@@ -61,7 +61,7 @@ func (a app) dispatchInventory(w http.ResponseWriter, r *http.Request) {
 	}
 	var available int64
 	var eligible bool
-	err = tx.QueryRow(ctx, `SELECT COALESCE(i.accepted,0)-COALESCE((SELECT sum(d.quantity) FROM inventory_dispatches d WHERE d.receipt_id=r.id AND d.facility_id=r.facility_id),0),r.expiry >= (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date FROM inventory_receipts r LEFT JOIN inventory_inspections i ON i.receipt_id=r.id AND i.facility_id=r.facility_id WHERE r.id=$1 AND r.instance_id=$2::text::uuid AND r.facility_id=$3::text::uuid`, in.ReceiptID, instance, facility).Scan(&available, &eligible)
+	err = tx.QueryRow(ctx, `SELECT COALESCE(i.accepted,0)-COALESCE((SELECT sum(d.quantity) FROM inventory_dispatches d WHERE d.receipt_id=r.id AND d.facility_id=r.facility_id),0),r.expiry >= (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date AND COALESCE((SELECT q.kind='released' FROM batch_quarantine_events q WHERE q.receipt_id=r.id AND q.facility_id=r.facility_id ORDER BY q.id DESC LIMIT 1),true) FROM inventory_receipts r LEFT JOIN inventory_inspections i ON i.receipt_id=r.id AND i.facility_id=r.facility_id WHERE r.id=$1 AND r.instance_id=$2::text::uuid AND r.facility_id=$3::text::uuid`, in.ReceiptID, instance, facility).Scan(&available, &eligible)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 404, "Receipt not found in this database.")
 		return

@@ -39,7 +39,7 @@ export function ServiceWorklist({ role, instance, csrf, onExpired }: { role: str
   }
   function create(e: FormEvent) { e.preventDefault(); void send("/api/service-requests", { kind, subject, priority, note, contaminated: kind === "linen" && contaminated }, true); }
   return <section><h2>{t("Service requests")}</h2>
-    <form onSubmit={create}>
+    <form className="service-request-form" onSubmit={create}>
       <label>{t("Kind")} <select value={kind} onChange={e => setKind(e.target.value)}>{kinds.map(k => <option key={k} value={k}>{t(k === "diet" ? "Diet" : k === "linen" ? "Linen" : "Transport")}</option>)}</select></label>
       <label>{t("Bed, ward or chart code")} <input required maxLength={100} value={subject} onChange={e => setSubject(e.target.value)} /></label>
       <label>{t("Priority")} <select value={priority} onChange={e => setPriority(e.target.value)}><option value="routine">{t("Routine")}</option><option value="urgent">{t("Urgent")}</option></select></label>

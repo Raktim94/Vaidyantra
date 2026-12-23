@@ -8,7 +8,7 @@ import { roleSummary } from "./sign-in";
 type Assignment = { id: string; role: string; departmentId: number | null; department: string | null; primary: boolean };
 type Department = { id: number; name: string; active: boolean };
 
-export function AssignmentPicker({ csrf, current }: { csrf: string; current: string }) {
+export function AssignmentPicker({ csrf, current, name, role }: { csrf: string; current: string; name: string; role: string }) {
   const { t } = useT();
   const [items, setItems] = useState<Assignment[]>([]);
   const [error, setError] = useState("");
@@ -23,9 +23,14 @@ export function AssignmentPicker({ csrf, current }: { csrf: string; current: str
     } catch { setError("The assignment could not be selected. Refresh and try again."); setBusy(false); }
   }
   const active = items.find(item => item.id === current);
-  return <div>{active && <section aria-label={t("Current assignment")}><p><strong>{t("Current assignment")}:</strong> {t(roleNames[active.role] ?? active.role)} · {active.department ?? t("No department")}</p><p className="help">{t(departmentScopeHint(active.role, active.departmentId !== null))}</p></section>}{items.length > 1 && <label>{t("Switch assignment")}<select value={current} disabled={busy} onChange={event => { if (event.target.value) void select(event.target.value); }}>
-    <option value="">{t("Choose an assignment")}</option>{items.map(item => <option key={item.id} value={item.id}>{t(roleNames[item.role] ?? item.role)} · {item.department ?? t("No department")}</option>)}
-  </select></label>}{error && <p role="alert" className="error">{t(error)}</p>}</div>;
+  return <section className="staff-role-summary" aria-label={t("Current assignment")}>
+    <div><p><strong>{name} · {t(roleNames[active?.role ?? role] ?? (active?.role ?? role).replaceAll("_", " "))} · {active?.department ?? t("No department")}</strong></p>
+      <p>{t(roleSummary[active?.role ?? role] ?? "No workspace has been configured for this role.")}</p>
+      {active && <small className="help">{t(departmentScopeHint(active.role, active.departmentId !== null))}</small>}</div>
+    {items.length > 1 && <label>{t("Switch assignment")}<select value={current} disabled={busy} onChange={event => { if (event.target.value) void select(event.target.value); }}>
+      <option value="">{t("Choose an assignment")}</option>{items.map(item => <option key={item.id} value={item.id}>{t(roleNames[item.role] ?? item.role)} · {item.department ?? t("No department")}</option>)}
+    </select></label>}{error && <p role="alert" className="error">{t(error)}</p>}
+  </section>;
 }
 
 export function ManageAssignments({ csrf, staffId, name, departments, onClose, onChanged }: { csrf: string; staffId: string; name: string; departments: Department[]; onClose: () => void; onChanged: () => Promise<void> }) {

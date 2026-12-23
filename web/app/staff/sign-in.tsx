@@ -49,8 +49,8 @@ export function DemoSignIn({ onSignedIn }: { onSignedIn: () => void }) {
     <p>Demo only. These accounts are not verified identities and must not be used with real patient information.</p>
     {error && <p role="alert">{error}</p>}
     <ul className="staff-account-list">{accounts.map((account) => <li key={account.subject}>
-      <button disabled={busy} onClick={() => void signIn(account.subject)}>{account.label}</button>
-      <p>{t(roleSummary[account.role])}</p>
+      <div><strong>{account.label}</strong><p>{t(roleSummary[account.role])}</p></div>
+      <button className="secondary" aria-label={account.label} disabled={busy} onClick={() => void signIn(account.subject)}>{t("Sign in")}</button>
     </li>)}</ul>
   </section>;
 }
