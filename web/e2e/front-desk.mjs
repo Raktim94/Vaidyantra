@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium, request } from "playwright";
 
-const baseURL = "http://127.0.0.1:8080";
+const baseURL = process.env.FRONT_DESK_TEST_URL ?? "http://127.0.0.1:8080";
 const json = { "Content-Type": "application/json" };
 
 test("public queue rejects duplicate tickets and recovers on retry", { timeout: 30_000 }, async () => {
@@ -381,6 +381,7 @@ test("lost committed response survives page closure and recovers a later cancell
     await page.getByRole("heading", { name: "Check the booking result" }).waitFor();
     const row = page.getByRole("row").filter({ hasText: "Demo Patient 0103" });
     await row.getByRole("cell", { name: "Scheduled", exact: true }).waitFor();
+    await row.getByText("More", { exact: true }).click();
     assert.equal(await row.getByRole("button", { name: "Cancel", exact: true }).isDisabled(), true);
     const before = await (await page.request.get(baseURL + "/api/appointments?date=2030-02-03")).json();
     assert.equal((await page.request.patch(baseURL + `/api/appointments/${before[0].id}`, { data: { status: "cancelled" } })).status(), 200);

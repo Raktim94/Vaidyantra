@@ -58,7 +58,7 @@ export function TodayCharts({ visits, timeZone }: { visits: Visit[]; timeZone: s
     {hour !== null && <div role="status" className="hour-detail"><strong>{String(hour).padStart(2, "0")}:00</strong>
       {selected.length === 0 ? <p className="help">{t("No appointments in this hour.")}</p> : <ul className="overview-visit-list">{selected.map((v) => <li key={v.id}>
         <div><strong>{patientLabel(v)}</strong><span className="cell-meta">{t(services[v.service] ?? v.service)}</span></div>
-        <span className={`status status-${v.status}`}>{t(label(v.status))}</span></li>)}</ul>}</div>}
+        <span>{t(label(v.status))}</span></li>)}</ul>}</div>}
     {hour === null && <p className="help">{t("Select an hour to see its visits.")}</p>}
   </div>;
 }

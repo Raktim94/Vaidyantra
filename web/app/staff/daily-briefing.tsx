@@ -37,12 +37,12 @@ export function DailyBriefing({ csrf, counts, onExpired, onOpen }: { csrf: strin
       <button className="secondary" disabled={busy} onClick={() => void build()}>{busy ? t("Thinking…") : result ? t("Refresh briefing") : t("Make today's briefing")}</button></div>
     {error && <p role="alert" className="error">{error}</p>}
     <div aria-live="polite">{result && <>
-      <p><span className="status">{result.source === "ai" ? `AI · ${result.model}` : t("Safety rules only")}</span></p>
+      <p><span>{result.source === "ai" ? `AI · ${result.model}` : t("Safety rules only")}</span></p>
       {result.narrative && <p className="briefing-narrative">{result.narrative}</p>}
       <ul className="attention">{result.items.map((item) => <li key={item.key}>
-        <span className={`status ${item.priority === "high" ? "status-late" : item.priority === "medium" ? "status-checked_in" : "status-scheduled"}`}>{t(item.priority === "high" ? "High" : item.priority === "medium" ? "Medium" : "Info")}</span>{" "}
+        <span>{t(item.priority === "high" ? "High" : item.priority === "medium" ? "Medium" : "Info")}</span>{" "}
         {item.key === "clear" ? t(lines.clear) : <><strong>{item.count}</strong> {t(lines[item.key] ?? item.key)}</>}{" "}
-        <button className="secondary chip" onClick={() => onOpen(item.tab)}>{t("Open")}</button></li>)}</ul>
+        <button className="secondary" onClick={() => onOpen(item.tab)}>{t("Open")}</button></li>)}</ul>
       <p className="help">{result.disclaimer}</p></>}</div>
   </div>;
 }
