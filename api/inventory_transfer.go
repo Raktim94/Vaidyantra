@@ -61,7 +61,8 @@ func (a app) dispatchInventory(w http.ResponseWriter, r *http.Request) {
 	}
 	var available int64
 	var eligible bool
-	err = tx.QueryRow(ctx, `SELECT COALESCE(i.accepted,0)-COALESCE((SELECT sum(d.quantity) FROM inventory_dispatches d WHERE d.receipt_id=r.id AND d.facility_id=r.facility_id),0),r.expiry >= (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date AND COALESCE((SELECT q.kind='released' FROM batch_quarantine_events q WHERE q.receipt_id=r.id AND q.facility_id=r.facility_id ORDER BY q.id DESC LIMIT 1),true) FROM inventory_receipts r LEFT JOIN inventory_inspections i ON i.receipt_id=r.id AND i.facility_id=r.facility_id WHERE r.id=$1 AND r.instance_id=$2::text::uuid AND r.facility_id=$3::text::uuid`, in.ReceiptID, instance, facility).Scan(&available, &eligible)
+	err = tx.QueryRow(ctx, `SELECT central,NOT expired AND NOT quarantined FROM inventory_batch_balances
+ WHERE receipt_id=$1 AND instance_id=$2::text::uuid AND facility_id=$3::text::uuid`, in.ReceiptID, instance, facility).Scan(&available, &eligible)
 	if errors.Is(err, pgx.ErrNoRows) {
 		problem(w, 404, "Receipt not found in this database.")
 		return
@@ -194,7 +195,7 @@ func (a app) listInventoryStock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := a.db.Query(r.Context(), `WITH balances AS (
- SELECT r.id receipt_id,'central'::text location,i.accepted-COALESCE((SELECT sum(d.quantity) FROM inventory_dispatches d WHERE d.receipt_id=r.id),0) quantity FROM inventory_receipts r JOIN inventory_inspections i ON i.receipt_id=r.id
+ SELECT receipt_id,'central'::text location,central quantity FROM inventory_batch_balances
  UNION ALL SELECT d.receipt_id,'in transit',sum(d.quantity) FROM inventory_dispatches d LEFT JOIN inventory_transfer_receipts t ON t.dispatch_id=d.id WHERE t.id IS NULL GROUP BY d.receipt_id
  UNION ALL SELECT d.receipt_id,'ward: '||d.destination,sum(t.quantity) FROM inventory_dispatches d JOIN inventory_transfer_receipts t ON t.dispatch_id=d.id GROUP BY d.receipt_id,d.destination
  ) SELECT r.id,i.name,i.base_unit,r.lot,r.expiry::text,b.location,b.quantity,r.expiry < (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date FROM balances b JOIN inventory_receipts r ON r.id=b.receipt_id JOIN demo_instance x ON x.id=r.instance_id JOIN inventory_items i ON i.id=r.item_id WHERE b.quantity>0 AND r.facility_id=$3::text::uuid AND (r.id,b.location)>($1,$2) ORDER BY r.id,b.location LIMIT 501`, afterID, afterLocation, requestStaffPrincipal(r).FacilityID)

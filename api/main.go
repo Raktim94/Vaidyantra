@@ -48,6 +48,9 @@ var inventorySchema string
 //go:embed stock_safety_schema.sql
 var stockSafetySchema string
 
+//go:embed stock_writeoff_schema.sql
+var stockWriteoffSchema string
+
 //go:embed visit_note_schema.sql
 var visitNoteSchema string
 
@@ -111,7 +114,7 @@ var serviceRequestSchema string
 //go:embed emergency_schema.sql
 var emergencySchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + stockSafetySchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + visitNoteSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema + "\n" + bedSchema + "\n" + attachmentsSchema + "\n" + serviceRequestSchema + "\n" + procurementSchema + "\n" + incidentSchema + "\n" + nursingObsSchema + "\n" + emergencySchema + "\n" + sendoutSchema + "\n" + auditActionsSchema
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + stockSafetySchema + "\n" + stockWriteoffSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + visitNoteSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema + "\n" + bedSchema + "\n" + attachmentsSchema + "\n" + serviceRequestSchema + "\n" + procurementSchema + "\n" + incidentSchema + "\n" + nursingObsSchema + "\n" + emergencySchema + "\n" + sendoutSchema + "\n" + auditActionsSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -271,6 +274,9 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("POST /api/inventory/discrepancy-events", a.requireStaff(inventoryWrite, a.recordInventoryDiscrepancyEvent))
 		mux.HandleFunc("GET /api/inventory/discrepancies", a.requireStaff(inventoryRead, a.listInventoryDiscrepancies))
 		mux.HandleFunc("GET /api/inventory/stock", a.requireStaff(inventoryRead, a.listInventoryStock))
+		mux.HandleFunc("GET /api/inventory/writeoffs", a.requireStaff(stockWriteoff, a.pendingWriteoffs))
+		mux.HandleFunc("POST /api/inventory/writeoffs", a.requireStaff(stockWriteoff, a.requestWriteoff))
+		mux.HandleFunc("POST /api/inventory/writeoffs/{id}/approve", a.requireStaff(stockWriteoff, a.approveWriteoff))
 		mux.HandleFunc("POST /api/inventory/quarantine-events", a.requireStaff(inventoryWrite, a.recordBatchQuarantine))
 		mux.HandleFunc("GET /api/inventory/expiring", a.requireStaff(inventoryRead, a.listExpiringInventory))
 		mux.HandleFunc("GET /api/inventory/transfers", a.requireStaff(inventoryRead, a.listInventoryTransfers))

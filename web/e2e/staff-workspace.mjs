@@ -1744,3 +1744,44 @@ test("send-out doctor acknowledges a critical result", { timeout: 60_000 }, asyn
     await panel.getByText("No unacknowledged critical results.").waitFor();
   } finally { await browser.close(); }
 });
+
+test("stock write-off needs a second manager", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const batch = { receiptId: 7, itemName: "Synthetic pads", baseUnit: "pad", lot: "LOT-7", expiry: "2030-01-20", quantity: 8, central: 5, quarantined: true };
+    let pending = [];
+    await page.route("**/api/inventory/expiring?days=30", route => route.fulfill({ json: [batch] }));
+    await page.route("**/api/inventory/writeoffs", async route => {
+      const request = route.request();
+      if (request.method() === "GET") return route.fulfill({ json: pending });
+      assert.deepEqual(request.postDataJSON(), { receiptId: 7, quantity: 3, reason: "recalled", note: "Synthetic recall" });
+      pending = [{ ...batch, ...request.postDataJSON(), id: 12, canApprove: false }];
+      await route.fulfill({ status: 201, json: { id: 12 } });
+    });
+    await page.route("**/api/inventory/writeoffs/12/approve", async route => {
+      assert.equal(route.request().method(), "POST");
+      pending = [];
+      batch.quantity -= 3;
+      batch.central -= 3;
+      await route.fulfill({ status: 201, json: { id: 1 } });
+    });
+    await signIn(page, "Demo stores manager", "Stock safety");
+    const row = page.getByRole("listitem").filter({ hasText: "Quarantined" }).filter({ hasText: "LOT-7" });
+    await row.getByRole("button", { name: "Write off" }).click();
+    await row.getByLabel("Quantity").fill("3");
+    await row.getByLabel("Reason").selectOption("recalled");
+    await row.getByLabel("Note").fill("Synthetic recall");
+    await row.getByRole("button", { name: "Request write-off" }).click();
+    const waiting = page.getByRole("heading", { name: "Awaiting approval" });
+    await waiting.waitFor();
+    const approve = page.getByRole("button", { name: "Approve", exact: true });
+    assert.equal(await approve.count(), 0);
+    // Simulate the worklist returned to the other manager.
+    pending[0].canApprove = true;
+    await page.getByRole("button", { name: "Show expiring batches" }).click();
+    await approve.click();
+    await waiting.waitFor({ state: "hidden" });
+    assert.match(await row.innerText(), /5 pad/);
+  } finally { await browser.close(); }
+});

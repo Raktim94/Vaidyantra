@@ -39,6 +39,7 @@ const (
 	serviceWork       permission = "service.work"
 	identityResolve   permission = "identity.resolve"
 	inventoryRead     permission = "inventory.read"
+	stockWriteoff     permission = "inventory.writeoff"
 	inventoryWrite    permission = "inventory.write"
 	clinicalRead      permission = "clinical.read"
 	clinicalWrite     permission = "clinical.write"
@@ -104,7 +105,7 @@ func (p staffPrincipal) allows(required permission) bool {
 	switch p.Role {
 	case "facility_admin":
 		// Runs the facility: staff, policy, reception, stores. Clinical notes stay with doctors.
-		return required == receptionRead || required == receptionWrite || required == scheduleRead || required == schedulePublish || required == staffSelf || required == identityResolve || required == inventoryRead || required == inventoryWrite || required == staffManage || required == operationsRead || required == bedRead || required == bedManage
+		return required == receptionRead || required == receptionWrite || required == scheduleRead || required == schedulePublish || required == staffSelf || required == identityResolve || required == inventoryRead || required == inventoryWrite || required == stockWriteoff || required == staffManage || required == operationsRead || required == bedRead || required == bedManage
 	case "receptionist":
 		return required == receptionRead || required == receptionWrite || required == scheduleRead || required == staffSelf
 	case "reception_viewer":
@@ -127,7 +128,7 @@ func (p staffPrincipal) allows(required permission) bool {
 		// Everything a receptionist can do, plus identity decisions a receptionist cannot make.
 		return required == receptionRead || required == receptionWrite || required == scheduleRead || required == staffSelf || required == identityResolve
 	case "stores_manager":
-		return required == inventoryRead || required == inventoryWrite || required == staffSelf
+		return required == inventoryRead || required == inventoryWrite || required == stockWriteoff || required == staffSelf
 	case "stores_viewer":
 		return required == inventoryRead || required == staffSelf
 	case "scheduling_admin":
