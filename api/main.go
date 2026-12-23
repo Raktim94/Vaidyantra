@@ -102,7 +102,10 @@ var procurementSchema string
 //go:embed service_request_schema.sql
 var serviceRequestSchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + stockSafetySchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + visitNoteSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema + "\n" + bedSchema + "\n" + attachmentsSchema + "\n" + serviceRequestSchema + "\n" + procurementSchema + "\n" + incidentSchema + "\n" + auditActionsSchema
+//go:embed emergency_schema.sql
+var emergencySchema string
+
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + stockSafetySchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + visitNoteSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema + "\n" + bedSchema + "\n" + attachmentsSchema + "\n" + serviceRequestSchema + "\n" + procurementSchema + "\n" + incidentSchema + "\n" + emergencySchema + "\n" + auditActionsSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -279,6 +282,9 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("GET /api/proxy-access/appointments/{id}/events", a.proxyAppointmentEvents)
 		mux.HandleFunc("GET /api/task-due-policies", a.requireStaff(scheduleRead, a.listTaskDuePolicies))
 		mux.HandleFunc("POST /api/task-due-policies", a.requireStaff(schedulePublish, a.publishTaskDuePolicy))
+		mux.HandleFunc("GET /api/emergency", a.requireStaff(emergencyWork, a.listEmergency))
+		mux.HandleFunc("POST /api/emergency", a.requireStaff(emergencyWork, a.createEmergency))
+		mux.HandleFunc("POST /api/emergency/{id}/actions", a.requireStaff(emergencyWork, a.changeEmergency))
 		mux.HandleFunc("GET /api/incidents", a.requireStaff(incidentWork, a.listIncidents))
 		mux.HandleFunc("POST /api/incidents", a.requireStaff(incidentWork, a.createIncident))
 		mux.HandleFunc("POST /api/incidents/{id}/actions", a.requireStaff(incidentWork, a.changeIncident))
