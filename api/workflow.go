@@ -47,7 +47,15 @@ func (a app) commitWorkflow(w http.ResponseWriter, r *http.Request, tx pgx.Tx, a
 		http.Error(w, "Staff authentication required", http.StatusUnauthorized)
 		return false
 	}
-	requestID, err := auditReceptionWrite(r, tx, action, recordID)
+	var requestID string
+	var err error
+	if action == "service_request.create" || action == "service_request.change" {
+		principal := requestStaffPrincipal(r)
+		err = tx.QueryRow(r.Context(), `INSERT INTO service_request_audit(staff_id,facility_id,instance_id,grant_id,action,record_id)
+ VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6) RETURNING request_id::text`, principal.StaffID, principal.FacilityID, principal.instanceID, principal.AssignmentID, action, recordID).Scan(&requestID)
+	} else {
+		requestID, err = auditReceptionWrite(r, tx, action, recordID)
+	}
 	if err == nil {
 		err = tx.Commit(r.Context())
 	}
