@@ -568,12 +568,7 @@ fieldset:not(.plain) > legend { padding: 0 6px; font-weight: 600; }
 .staff-role-summary p { margin: 0; }
 .staff-role-summary small { display: block; margin-top: 4px; }
 .staff-role-summary label { margin-left: auto; }
-.service-request-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
-.service-request-form label { min-width: 0; }
-.service-request-form input:not([type="checkbox"]), .service-request-form select { width: 100%; }
-.service-request-form button { justify-self: start; }
 @media (max-width: 600px) {
-  .service-request-form { grid-template-columns: minmax(0, 1fr); }
   .staff-role-summary label { margin-left: 0; }
   #staff-workspace { min-width: 0; }
   #staff-workspace .tabs { max-width: 100%; }
@@ -582,3 +577,40 @@ fieldset:not(.plain) > legend { padding: 0 6px; font-weight: 600; }
 /* Keep overview figures quiet and readable in both themes. */
 #overview-heading ~ .stat-grid .stat-card, section:has(> .overview-head #overview-heading) > .stat-grid .stat-card { background: var(--surface); border: 0; border-left: 1px solid var(--line); border-radius: 0; box-shadow: none; transform: none; }
 section:has(> .overview-head #overview-heading) > .stat-grid .stat-card:first-child { border-left-color: var(--brand); }
+
+/* Staff worklists */
+.worklist { overflow-wrap: anywhere; }
+.worklist :is(form, fieldset, li, li > div, label, button, input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+.worklist :is(form, fieldset) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  align-items: end;
+  gap: 12px;
+  margin: 16px 0;
+}
+.worklist form > :is(h4, p, fieldset) { grid-column: 1 / -1; }
+.worklist label:not(.checkbox-row) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.worklist :is(input, select, textarea, button, .checkbox-row) { min-height: 44px; }
+.worklist button { white-space: normal; overflow-wrap: anywhere; }
+.worklist :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; box-shadow: none; }
+.worklist > ul, .worklist > section > ul { padding: 0; list-style: none; }
+#staff-workspace .worklist ul > li {
+  margin: 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+#staff-workspace .worklist li button { margin: 4px 0; }
+@media (min-width: 481px) {
+  #staff-workspace .worklist li > button + button { margin-inline-start: 8px; max-width: calc(100% - 8px); }
+}
+.worklist li label { margin-block: 8px; }
+.worklist > section { margin-top: 16px; }
+.worklist h3 { margin: 0 0 12px; }
+.worklist > :not(:first-child) + h3 { margin-top: 20px; }
+@media (max-width: 480px) {
+  .worklist, .worklist section { padding: 12px; }
+  .worklist button { width: 100%; }
+}

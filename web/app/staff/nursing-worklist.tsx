@@ -1,4 +1,5 @@
 "use client";
+import { EmptyState, InlineError, WorklistSection } from "./worklist-ui";
 
 import { useEffect, useState } from "react";
 import { useT } from "../i18n";
@@ -32,13 +33,13 @@ export function NursingWorklist({ onExpired }: { onExpired: () => void }) {
     return () => controller.abort();
   }, [revision]);
   const handedOff = data?.visits.filter(visit => visit.status === "handed_off") ?? [];
-  return <section aria-labelledby="nursing-heading">
+  return <WorklistSection labelledBy="nursing-heading">
     <div className="overview-head"><div><h2 id="nursing-heading">{t("Nursing worklist")}</h2>
       <p>{t("Today's reception handoffs for your department. This does not assign patients to a nurse.")}</p></div>
       <button type="button" className="secondary" onClick={() => setRevision(value => value + 1)}>{t("Refresh")}</button></div>
-    {error ? <p role="alert" className="error">{t("Handoffs could not be loaded. Refresh to retry.")}</p> : !data ? <p role="status">{t("Loading handoffs…")}</p> : <>
+    {error ? <InlineError>{t("Handoffs could not be loaded. Refresh to retry.")}</InlineError> : !data ? <p role="status">{t("Loading handoffs…")}</p> : <>
       <p className="help">{t("Facility date")}: {data.policy.today} · {data.policy.timeZone}</p>
-      {handedOff.length === 0 ? <p>{t("No reception handoffs for this department today.")}</p> : <ul className="overview-visit-list">{handedOff.map(visit => <li key={visit.id}><div><strong>{patientLabel(visit)}</strong><span className="cell-meta">{facilityClock(data.policy.timeZone).time(new Date(visit.startsAt))} · {t(services[visit.service] ?? visit.service)}</span></div></li>)}</ul>}
+      {handedOff.length === 0 ? <EmptyState>{t("Refresh after reception hands off a visit to this department.")}</EmptyState> : <ul className="overview-visit-list">{handedOff.map(visit => <li key={visit.id}><div><strong>{patientLabel(visit)}</strong><span className="cell-meta">{facilityClock(data.policy.timeZone).time(new Date(visit.startsAt))} · {t(services[visit.service] ?? visit.service)}</span></div></li>)}</ul>}
     </>}
-  </section>;
+  </WorklistSection>;
 }
