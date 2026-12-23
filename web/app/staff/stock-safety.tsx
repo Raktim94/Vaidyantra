@@ -1,0 +1,55 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useT } from "../i18n";
+
+type Batch = { receiptId: number; itemName: string; baseUnit: string; lot: string; expiry: string; quantity: number; quarantined: boolean };
+
+export function StockSafety({ instance, csrf, canWrite }: { instance: string; csrf: string; canWrite: boolean }) {
+  const { t } = useT();
+  const [days, setDays] = useState("30");
+  const [batches, setBatches] = useState<Batch[]>([]);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [kind, setKind] = useState("recall");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  async function load(windowDays: string) {
+    setError(""); setLoaded(false);
+    try {
+      const response = await fetch(`/api/inventory/expiring?days=${encodeURIComponent(windowDays)}`, { cache: "no-store" });
+      if (!response.ok) throw new Error();
+      setBatches(await response.json()); setLoaded(true);
+    } catch { setError("Could not load expiring batches."); }
+  }
+  useEffect(() => { void load("30"); }, []);
+  async function submit(batch: Batch) {
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/inventory/quarantine-events", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": instance, "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify({ receiptId: batch.receiptId, kind: batch.quarantined ? "released" : kind, note }) });
+      if (!response.ok) throw new Error(await response.text());
+      setSelected(null); setNote(""); await load(days);
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not save quarantine event."); } finally { setBusy(false); }
+  }
+  return <section>
+    <h2>{t("Stock safety")}</h2>
+    <p>{t("Physical quantities include stock in transit and wards and are not usable balances. Up to 200 batches are shown.")}</p>
+    <form onSubmit={e => { e.preventDefault(); void load(days); }}>
+      <label>{t("Expiring within days")} <input type="number" min="0" max="3650" step="1" required value={days} onChange={e => setDays(e.target.value)} /></label>
+      <button>{t("Show expiring batches")}</button>
+    </form>
+    {error && <p role="alert">{t(error)}</p>}
+    {loaded && batches.length === 0 && <p>{t("No batches expire within this period.")}</p>}
+    <ul>{batches.map(b => <li key={b.receiptId}>
+      {b.itemName} · {t("lot")} {b.lot} · {t("expires")} {b.expiry} · {b.quantity} {b.baseUnit} · {b.quarantined ? t("Quarantined") : t("Not quarantined")}
+      {canWrite && <button type="button" onClick={() => { setSelected(b.receiptId); setNote(""); }}>{b.quarantined ? t("Release") : t("Quarantine")}</button>}
+      {selected === b.receiptId && <form onSubmit={e => { e.preventDefault(); void submit(b); }}>
+        {!b.quarantined && <label>{t("Reason")} <select value={kind} onChange={e => setKind(e.target.value)}><option value="recall">{t("Recall")}</option><option value="cold_chain_exception">{t("Cold chain exception")}</option></select></label>}
+        <label>{t("Note")} <input required maxLength={300} value={note} onChange={e => setNote(e.target.value)} /></label>
+        <button disabled={busy}>{b.quarantined ? t("Confirm release") : t("Confirm quarantine")}</button>
+        <button type="button" onClick={() => setSelected(null)}>{t("Cancel")}</button>
+      </form>}
+    </li>)}</ul>
+  </section>;
+}

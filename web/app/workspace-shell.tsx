@@ -11,7 +11,6 @@ export function WorkspaceShell({ staff = false, children, onToday }: { staff?: b
     <div className="app-shell">
       <aside className="rail" aria-label={t("Workspace navigation")}>
         <a className="brand" href={front || "#workspace"}><img className="brand-mark" src="/logo.png" alt="" width={32} height={32} />Vaidyantra</a>
-        <p className="eyebrow">{t("Hospital workspace")}</p>
         {site?.demo ? <nav>
           <a href={front + "#appointment-queue"} onClick={onToday} aria-current={staff ? undefined : "page"}>{t("Today")}</a>
           <a href={front + "#patient-register"}>{t("Search")}</a>
@@ -25,7 +24,7 @@ export function WorkspaceShell({ staff = false, children, onToday }: { staff?: b
           <a href="/staff/#patients">{t("Patients")}</a>
         </nav>}
         <div className="rail-language"><LanguageSelect /></div>
-        {site?.demo ? <div className="rail-note"><strong>{t("Reception demo")}</strong><p>{t("Synthetic records only.")}</p></div> : site?.facilityName ? <div className="rail-note"><strong>{site.facilityName}</strong></div> : null}
+        {site?.demo ? <div className="rail-note"><strong>{t("Reception demo")}</strong><p>{t("Synthetic records only.")}</p></div> : null}
       </aside>
       {children}
     </div>

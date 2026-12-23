@@ -771,7 +771,7 @@ test("staff sections are tabs with keyboard navigation and a shareable link", { 
     page.setDefaultTimeout(10_000);
     await signIn(page, "Demo receptionist");
     const names = await page.getByRole("tab").allTextContents();
-    assert.deepEqual(names, ["Overview", "AI intake", "Queue", "Follow-up", "Patients", "Tasks", "Cancellation reviews", "Emergency"]);
+    assert.deepEqual(names, ["Overview", "AI intake", "Queue", "Follow-up", "Patients", "Tasks", "Cancellation reviews", "Emergency", "Incidents"]);
     await page.getByRole("tab", { name: "Overview", exact: true }).waitFor();
     assert.equal(await page.getByRole("tab", { name: "Overview" }).getAttribute("aria-selected"), "true");
     await page.getByRole("heading", { name: "Overview", exact: true }).waitFor();
@@ -784,6 +784,9 @@ test("staff sections are tabs with keyboard navigation and a shareable link", { 
     await page.keyboard.press("ArrowRight");
     assert.equal(await page.getByRole("tab", { name: "Follow-up" }).getAttribute("aria-selected"), "true");
     await page.keyboard.press("End");
+    assert.equal(await page.getByRole("tab", { name: "Incidents" }).getAttribute("aria-selected"), "true");
+    assert.ok(page.url().endsWith("#incidents"));
+    await page.keyboard.press("ArrowLeft");
     assert.equal(await page.getByRole("tab", { name: "Emergency" }).getAttribute("aria-selected"), "true");
     assert.ok(page.url().endsWith("#emergency"));
     // Browser history or an edited address changes the section without a reload.
@@ -799,7 +802,7 @@ test("staff sections are tabs with keyboard navigation and a shareable link", { 
     // Roles see only their own sections.
     await page.getByRole("button", { name: "Demo reception viewer", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Queue", "Follow-up", "Patients", "Cancellation reviews"]);
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Queue", "Follow-up", "Patients", "Cancellation reviews", "Incidents"]);
     assert.equal(await page.getByLabel("Action reason or evidence").count(), 0);
     await signOut(page);
     let reviewRequests = 0;
@@ -825,7 +828,7 @@ test("staff sections are tabs with keyboard navigation and a shareable link", { 
     await page.getByRole("button", { name: "Demo scheduling administrator", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
     await openTab(page, "Policy and absences");
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Policy and absences"]);
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Policy and absences", "Incidents"]);
   } finally {
     await browser.close();
   }
@@ -837,11 +840,11 @@ test("stores catalogue records an item without creating stock", { timeout: 60_00
     const page = await browser.newPage();
     page.setDefaultTimeout(10_000);
     await signIn(page, "Demo stores manager", "Inventory");
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Inventory"]);
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Inventory", "Stock safety", "Purchasing", "Incidents"]);
     await signOut(page);
     await page.getByRole("button", { name: "Demo stores viewer", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Inventory"]);
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Inventory", "Stock safety", "Purchasing", "Incidents"]);
     await openTab(page, "Inventory");
     await page.getByRole("heading", { name: "Stock and transfers" }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Add item" }).count(), 0);
@@ -1163,7 +1166,7 @@ test("a doctor sees handed-off patients, signs a visit note and cannot change re
       ] });
     });
     await signIn(page, "Demo doctor");
-    assert.deepEqual(await page.getByRole("tab").allInnerTexts(), ["Overview", "Doctor view", "Service requests", "Emergency"]);
+    assert.deepEqual(await page.getByRole("tab").allInnerTexts(), ["Overview", "Doctor view", "Service requests", "Emergency", "Incidents"]);
     await openTab(page, "Doctor view");
     const ready = page.locator(".overview-panel", { has: page.getByRole("heading", { name: "Handed off to you" }) });
     await ready.getByText("Anita Sharma · Demo Patient 1001").waitFor();
@@ -1535,7 +1538,7 @@ test("a nurse sees only reception handoffs in the read-only worklist", { timeout
     await signIn(page, "Demo nurse", "Nursing worklist");
     await page.getByText("Demo Patient 1001").waitFor();
     assert.equal(await page.getByText("Demo Patient 1002").count(), 0);
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Nursing worklist", "Service requests", "Emergency"]);
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Nursing worklist", "Service requests", "Emergency", "Incidents"]);
     assert.equal(await page.getByRole("button", { name: /Visit note|Collect|Order test/ }).count(), 0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
@@ -1564,6 +1567,32 @@ test("a spelling variant without a birth date requires identity review", { timeo
   } finally { await browser.close(); }
 });
 
+
+test("stock safety shows expiring batches", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    let quarantined = false;
+    await page.route("**/api/inventory/expiring?days=30", route => route.fulfill({ json: [{ receiptId: 1, itemName: "Synthetic gauze", baseUnit: "pad", lot: "LOT-1", expiry: "2030-01-20", quantity: 12, quarantined }] }));
+    await page.route("**/api/inventory/quarantine-events", async route => {
+      const body = route.request().postDataJSON();
+      assert.equal(body.kind, quarantined ? "released" : "recall");
+      assert.equal(body.note, "Synthetic review");
+      quarantined = !quarantined;
+      await route.fulfill({ status: 201, json: { id: 1 } });
+    });
+    await signIn(page, "Demo stores manager", "Stock safety");
+    await page.getByRole("listitem").filter({ hasText: "Synthetic gauze" }).waitFor();
+    assert.equal(await page.getByLabel("Expiring within days").inputValue(), "30");
+    await page.getByRole("button", { name: "Quarantine", exact: true }).click();
+    await page.getByLabel("Note", { exact: true }).fill("Synthetic review");
+    await page.getByRole("button", { name: "Confirm quarantine" }).click();
+    await page.getByRole("button", { name: "Release", exact: true }).click();
+    await page.getByLabel("Note", { exact: true }).fill("Synthetic review");
+    await page.getByRole("button", { name: "Confirm release" }).click();
+    await page.getByRole("button", { name: "Quarantine", exact: true }).waitFor();
+  } finally { await browser.close(); }
+});
 
 test("service request moves through the worklist", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch();
@@ -1606,5 +1635,63 @@ test("emergency board registers and starts assessment", { timeout: 30000 }, asyn
     await page.getByRole("button", { name: "Manage case" }).click();
     await page.getByRole("button", { name: "Save action" }).click();
     await page.getByText(/Synthetic A.*in assessment/).waitFor();
+  } finally { await browser.close(); }
+});
+
+test("incident can be reported and reviewed", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(); page.setDefaultTimeout(8_000); let items = [];
+    await page.route("**/api/**", route => route.fulfill({ status: 503 }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/setup/status", route => route.fulfill({ json: { demo: true } }));
+    await page.route("**/api/incidents**", async route => {
+      const request = route.request();
+      if (request.method() === "GET") return route.fulfill({ json: items });
+      const body = request.postDataJSON();
+      if (request.url().endsWith("/actions")) items = [{ ...items[0], state: body.state, revision: 2 }];
+      else items = [{ ...body, id: 1, state: "reported", revision: 1 }];
+      return route.fulfill({ json: items[0] });
+    });
+    let signedIn = false;
+    await page.route("**/api/staff/session", route => signedIn
+      ? route.fulfill({ json: { staffId: "staff-1", role: "facility_admin", instance: "instance-1", csrfToken: "csrf", mustChangePassword: false } })
+      : route.fulfill({ status: 401 }));
+    await page.route("**/api/staff/demo-accounts", route => route.fulfill({ json: [{ subject: "admin", label: "Demo administrator", role: "facility_admin" }] }));
+    await page.route("**/api/staff/demo-login", route => { signedIn = true; return route.fulfill({ json: {} }); });
+    await signIn(page, "Demo administrator", "Incidents");
+    await page.getByLabel("Summary (synthetic data only)").fill("Synthetic incident");
+    await page.getByRole("button", { name: "Report", exact: true }).click();
+    await page.getByRole("button", { name: "Start review" }).click();
+    await page.getByRole("heading", { name: "Under review" }).waitFor();
+  } finally { await browser.close(); }
+});
+
+test("purchasing creates a request and shows scoped actions", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    let created = null;
+    await page.route("**/api/inventory/items", route => route.fulfill({ json: [{ id: 1, name: "Synthetic gauze", form: "pad", strength: "standard", baseUnit: "pad" }] }));
+    await page.route("**/api/procurement/requests", async route => {
+      if (route.request().method() === "POST") {
+        const body = route.request().postDataJSON();
+        assert.deepEqual(body, { supplierName: "Synthetic supplier", lines: [{ itemId: 1, quantity: 3 }] });
+        created = { id: 7, requesterStaffId: "another-staff", supplierName: body.supplierName, state: "requested", revision: 1, lines: [{ ...body.lines[0], name: "Synthetic gauze" }] };
+        return route.fulfill({ status: 201, json: created });
+      }
+      return route.fulfill({ json: created ? [created] : [] });
+    });
+    await signIn(page, "Demo stores manager", "Purchasing");
+    const panel = page.getByRole("tabpanel", { name: "Purchasing" });
+    await panel.getByText("No purchase requests.").waitFor();
+    await panel.getByLabel("Vendor", { exact: true }).fill("Synthetic supplier");
+    await panel.locator("select").selectOption("1");
+    await panel.getByLabel("Quantity", { exact: true }).fill("3");
+    await page.getByRole("button", { name: "Create purchase request" }).click();
+    await page.getByRole("heading", { name: "Requested" }).waitFor();
+    await page.getByRole("button", { name: "Approve" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Mark ordered" }).count(), 0);
   } finally { await browser.close(); }
 });
