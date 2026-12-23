@@ -66,7 +66,7 @@ It is built on a Go API, PostgreSQL and a Next.js frontend, and is designed to g
 - **Ward service requests (in progress).** A synthetic custody worklist tracks diet, linen and internal transport. Doctors and nurses can order diet; nurses stand in for ward/diet delivery and transport staff, and housekeeping stands in for laundry staff. These are role mappings, not dedicated dietitian, porter or laundry accounts. Service audit records are kept in a separate immutable service audit table. The worklist does not yet support diet order amendments, quantities or actual meal, laundry or transport integrations.
 - **Printable queue ticket.** Prints the service and facility date for an admitted visit, without patient details.
 - **AI intake assistant.** Suggests service, urgency, warning signs and a handoff note from a typed reason. The note can be copied or printed (no patient details). Deterministic safety rules always run and a model can never lower their urgency. It is advisory and never changes a record. Without a configured provider, the rules answer on their own.
-- **English and Bengali.** Core reception, Overview and intake screens follow the browser language or the saved language choice.
+- **English interface.** A Bengali dictionary is kept in the code but not offered; add `"bn"` to the `enabled` list in `web/app/i18n.tsx` to bring the language menu back.
 - **Accessible, responsive interface.** Light and dark themes, visible recovery states and a layout checked at 375, 768 and 1440 pixels.
 
 ## Screenshots
@@ -505,7 +505,7 @@ Use a fresh database and the [evaluation demo](#evaluation-demo-synthetic-data) 
 
 **AI intake.** Open the **AI intake** tab, type the reason for a visit and choose **Suggest**. The result shows a service, an urgency (routine, expedited or emergency), any warning signs, a handoff note and questions to ask, with a badge naming the source: `AI · <model>` or "Safety rules only". Deterministic red-flag rules always run, and a model can never lower their urgency. Only the typed reason leaves the server, and it is not logged. The result is advice: it never edits a record. While a suggestion is pending, the page shows a loading line.
 
-**Language menu.** The menu at the top switches between English and বাংলা. The default follows the browser language, and a choice from the menu overrides it and is remembered. Translations live in `web/app/i18n.tsx`; new strings go through `t()`, and a missing Bengali entry falls back to English. Bengali clinical wording still needs review by a native speaker.
+**Language.** The app is offered in English only. Translations live in `web/app/i18n.tsx`; the `enabled` list there controls which languages users can choose.
 
 **AWS.** The demo is designed to run on one EC2 instance with Docker Compose and Caddy (`deploy/aws/`). The AI provider is chosen by environment: `FRONT_DESK_BEDROCK_MODEL` for Amazon Bedrock (model ID supplied by the owner), else `ANTHROPIC_API_KEY`, else rules only. `FRONT_DESK_AI_PER_MINUTE` sets the request budget. **Not yet verified on AWS:** a live `/healthz` and a Bedrock-backed suggestion have not been observed on a deployed host. Steps and open checks are in [docs/AWS_DEPLOYMENT.md](docs/AWS_DEPLOYMENT.md).
 
@@ -546,7 +546,7 @@ Not complete: real staff sign-in, a live AWS deployment, a live Bedrock call, cl
 | Backup and restore check | `scripts/backup.sh` and `scripts/restore-check.sh`; measured on a scratch PostgreSQL 18 (see [submission evidence](docs/SUBMISSION_EVIDENCE.md)) | Database only: attachments are not covered (no attachment store). No scheduled backups, off-site copy or recovery-time target. |
 | Printable queue ticket | Chromium print layout verified | A physical printer has not been tested. |
 | AI intake | Rule-backed advice works without a model; provider integrations are implemented | Live Bedrock use is unverified; clinical and Bengali wording review is needed. It does not diagnose or change records. |
-| English and Bengali | Core reception, Overview and intake screens | Some staff screens and server messages remain English; native-speaker review is pending. |
+| Language | English only; a Bengali dictionary is kept but hidden | Native-speaker review before offering Bengali again. |
 | Hosting | Local and Docker setups documented; AWS configuration written | No live AWS deployment has been verified. The public demo runs on a self-hosted Docker host (`deploy/demo/`), not on AWS. |
 | Security and readiness | Demo sessions and server-side permission checks | Real identity provider, privacy and operational review, backups and pilot validation. |
 
