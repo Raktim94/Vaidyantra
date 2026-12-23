@@ -1112,6 +1112,7 @@ test("overview hourly chart filters by status and lists an hour's visits", { tim
     ] }));
     await signIn(page, "Demo receptionist");
     const panel = page.locator(".chart-panel");
+    await panel.locator("xpath=ancestor::details").locator("summary").click();
     await panel.getByRole("heading", { name: "Appointments by hour" }).waitFor();
     assert.equal(await panel.locator(".hour-bar").count() >= 3, true);
     await panel.getByRole("button", { name: /^All 4/ }).waitFor();

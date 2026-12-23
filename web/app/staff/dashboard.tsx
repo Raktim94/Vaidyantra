@@ -106,7 +106,6 @@ export function Dashboard({ onExpired, onOpen }: { onExpired: () => void; onOpen
   const wait = data.avgWaitMinutes === null ? "–" : `${Math.round(data.avgWaitMinutes)} ${t("min")}`;
   return <div className="dashboard">
     <div className="stat-grid">
-      <div className="stat-card"><span className="stat-title">{t("Patients on record")}</span><strong><CountUp value={data.patients} /></strong></div>
       <div className="stat-card"><span className="stat-title">{t("Booked, next 7 days")}</span><strong><CountUp value={data.upcoming} /></strong></div>
       <div className="stat-card"><span className="stat-title">{t("Handed off, 14 days")}</span><strong><CountUp value={data.handedOff14d} /></strong></div>
       <div className="stat-card"><span className="stat-title">{t("Typical desk-to-doctor wait")}</span><strong>{wait}</strong><span className="stat-note">{data.waitSamples ? `${t("from")} ${data.waitSamples} ${t("visits, 14 days")}` : t("No completed visits yet")}</span></div>
