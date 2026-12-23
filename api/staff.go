@@ -29,6 +29,7 @@ const (
 	scheduleRead      permission = "schedule.read"
 	schedulePublish   permission = "schedule.publish"
 	staffSelf         permission = "staff.self"
+	serviceWork       permission = "service.work"
 	identityResolve   permission = "identity.resolve"
 	inventoryRead     permission = "inventory.read"
 	inventoryWrite    permission = "inventory.write"
@@ -78,6 +79,9 @@ func (p staffPrincipal) mayUsePermission(required permission) bool {
 }
 
 func (p staffPrincipal) allows(required permission) bool {
+	if required == serviceWork {
+		return p.Role == "doctor" || p.Role == "nurse" || p.Role == "housekeeping"
+	}
 	switch p.Role {
 	case "facility_admin":
 		// Runs the facility: staff, policy, reception, stores. Clinical notes stay with doctors.
@@ -230,7 +234,7 @@ func (a app) authorizeStaffWrite(w http.ResponseWriter, r *http.Request, tx pgx.
 		return false
 	}
 	if current.StaffID != expected.StaffID || current.FacilityID != expected.FacilityID ||
-		current.instanceID != expected.instanceID || current.AssignmentID != expected.AssignmentID || !current.mayUsePermission(required) {
+		current.instanceID != expected.instanceID || current.AssignmentID != expected.AssignmentID || current.Role != expected.Role || !current.mayUsePermission(required) {
 		problem(w, 403, "This staff role cannot perform this action.")
 		return false
 	}
