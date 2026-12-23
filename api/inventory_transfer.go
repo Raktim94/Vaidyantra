@@ -182,6 +182,8 @@ type inventoryStockLine struct {
 	Location  string `json:"location"`
 	Quantity  int64  `json:"quantity"`
 	Expired   bool   `json:"expired"`
+	// A held lot stays visible but must not be offered for dispatch.
+	Quarantined bool `json:"quarantined"`
 }
 
 func (a app) listInventoryStock(w http.ResponseWriter, r *http.Request) {
@@ -202,7 +204,7 @@ func (a app) listInventoryStock(w http.ResponseWriter, r *http.Request) {
  SELECT receipt_id,'central'::text location,central quantity FROM inventory_batch_balances
  UNION ALL SELECT d.receipt_id,'in transit',sum(d.quantity) FROM inventory_dispatches d LEFT JOIN inventory_transfer_receipts t ON t.dispatch_id=d.id WHERE t.id IS NULL GROUP BY d.receipt_id
  UNION ALL SELECT d.receipt_id,'ward: '||d.destination,sum(t.quantity) FROM inventory_dispatches d JOIN inventory_transfer_receipts t ON t.dispatch_id=d.id GROUP BY d.receipt_id,d.destination
- ) SELECT r.id,CASE WHEN EXISTS(SELECT 1 FROM inventory_items o WHERE o.facility_id=i.facility_id AND o.instance_id=i.instance_id AND o.id<>i.id AND lower(o.name)=lower(i.name)) THEN concat(i.name,' ',i.strength,' (',i.form,')') ELSE i.name END,i.base_unit,r.lot,r.expiry::text,b.location,b.quantity,r.expiry < (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date FROM balances b JOIN inventory_receipts r ON r.id=b.receipt_id JOIN demo_instance x ON x.id=r.instance_id JOIN inventory_items i ON i.id=r.item_id WHERE b.quantity>0 AND r.facility_id=$3::text::uuid AND (r.id,b.location)>($1,$2) ORDER BY r.id,b.location LIMIT 501`, afterID, afterLocation, requestStaffPrincipal(r).FacilityID)
+ ) SELECT r.id,CASE WHEN EXISTS(SELECT 1 FROM inventory_items o WHERE o.facility_id=i.facility_id AND o.instance_id=i.instance_id AND o.id<>i.id AND lower(o.name)=lower(i.name)) THEN concat(i.name,' ',i.strength,' (',i.form,')') ELSE i.name END,i.base_unit,r.lot,r.expiry::text,b.location,b.quantity,r.expiry < (clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::date,h.quarantined FROM balances b JOIN inventory_receipts r ON r.id=b.receipt_id JOIN inventory_batch_balances h ON h.receipt_id=r.id AND h.instance_id=r.instance_id AND h.facility_id=r.facility_id JOIN demo_instance x ON x.id=r.instance_id JOIN inventory_items i ON i.id=r.item_id WHERE b.quantity>0 AND r.facility_id=$3::text::uuid AND (r.id,b.location)>($1,$2) ORDER BY r.id,b.location LIMIT 501`, afterID, afterLocation, requestStaffPrincipal(r).FacilityID)
 	if err != nil {
 		databaseError(w, err)
 		return

@@ -2,7 +2,7 @@
 import { EmptyState, Feedback, WorklistSection } from "./worklist-ui";
 import { useEffect, useState } from "react";
 import { useT } from "../i18n";
-import { useLiveReload } from "./tabs";
+import { useLiveReload, workspaceRefresh } from "./tabs";
 
 type Item = { id: number; name: string; form: string; strength: string; baseUnit: string };
 type Line = { receiptId: number; itemId: number; itemName: string; baseUnit: string; approved: boolean; supplier: string; deliveryRef: string; lot: string; expiry: string; quantity: number; condition: string; accepted: number | null; quarantined: number | null; rejected: number | null };
@@ -28,7 +28,9 @@ export function InventoryReceipts({ actor, instance, csrf, items, canWrite, onEx
         if (r.status === 400 || (first && (r.status === 409 || r.status === 422))) { sessionStorage.removeItem(storageKey); setPending(null); const data = await r.json().catch(() => ({})); throw new Error(data.error || "Request was rejected; review the details."); }
         throw new Error("Could not confirm the request. Retry the original request.");
       }
-      sessionStorage.removeItem(storageKey); setPending(null); await load(); setMessage(tr("Receipt record saved."));
+      sessionStorage.removeItem(storageKey); setPending(null); await load();
+      // Accepted stock must show in the list below without a manual refresh.
+      window.dispatchEvent(new Event(workspaceRefresh)); setMessage(tr("Receipt record saved."));
     } catch (e) { setError(e instanceof Error ? e.message : "Could not confirm the request."); } finally { setBusy(false); }
   }
   function submit(path: string, body: Record<string, string | number>) { if (!ready || busy || pending) return; const p = { actor, instance, key: crypto.randomUUID(), path, body }; try { sessionStorage.setItem(storageKey, JSON.stringify(p)); setPending(p); void send(p, true); } catch { setError("Could not save recovery information. No request was sent."); } }

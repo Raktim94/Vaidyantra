@@ -15,6 +15,8 @@ import { PriorLabResults } from "./prior-lab-results";
 export function DoctorView({ instance, csrf, onExpired }: { instance: string; csrf: string; onExpired: () => void }) {
   const { t } = useT();
   const [data, setData] = useState<{ policy: SchedulingPolicy; date: string; visits: Appointment[] } | null>(null);
+  // Changing the date would drop a note that is typed but not signed.
+  const [typing, setTyping] = useState(false);
   const [date, setDate] = useState("");
   const [patient, setPatient] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -69,7 +71,8 @@ export function DoctorView({ instance, csrf, onExpired }: { instance: string; cs
   return <section aria-labelledby="doctor-heading">
     <div className="overview-head"><div><h2 id="doctor-heading">{t("Doctor view")}</h2><p>{data ? `${t("Facility time zone")} ${clock?.name ?? data.policy.timeZone}` : t("Today's visits")}</p></div>
       <button className="secondary" disabled={busy} onClick={() => setRefresh((value) => value + 1)}>{busy ? t("Refreshing…") : t("Refresh figures")}</button></div>
-    {data && <label>{t("Visit date")} <input type="date" value={date || data.policy.today} onChange={(event) => { setDate(event.target.value); setOpenNote(null); }} /></label>}
+    {data && <label>{t("Visit date")} <input type="date" disabled={typing} value={date || data.policy.today} onChange={(event) => { setDate(event.target.value); setOpenNote(null); }} /></label>}
+    {typing && <p className="help">{t("Sign or close the visit note to change the date.")}</p>}
     <label>{t("Filter visits by patient alias")} <input value={patient} maxLength={100} disabled={openNote !== null} onChange={(event) => setPatient(event.target.value)} /></label>
     {openNote !== null && <p className="help">{t("Close the visit note to change the patient filter.")}</p>}
     <LabSendouts orders={[]} doctor instance={instance} csrf={csrf} onExpired={onExpired} />
@@ -90,7 +93,7 @@ export function DoctorView({ instance, csrf, onExpired }: { instance: string; cs
           <div><strong>{patientLabel(visit)}</strong><span className="cell-meta">{clock?.time(new Date(visit.startsAt))} · {t(services[visit.service] ?? visit.service)}{visit.waitingSince && group.id === "desk" && currentData.date === currentData.policy.today ? ` · ${t("Waiting {minutes} min", { minutes: Math.max(0, Math.floor((now - Date.parse(visit.waitingSince)) / 60_000)) })}` : ""}</span></div>
           <span className={`status status-${visit.status}`}>{t(statuses[visit.status])}</span>
           {group.id === "ready" && <button className="secondary" aria-expanded={openNote === visit.id} aria-controls={`visit-note-${visit.id}`} onClick={() => { setOpened((seen) => new Set(seen).add(visit.id)); setOpenNote(openNote === visit.id ? null : visit.id); }}>{openNote === visit.id ? t("Hide visit note") : t("Visit note")}</button>}
-          {group.id === "ready" && (openNote === visit.id || opened.has(visit.id)) && <div id={`visit-note-${visit.id}`} className="visit-note-slot" hidden={openNote !== visit.id}><VisitNote appointmentId={visit.id} instance={visit.instance} csrf={csrf} onExpired={onExpired} /><VisitHistory appointmentId={visit.id} timeZone={currentData.policy.timeZone} onExpired={onExpired} /><PriorLabResults appointmentId={visit.id} timeZone={currentData.policy.timeZone} onExpired={onExpired} /><LabOrders appointmentId={visit.id} instance={visit.instance} csrf={csrf} onExpired={onExpired} /></div>}
+          {group.id === "ready" && (openNote === visit.id || opened.has(visit.id)) && <div id={`visit-note-${visit.id}`} className="visit-note-slot" hidden={openNote !== visit.id}><VisitNote onUnsigned={setTyping} appointmentId={visit.id} instance={visit.instance} csrf={csrf} onExpired={onExpired} /><VisitHistory appointmentId={visit.id} timeZone={currentData.policy.timeZone} onExpired={onExpired} /><PriorLabResults appointmentId={visit.id} timeZone={currentData.policy.timeZone} onExpired={onExpired} /><LabOrders appointmentId={visit.id} instance={visit.instance} csrf={csrf} onExpired={onExpired} /></div>}
           </li>)}</ul>}
       </div>; })}
     </>}

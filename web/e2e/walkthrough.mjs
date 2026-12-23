@@ -147,3 +147,17 @@ test("an ended patient session returns to the sign-in form", { timeout: 30_000 }
     await family.getByRole("button", { name: /Add/ }).click();
     await page.getByRole("heading", { name: "Sign in" }).waitFor();
   }));
+
+test("an emergency action is not saved over a colleague's newer change", { timeout: 30_000 }, () => {
+  const item = { id: 1, subject: "Synthetic A", arrivalNote: "", triageLevel: 3, state: "in_assessment", revision: 2, destination: "", overdue: false, nextReassessmentAt: "2030-01-01T00:00:00Z" };
+  let current = item;
+  return open("doctor", "/staff/#emergency", {
+    "/api/emergency": (route) => route.fulfill({ json: [current] }),
+  }, async (page) => {
+    await page.getByRole("button", { name: "Manage case" }).click();
+    current = { ...item, triageLevel: 1, revision: 3 };
+    await page.getByRole("button", { name: "Refresh workspace" }).click();
+    await page.getByRole("alert").filter({ hasText: "A colleague changed this case." }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Save action" }).isDisabled(), true);
+  });
+});

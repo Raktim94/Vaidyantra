@@ -8,7 +8,7 @@ type Note = { id: number; appointmentId: number; body: string; signedAt: string 
 
 // A doctor writes one note for a handed-off visit and signs it. A signed note cannot be
 // edited, and reception cannot read it. Synthetic demo only.
-export function VisitNote({ appointmentId, instance, csrf, onExpired }: { appointmentId: number; instance: string; csrf: string; onExpired: () => void }) {
+export function VisitNote({ appointmentId, instance, csrf, onExpired, onUnsigned }: { onUnsigned?: (value: boolean) => void; appointmentId: number; instance: string; csrf: string; onExpired: () => void }) {
   const { demo } = useSite();
   const { t } = useT();
   const [note, setNote] = useState<Note | null>(null);
@@ -23,10 +23,11 @@ export function VisitNote({ appointmentId, instance, csrf, onExpired }: { appoin
   // The draft lives only on this screen, so ask before a reload or close drops it.
   const unsigned = !note && Object.values(draft).some((value) => value.trim());
   useEffect(() => {
+    onUnsigned?.(unsigned);
     if (!unsigned) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
+    return () => { window.removeEventListener("beforeunload", warn); onUnsigned?.(false); };
   }, [unsigned]);
 
   useEffect(() => {

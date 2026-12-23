@@ -43,7 +43,7 @@ export function Equipment({ manager, instance, csrf, onExpired }: Props) {
     finally { setBusy(false); }
   }
   useEffect(() => { void refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useLiveReload(load);
+  useLiveReload(load, true);
 
   async function submit(event: FormEvent<HTMLFormElement>, path: string, revision?: number) {
     event.preventDefault();

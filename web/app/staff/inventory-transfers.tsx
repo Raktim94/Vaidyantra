@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useT } from "../i18n";
 import { useLiveReload } from "./tabs";
 import { useDirectory } from "./directory";
-type Stock = { receiptId: number; itemName: string; baseUnit: string; lot: string; expiry: string; location: string; quantity: number; expired: boolean };
+type Stock = { receiptId: number; itemName: string; baseUnit: string; lot: string; expiry: string; location: string; quantity: number; expired: boolean; quarantined?: boolean };
 type Transfer = { dispatchId: number; receiptId: number; itemName: string; baseUnit: string; lot: string; destination: string; dispatched: number; received: number | null; missing: number | null };
 type Discrepancy = { id: number; dispatchId: number; itemName: string; lot: string; destination: string; missing: number; baseUnit: string; owner: string | null; ownerEnabled: boolean | null; claimNote: string | null; resolutionNote: string | null };
 type Pending = { actor: string; instance: string; key: string; path: string; body: Record<string, string | number> };
@@ -40,9 +40,9 @@ export function InventoryTransfers({ actor, instance, csrf, canWrite, onExpired 
     {canWrite && pending && <div><p>{tr("A transfer request needs confirmation.")}</p><button disabled={busy} onClick={() => void send(pending)}>{tr("Retry transfer request")}</button></div>}
     <button className="secondary" type="button" disabled={busy} onClick={() => void load().catch(() => setError("Could not load transfers and stock."))}>{tr("Refresh stock and transfers")}</button>
     <h4>{tr("Recorded stock")}</h4>{!error && stock.length === 0 && <EmptyState>{canWrite ? tr("Inspect a receipt to add accepted stock.") : tr("Check back after stores updates the records.")}</EmptyState>}
-    <ul>{stock.map(s => <li key={`${s.receiptId}-${s.location}`}>{s.itemName} · {tr("lot")} {s.lot} · {tr("expires")} {s.expiry} · {tr(s.location)} · {s.quantity} {s.baseUnit}{s.expired ? " · " + tr("expired") : ""}</li>)}</ul>{stockMore && <button className="secondary" type="button" disabled={busy} onClick={() => void loadMoreStock()}>{tr("Load more stock")}</button>}
+    <ul>{stock.map(s => <li key={`${s.receiptId}-${s.location}`}>{s.itemName} · {tr("lot")} {s.lot} · {tr("expires")} {s.expiry} · {tr(s.location)} · {s.quantity} {s.baseUnit}{s.expired ? " · " + tr("expired") : ""}{s.quarantined ? " · " + tr("quarantined, not for dispatch") : ""}</li>)}</ul>{stockMore && <button className="secondary" type="button" disabled={busy} onClick={() => void loadMoreStock()}>{tr("Load more stock")}</button>}
     {canWrite && <form onSubmit={e => { e.preventDefault(); submit(paths[0], { receiptId: Number(receipt), destination: destination.trim(), quantity: Number(quantity) }); }}>
-      <label>{tr("Dispatch from central")} <select required value={receipt} onChange={e => setReceipt(e.target.value)}><option value="">{tr("Choose lot")}</option>{stock.filter(s => s.location === "central" && !s.expired).map(s => <option key={s.receiptId} value={s.receiptId}>{s.itemName} · {s.lot} · {s.quantity} {s.baseUnit}</option>)}</select></label>
+      <label>{tr("Dispatch from central")} <select required value={receipt} onChange={e => setReceipt(e.target.value)}><option value="">{tr("Choose lot")}</option>{stock.filter(s => s.location === "central" && !s.expired && !s.quarantined).map(s => <option key={s.receiptId} value={s.receiptId}>{s.itemName} · {s.lot} · {s.quantity} {s.baseUnit}</option>)}</select></label>
       <label>{tr("Destination")} <input required maxLength={120} value={destination} onChange={e => setDestination(e.target.value)} /></label>
       <label>{tr("Dispatch quantity")} <input required type="number" inputMode="numeric" min="1" max="1000000000" step="1" value={quantity} onChange={e => setQuantity(e.target.value)} /></label><button disabled={locked}>{tr("Dispatch stock")}</button>
     </form>}

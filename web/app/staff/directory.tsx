@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { workspaceRefresh } from "./tabs";
 
 export type Person = { staffId: string; displayName: string; role: string; canReceiveTasks?: boolean };
 
@@ -13,12 +14,15 @@ export function useDirectory(enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     let live = true;
-    void fetch("/api/staff/directory", { cache: "no-store" }).then(async (response) => {
+    const load = () => void fetch("/api/staff/directory", { cache: "no-store" }).then(async (response) => {
       if (!response.ok) throw new Error();
       const rows: Person[] = await response.json();
       if (live) setPeople(rows);
     }).catch(() => { if (live) setError("The staff list could not be loaded, so colleagues cannot be chosen."); });
-    return () => { live = false; };
+    load();
+    // Staff added since the screen opened appear after "Refresh workspace".
+    window.addEventListener(workspaceRefresh, load);
+    return () => { live = false; window.removeEventListener(workspaceRefresh, load); };
   }, [enabled]);
   const nameOf = (id: string | null | undefined) => (id ? people.find((person) => person.staffId === id)?.displayName ?? `Staff ${id.slice(0, 8)}` : "");
   return { people, error, nameOf };
