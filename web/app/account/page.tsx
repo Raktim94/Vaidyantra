@@ -114,7 +114,7 @@ function Signed({ me, onOut }: { me: Me; onOut: () => void }) {
       {reqs.length === 0 ? <p className="help">{t("No requests yet.")}</p> : <ul className="request-list">{reqs.map((r) => <li key={r.id}>
         <strong>{r.for}</strong> · {r.department} · {r.preferredDate} · {t(windowNames[r.window] ?? r.window)}
         <p>{r.reason}</p>
-        <p><span className={`status status-${r.status}`}>{t(statusNames[r.status] ?? r.status)}</span>{r.responseNote && <> — {r.responseNote}</>}</p>
+        <p><span>{t(statusNames[r.status] ?? r.status)}</span>{r.responseNote && <> — {r.responseNote}</>}</p>
         {r.status === "requested" && <button className="secondary" onClick={() => void act(() => call("POST", `/api/customer/booking-requests/${r.id}/cancel`), t("Request cancelled."))}>{t("Cancel request")}</button>}
       </li>)}</ul>}
     </section>

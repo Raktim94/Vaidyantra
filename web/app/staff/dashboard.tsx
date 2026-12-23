@@ -119,7 +119,7 @@ export function Dashboard({ onExpired, onOpen }: { onExpired: () => void; onOpen
       </div>
     </div>
     <div className="overview-panel"><h3>{t("Recent activity")}</h3>
-      {data.activity.length === 0 ? <p className="help">{t("Nothing has happened yet. Book an appointment to see it here.")}</p> : <ul className="activity">{data.activity.slice(0, 8).map((a, i) => <li key={i}><span className={`status status-${a.status}`}>{t(a.status.replaceAll("_", " "))}</span> <strong>{a.fullName || a.alias}</strong> <span className="cell-meta">{t(services[a.service as Service] ?? a.service)} · {new Date(a.at).toLocaleString()}</span></li>)}</ul>}
+      {data.activity.length === 0 ? <p className="help">{t("Nothing has happened yet. Book an appointment to see it here.")}</p> : <ul className="activity">{data.activity.slice(0, 8).map((a, i) => <li key={i}><span>{t(a.status.replaceAll("_", " "))}</span> <strong>{a.fullName || a.alias}</strong> <span className="cell-meta">{t(services[a.service as Service] ?? a.service)} · {new Date(a.at).toLocaleString()}</span></li>)}</ul>}
     </div>
   </div>;
 }

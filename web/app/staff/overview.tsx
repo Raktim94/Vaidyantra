@@ -82,22 +82,21 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen, active }: { r
       <div className="stat-grid">
         <Stat title="Appointments today" value={data?.visits ? total : null} />
         <Stat title="Waiting at desk" value={data?.visits ? waiting : null} tone={waiting ? "warn" : ""} note="Checked in or late" />
-        <Stat title="In outpatient queue" value={data?.queue ?? null} />
         {canManageTasks && <Stat title="Open tasks" value={data?.tasks ? data.tasks.length : null} note={data?.tasks ? `${overdueTasks.length} overdue` : undefined} tone={overdueTasks.length ? "danger" : ""} />}
         <Stat title="Cancellation reviews" value={reviews.length} note={`${urgentReviews.length} overdue`} tone={urgentReviews.length ? "danger" : ""} />
       </div>
       <div className="overview-grid">
+        <div className="overview-panel"><h3>{t("Needs attention")}</h3>
+          {canManageTasks && !data?.tasks ? <p className="help">{!busy && t("Tasks could not be loaded. Refresh to retry.")}</p> : overdueTasks.length + urgentReviews.length === 0 ? <p className="help">{!busy && t("Nothing is overdue.")}</p> : <ul className="attention">
+            {overdueTasks.slice(0, 5).map((task) => <li key={`t${task.id}`}><span>{t("Task")}:</span> {task.title} <span className="cell-meta">{t("Due")} {new Date(task.dueAt).toLocaleString()}</span></li>)}
+            {urgentReviews.slice(0, 5).map((review) => <li key={`r${review.id}`}><span>{t("Review")}:</span> {review.alias} · {review.reason}</li>)}</ul>}
+        </div>
+      </div>
         <div className="overview-panel"><h3>{t("Today by status")}</h3>
           {!data?.visits ? <p className="help">{!busy && t("Today's appointments are unavailable.")}</p> : total === 0 ? <p className="help">{t("No appointments are booked today.")}</p> :
             <><div className="status-bar" role="img" aria-label={statuses.map((s) => `${counts.get(s)} ${t(label(s))}`).join(", ")}>{statuses.map((s) => <span key={s} className={`seg status-${s}`} style={{ flexGrow: counts.get(s) }} />)}</div>
               <ul className="legend">{statuses.map((s) => <li key={s}><span className={`dot status-${s}`} />{t(label(s))} <strong>{counts.get(s)}</strong></li>)}</ul></>}
         </div>
-        <div className="overview-panel"><h3>{t("Needs attention")}</h3>
-          {canManageTasks && !data?.tasks ? <p className="help">{!busy && t("Tasks could not be loaded. Refresh to retry.")}</p> : overdueTasks.length + urgentReviews.length === 0 ? <p className="help">{!busy && t("Nothing is overdue.")}</p> : <ul className="attention">
-            {overdueTasks.slice(0, 5).map((task) => <li key={`t${task.id}`}><span className="status status-late">{t("Task")}</span> {task.title} <span className="cell-meta">{t("Due")} {new Date(task.dueAt).toLocaleString()}</span></li>)}
-            {urgentReviews.slice(0, 5).map((review) => <li key={`r${review.id}`}><span className="status status-late">{t("Review")}</span> {review.alias} · {review.reason}</li>)}</ul>}
-        </div>
-      </div>
       {data?.visits && data.queue !== null && <DailyBriefing csrf={csrf} onExpired={onExpired} onOpen={onOpen} counts={{ total, scheduled: counts.get("scheduled") ?? 0, checkedIn: counts.get("checked_in") ?? 0, late: counts.get("late") ?? 0, handedOff: counts.get("handed_off") ?? 0, cancelled: counts.get("cancelled") ?? 0, noShow: counts.get("no_show") ?? 0, queue: data.queue, overdueTasks: overdueTasks.length, overdueReviews: urgentReviews.length }} />}
       {data?.visits && data.timeZone && <TodayCharts visits={data.visits} timeZone={data.timeZone} />}
       <Dashboard onExpired={onExpired} onOpen={onOpen} />
@@ -105,7 +104,7 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen, active }: { r
         {!data?.visits ? <p className="help">{!busy && t("Today's appointments are unavailable.")}</p> : actionable.length === 0 ? <p className="help">{t("No visits need action right now.")}</p> :
           <ul className="overview-visit-list">{actionable.slice(0, 5).map(visit => <li key={visit.id}>
             <div><strong>{patientLabel(visit)}</strong><span className="cell-meta">{visit.startsAt && clock ? clock.time(new Date(visit.startsAt)) : ""} · {t(services[visit.service] ?? visit.service)}</span></div>
-            <span className={`status status-${visit.status}`}>{t(label(visit.status))}</span>
+            <span>{t(label(visit.status))}</span>
           </li>)}</ul>}
         {actionable.length > 5 && <p className="help">{t("More visits are in the queue.")}</p>}
       </div>

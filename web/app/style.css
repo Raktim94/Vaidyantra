@@ -578,3 +578,7 @@ fieldset:not(.plain) > legend { padding: 0 6px; font-weight: 600; }
   #staff-workspace { min-width: 0; }
   #staff-workspace .tabs { max-width: 100%; }
 }
+
+/* Keep overview figures quiet and readable in both themes. */
+#overview-heading ~ .stat-grid .stat-card, section:has(> .overview-head #overview-heading) > .stat-grid .stat-card { background: var(--surface); border: 0; border-left: 1px solid var(--line); border-radius: 0; box-shadow: none; transform: none; }
+section:has(> .overview-head #overview-heading) > .stat-grid .stat-card:first-child { border-left-color: var(--brand); }
