@@ -421,7 +421,7 @@ Vaidyantra installs as a real application: an empty database, a one-time setup t
 curl -fsSL https://raw.githubusercontent.com/Raktim94/Vaidyantra/main/install.sh | bash
 ```
 
-It needs Docker with Compose, creates a `vaidyantra` folder with a random database password, starts the app and PostgreSQL, waits until it is healthy and prints the address and the one-time setup token. Re-running it is safe. From a clone, `./install.sh` builds the image from source instead. This pulls the published multi-architecture image `ghcr.io/raktim94/vaidyantra:0.3.0`. The [One-command installer workflow](https://github.com/Raktim94/Vaidyantra/actions/workflows/installer.yml) runs it on a clean GitHub runner and checks that first-run setup is offered; it has not been run on other operating systems.
+It needs Docker with Compose, creates a `vaidyantra` folder with a random database password, starts the app and PostgreSQL, waits until it is healthy and prints the address and the one-time setup token. Re-running it is safe. From a clone, `./install.sh` builds the image from source instead. This pulls the published multi-architecture image `ghcr.io/raktim94/vaidyantra:0.3.1`. The [One-command installer workflow](https://github.com/Raktim94/Vaidyantra/actions/workflows/installer.yml) runs it on a clean GitHub runner and checks that first-run setup is offered; it has not been run on other operating systems.
 
 ### Docker, by hand
 

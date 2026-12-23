@@ -15,7 +15,7 @@ services:
       timeout: 5s
       retries: 20
   app:
-    image: ghcr.io/raktim94/vaidyantra:${VAIDYANTRA_VERSION:-0.3.0}
+    image: ghcr.io/raktim94/vaidyantra:${VAIDYANTRA_VERSION:-0.3.1}
     restart: unless-stopped
     depends_on:
       db:
