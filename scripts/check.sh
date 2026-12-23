@@ -59,6 +59,7 @@ if [[ -z "$ready" ]]; then
   exit 1
 fi
 node --test e2e/staff-workspace.mjs
+node --test e2e/a11y-smoke.mjs
 node --test e2e/nursing-obs.mjs
 
 # Real installation: no demo flags. A new database shows first-run setup; the

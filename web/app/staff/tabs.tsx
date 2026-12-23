@@ -25,5 +25,5 @@ export function TabList({ tabs, active, onSelect }: { tabs: Tab[]; active: strin
 }
 
 export function TabPanel({ id, active, children }: { id: string; active: string; children: React.ReactNode }) {
-  return <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={id !== active} tabIndex={-1}>{children}</div>;
+  return <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={id !== active} tabIndex={0}>{children}</div>;
 }
