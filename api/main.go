@@ -90,10 +90,16 @@ var attachmentsSchema string
 //go:embed bed_schema.sql
 var bedSchema string
 
+//go:embed audit_actions_schema.sql
+var auditActionsSchema string
+
+//go:embed procurement_schema.sql
+var procurementSchema string
+
 //go:embed service_request_schema.sql
 var serviceRequestSchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + stockSafetySchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + visitNoteSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema + "\n" + bedSchema + "\n" + attachmentsSchema + "\n" + serviceRequestSchema
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + stockSafetySchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + visitNoteSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema + "\n" + bedSchema + "\n" + attachmentsSchema + "\n" + serviceRequestSchema + "\n" + procurementSchema + "\n" + auditActionsSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -233,6 +239,9 @@ func (a app) routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/inventory/catalogue-imports", a.requireStaff(inventoryWrite, a.importCatalogue))
 	mux.HandleFunc("GET /api/inventory/catalogue-imports", a.requireStaff(inventoryRead, a.listCatalogueImports))
 	if a.staffAccess {
+		mux.HandleFunc("GET /api/procurement/requests", a.requireStaff(inventoryRead, a.listPurchaseRequests))
+		mux.HandleFunc("POST /api/procurement/requests", a.requireStaff(inventoryWrite, a.createPurchaseRequest))
+		mux.HandleFunc("POST /api/procurement/requests/{id}/{action}", a.requireStaff(inventoryWrite, a.transitionPurchaseRequest))
 		mux.HandleFunc("POST /api/inventory/items", a.requireStaff(inventoryWrite, a.createInventoryItem))
 		mux.HandleFunc("GET /api/inventory/items", a.requireStaff(inventoryRead, a.listInventoryItems))
 		mux.HandleFunc("POST /api/inventory/receipts", a.requireStaff(inventoryWrite, a.createInventoryReceipt))
