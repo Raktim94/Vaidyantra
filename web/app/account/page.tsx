@@ -36,7 +36,7 @@ export default function Account() {
   }, []);
   useEffect(() => { void load(); }, [load]);
   return <div className="public-page">
-    <header className="public-top"><a className="brand" href="/find/"><span className="brand-mark" aria-hidden="true">V</span>Vaidyantra</a><ThemeToggle /></header>
+    <header className="public-top"><a className="brand" href="/find/"><img className="brand-mark" src="/logo.png" alt="" width={32} height={32} />Vaidyantra</a><ThemeToggle /></header>
     <main id="main" className="public-main">
       {me === "loading" && <div className="skeleton" role="status" aria-label={t("Loading")}><span className="skeleton-line" style={{ width: "60%" }} /><span className="skeleton-line" style={{ width: "40%" }} /></div>}
       {me === "closed" && <section className="empty-state"><h1>{t("Accounts are not available")}</h1><p>{t("This facility has not opened online accounts.")}</p></section>}

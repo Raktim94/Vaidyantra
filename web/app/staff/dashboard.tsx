@@ -114,8 +114,8 @@ export function Dashboard({ onExpired, onOpen }: { onExpired: () => void; onOpen
     <div className="overview-grid">
       <div className="overview-panel"><h3>{t("Appointments per day")}</h3>{empty && <p className="help">{t("No appointments yet. The chart fills in as you book.")}</p>}<Trend days={data.days} today={data.today} /></div>
       <div className="overview-panel"><h3>{t("Services, last 30 days")}</h3>
-        {data.services.length === 0 ? <p className="help">{t("No appointments yet.")}</p> : <ul className="service-bars">{data.services.map((s) => <li key={s.key}><span>{t(services[s.key as Service] ?? s.key)}</span><span className="service-track"><span className="service-fill" style={{ width: `${(s.count / topService) * 100}%` }} /></span><strong>{s.count}</strong></li>)}</ul>}
-        {data.teamByRole && data.teamByRole.length > 0 && <><h3>{t("Team")}</h3><ul className="chip-list">{data.teamByRole.map((r) => <li key={r.key}>{t(roleNames[r.key] ?? r.key)} <strong>{r.count}</strong></li>)}</ul></>}
+        {data.services.length === 0 ? <p className="help">{t("No appointments yet. Book an appointment to see services here.")}</p> : <ul className="service-bars">{data.services.map((s) => <li key={s.key}><span>{t(services[s.key as Service] ?? s.key)}</span><span className="service-track"><span className="service-fill" style={{ width: `${(s.count / topService) * 100}%` }} /></span><strong>{s.count}</strong></li>)}</ul>}
+        {data.teamByRole && data.teamByRole.length > 0 && <><h3>{t("Team")}</h3><ul className="plain-list">{data.teamByRole.map((r) => <li key={r.key}>{t(roleNames[r.key] ?? r.key)} <strong>{r.count}</strong></li>)}</ul></>}
       </div>
     </div>
     <div className="overview-panel"><h3>{t("Recent activity")}</h3>

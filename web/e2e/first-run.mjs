@@ -107,7 +107,7 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     });
     await page.getByRole("button", { name: "Create administrator and continue" }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
-    await page.getByText("Vaidyantra · Lakeside Clinic").waitFor();
+    await page.getByText("Lakeside Clinic", { exact: true }).first().waitFor();
     // Chrome only: rows of data left in a shared test database may legitimately say "Demo Patient".
     assert.equal(await page.locator("aside, header, h1, h2, .staff-role-summary").getByText(/demo|synthetic/i).count(), 0, "no demo wording once signed in");
 
