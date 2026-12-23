@@ -833,11 +833,11 @@ test("stores catalogue records an item without creating stock", { timeout: 60_00
     const page = await browser.newPage();
     page.setDefaultTimeout(10_000);
     await signIn(page, "Demo stores manager", "Inventory");
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Inventory"]);
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Inventory", "Stock safety"]);
     await signOut(page);
     await page.getByRole("button", { name: "Demo stores viewer", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Inventory"]);
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Inventory", "Stock safety"]);
     await openTab(page, "Inventory");
     await page.getByRole("heading", { name: "Stock and transfers" }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Add item" }).count(), 0);
@@ -1557,5 +1557,17 @@ test("a spelling variant without a birth date requires identity review", { timeo
     await register.getByText("Demo Patient 7786").waitFor();
     assert.equal(await page.getByText("Registered Demo Patient 7787.").count(), 0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  } finally { await browser.close(); }
+});
+
+
+test("stock safety shows expiring batches", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.route("**/api/inventory/expiring?days=30", route => route.fulfill({ json: [{ receiptId: 1, itemName: "Synthetic gauze", baseUnit: "pad", lot: "LOT-1", expiry: "2030-01-20", quantity: 12 }] }));
+    await signIn(page, "Demo stores manager", "Stock safety");
+    await page.getByRole("listitem").filter({ hasText: "Synthetic gauze" }).waitFor();
+    assert.equal(await page.getByLabel("Expiring within days").inputValue(), "30");
   } finally { await browser.close(); }
 });
