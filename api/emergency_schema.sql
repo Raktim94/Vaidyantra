@@ -15,3 +15,26 @@ CREATE TABLE IF NOT EXISTS emergency_events (
 );
 CREATE OR REPLACE TRIGGER immutable_emergency_events BEFORE UPDATE OR DELETE ON emergency_events
  FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();
+
+-- The installation has a single staff_facility. Seeded values have no staff actor.
+CREATE TABLE IF NOT EXISTS emergency_triage_intervals (
+ level integer PRIMARY KEY CHECK (level BETWEEN 1 AND 5),
+ minutes integer NOT NULL CHECK (minutes BETWEEN 1 AND 480),
+ updated_by uuid,
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+INSERT INTO emergency_triage_intervals(level, minutes)
+ VALUES (1,5),(2,15),(3,30),(4,60),(5,120)
+ ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS emergency_triage_interval_events (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ level integer NOT NULL CHECK (level BETWEEN 1 AND 5),
+ old_minutes integer NOT NULL CHECK (old_minutes BETWEEN 1 AND 480),
+ new_minutes integer NOT NULL CHECK (new_minutes BETWEEN 1 AND 480),
+ actor_staff_id uuid NOT NULL,
+ recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE OR REPLACE TRIGGER immutable_emergency_triage_interval_events
+ BEFORE UPDATE OR DELETE ON emergency_triage_interval_events
+ FOR EACH ROW EXECUTE FUNCTION reject_queue_record_change();

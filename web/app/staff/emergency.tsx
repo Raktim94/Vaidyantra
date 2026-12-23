@@ -3,7 +3,72 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useT } from "../i18n";
 
 type Case = { id: number; subject: string; arrivalNote: string; triageLevel: number; state: string; destination: string; nextReassessmentAt: string; revision: number; overdue: boolean };
-export function Emergency({ role, instance, csrf, onExpired }: { role: string; instance: string; csrf: string; onExpired: () => void }) {
+type EmergencyProps = { role: string; instance: string; csrf: string; onExpired: () => void };
+
+export function Emergency(props: EmergencyProps) {
+  return props.role === "facility_admin" ? <ReassessmentIntervals {...props} /> : <EmergencyBoard {...props} />;
+}
+
+function ReassessmentIntervals({ instance, csrf, onExpired }: EmergencyProps) {
+  const { t } = useT();
+  const [minutes, setMinutes] = useState<number[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    async function load() {
+      const response = await fetch("/api/emergency/intervals", { cache: "no-store" });
+      if (response.status === 401) return onExpired();
+      if (!response.ok) throw new Error();
+      setMinutes((await response.json()).minutes);
+    }
+    void load().catch(() => setError(t("Could not load reassessment intervals.")));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setSaved(false);
+    try {
+      const response = await fetch("/api/emergency/intervals", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": instance },
+        body: JSON.stringify({ minutes }),
+      });
+      if (response.status === 401) return onExpired();
+      if (!response.ok) {
+        setError((await response.json()).error ?? t("Could not save reassessment intervals."));
+        return;
+      }
+      setSaved(true);
+    } catch {
+      setError(t("Could not save reassessment intervals."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section>
+    <h2>{t("Reassessment intervals")}</h2>
+    <p>{t("These times are facility settings and have not been clinically validated.")}</p>
+    <p>{t("Enter 1 to 480 minutes per level. Each time must be at least as long as the previous one.")}</p>
+    {minutes.length === 5 && <form onSubmit={save}>
+      {minutes.map((value, index) => <label key={index}>{t("Level")} {index + 1} ({t("minutes")})
+        <input type="number" required min={1} max={480} disabled={busy} value={value || ""} onChange={event => {
+          setSaved(false);
+          setMinutes(minutes.map((current, i) => i === index ? Number(event.target.value) : current));
+        }} />
+      </label>)}
+      <button disabled={busy}>{t("Save")}</button>
+    </form>}
+    {error && <p role="alert">{error}</p>}
+    {saved && <p role="status">{t("Reassessment intervals saved.")}</p>}
+  </section>;
+}
+
+function EmergencyBoard({ role, instance, csrf, onExpired }: EmergencyProps) {
   const { t } = useT();
   const [items, setItems] = useState<Case[] | null>(null); const [subject, setSubject] = useState(""); const [note, setNote] = useState(""); const [level, setLevel] = useState(3);
   const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const [selected, setSelected] = useState<number | null>(null); const [action, setAction] = useState("reassess"); const [newLevel, setNewLevel] = useState(3); const [destination, setDestination] = useState("");

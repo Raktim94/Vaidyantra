@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright";
 
-const baseURL = process.env.FRONT_DESK_TEST_URL ?? "http://127.0.0.1:3108";
+const baseURL = process.env.FRONT_DESK_TEST_URL ?? "http://127.0.0.1:8080";
 test("nurse records observations and acknowledges a shift handoff", async () => {
  const browser = await chromium.launch();
  try {

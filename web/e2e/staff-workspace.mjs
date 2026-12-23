@@ -1737,3 +1737,30 @@ test("stock write-off needs a second manager", { timeout: 60_000 }, async () => 
     assert.match(await row.innerText(), /5 pad/);
   } finally { await browser.close(); }
 });
+
+test("emergency reassessment intervals save all five levels for a facility admin", { timeout: 30000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    let saved;
+    page.setDefaultTimeout(10000);
+    await page.route("**/api/**", route => route.fulfill({ status: 503 }));
+    await page.route("**/api/setup/status", route => route.fulfill({ json: { demo: true } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/staff/session", route => route.fulfill({ json: {
+      staffId: "staff-1", role: "facility_admin", instance: "instance-1", csrfToken: "csrf", mustChangePassword: false,
+    } }));
+    await page.route("**/api/emergency/intervals", route => {
+      if (route.request().method() === "PUT") saved = route.request().postDataJSON();
+      return route.fulfill({ json: saved ?? { minutes: [5, 15, 30, 60, 120] } });
+    });
+    await page.goto(`${baseURL}/staff/#emergency`);
+    await page.getByRole("heading", { name: "Reassessment intervals" }).waitFor();
+    await page.getByText("These times are facility settings and have not been clinically validated.").waitFor();
+    await page.getByLabel("Level 2 (minutes)").fill("20");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByText("Reassessment intervals saved.").waitFor();
+    assert.deepEqual(saved, { minutes: [5, 20, 30, 60, 120] });
+    assert.equal(await page.getByRole("button", { name: "Register arrival" }).count(), 0);
+  } finally { await browser.close(); }
+});

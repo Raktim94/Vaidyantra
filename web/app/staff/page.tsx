@@ -78,7 +78,7 @@ export default function StaffWorkspace() {
   const bedTab: Tab[] = bedStaff ? [{ id: "beds", label: "Beds" }] : [];
   const serviceStaff = !!session && !session.mustChangePassword && ["doctor", "nurse", "housekeeping"].includes(session.role);
   const normalTabs: Tab[] = onlineRequests ? [...baseTabs, ...bedTab, { id: "waitlist", label: "Waitlist" }, ...(bandStaff ? [{ id: "wristbands", label: "Wristbands" }] : []), { id: "online", label: "Online requests" }] : [...baseTabs, ...bedTab];
-  const emergencyStaff = !!session && !session.mustChangePassword && ["doctor", "nurse", "receptionist"].includes(session.role);
+  const emergencyStaff = !!session && !session.mustChangePassword && ["doctor", "nurse", "receptionist", "facility_admin"].includes(session.role);
   const tabs: Tab[] = session && !session.mustChangePassword ? [...normalTabs, ...(serviceStaff ? [{ id: "service-requests", label: "Service requests" }] : []), ...(emergencyStaff ? [{ id: "emergency", label: "Emergency" }] : []), { id: "incidents", label: "Incidents" }] : normalTabs;
   const active = tabs.some((item) => item.id === tab) ? tab : tabs[0]?.id ?? "";
   function select(id: string) { setTab(id); if (window.location.hash !== `#${id}`) window.location.hash = id; }
