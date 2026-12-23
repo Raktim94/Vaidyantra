@@ -1007,6 +1007,7 @@ test("staff follow-up clears a delay with instance-bound retry", { timeout: 30_0
     const page = await browser.newPage(); page.setDefaultTimeout(8_000);
     await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
     await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/message-templates", route => route.fulfill({ json: [] }));
     const visit = { id: 44, instance: "instance", alias: "Demo Patient 0044", service: "general", status: "scheduled" };
     await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [{ appointment: visit, estimate: { id: 11, minutes: 15, uncertain: false } }] }));
     await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
@@ -1068,6 +1069,7 @@ test("staff can record another failed contact and later complete follow-up", { t
     page.setDefaultTimeout(8_000);
     await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
     await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/message-templates", route => route.fulfill({ json: [] }));
     await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [] }));
     const visit = { id: 49, instance: "instance", alias: "Demo Patient 0049", service: "general", status: "scheduled" };
     let latest = { id: 11, appointment: visit, outcome: "assisted_contact" };
@@ -1107,6 +1109,7 @@ test("staff can refresh and clear a rejected stale follow-up", { timeout: 30_000
     const page = await browser.newPage(); page.setDefaultTimeout(8_000);
     await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
     await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/message-templates", route => route.fulfill({ json: [] }));
     const visit = { id: 45, instance: "instance", alias: "Demo Patient 0045", service: "general", status: "scheduled" };
     let estimate = 11;
     await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [{ appointment: visit, estimate: { id: estimate, minutes: 15, uncertain: false } }] }));
@@ -1131,6 +1134,7 @@ test("staff can update an existing delay using its displayed version", { timeout
     const page = await browser.newPage(); page.setDefaultTimeout(8_000);
     await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
     await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/message-templates", route => route.fulfill({ json: [] }));
     const visit = { id: 46, instance: "instance", alias: "Demo Patient 0046", service: "general", status: "scheduled" };
     await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [{ appointment: visit, estimate: { id: 12, minutes: 15, uncertain: false } }] }));
     await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
@@ -1178,6 +1182,7 @@ test("staff can begin follow-up for an affected visit without overwriting existi
     const page = await browser.newPage(); page.setDefaultTimeout(8_000);
     await page.route("**/api/staff/session", route => route.fulfill({ json: { staffId: "owner", role: "receptionist", csrfToken: "csrf" } }));
     await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/message-templates", route => route.fulfill({ json: [] }));
     const visit = { id: 47, instance: "instance", alias: "Demo Patient 0047", service: "general", status: "scheduled", latestDelayId: 8, latestNoticeId: 9 };
     await page.route("**/api/appointments/delays?*", route => route.fulfill({ json: [] }));
     await page.route("**/api/appointments/notice-retries?*", route => route.fulfill({ json: [] }));
@@ -1299,6 +1304,7 @@ test("message template selectors stay disabled while a draft request is in fligh
     assert.equal(await page.getByLabel("Delay message template").isDisabled(), true);
     release();
     await page.getByText("This draft has not been sent.").waitFor();
+    await page.getByRole("button", { name: "Load follow-up" }).click();
     assert.equal(await page.getByLabel("Preparation message template").isEnabled(), true);
   } finally { release(); await browser.close(); }
 });
