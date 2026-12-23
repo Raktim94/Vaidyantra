@@ -183,13 +183,20 @@ test("the team list stays usable on a laptop and Assignments opens in view", { t
 test("the visit date is locked while a note is typed but unsigned", { timeout: 30_000 }, () => {
   const visit = { id: 1, patientId: 1, service: "consultation", status: "handed_off", startsAt: "2030-01-01T05:00:00Z", waitingSince: null, instance: "instance", alias: "Synthetic Patient", handedOffAt: "2030-01-01T05:00:00Z", readyForDoctor: true };
   return open("doctor", "/staff/#doctor", {
-    "/api/appointments": [visit],
+    "/api/appointments": [visit, { ...visit, id: 2, patientId: 2, alias: "Second Patient" }],
+    "/api/appointments/2/visit-note": (route) => route.fulfill({ status: 404, json: {} }),
     "/api/appointments/1/visit-note": (route) => route.fulfill({ status: 404, json: {} }),
   }, async (page) => {
-    await page.getByRole("button", { name: "Visit note", exact: true }).click();
+    await page.getByRole("button", { name: "Visit note", exact: true }).first().click();
     await page.getByRole("textbox", { name: /^Complaint/ }).fill("Synthetic cough");
     assert.equal(await page.getByLabel("Visit date").isDisabled(), true);
+    await page.getByRole("button", { name: "Visit note", exact: true }).first().click();
+    await page.getByText("Sign or close the visit note to change the date.").waitFor();
+    await page.waitForTimeout(300);
+    assert.equal(await page.getByLabel("Visit date").isDisabled(), true);
+    await page.getByRole("button", { name: "Hide visit note" }).click();
+    await page.getByRole("button", { name: "Visit note", exact: true }).first().click();
     await page.getByRole("textbox", { name: /^Complaint/ }).fill("");
-    assert.equal(await page.getByLabel("Visit date").isDisabled(), false);
+    await page.locator("input[type=date]:enabled").first().waitFor(); // the lock lifts after a re-render
   });
 });

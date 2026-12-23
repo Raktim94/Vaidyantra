@@ -659,3 +659,5 @@ section[aria-labelledby="register-heading"] fieldset button { justify-self: star
 
 /* Long unbroken names and notes must wrap, not push the page sideways. */
 .public-card p, .public-card li, .public-card h1, .public-card h2, .request-list li, .worklist li, dl.summary dd, #organization-heading ~ * p, #organization-heading ~ * td { overflow-wrap: anywhere; }
+/* Six columns: tighter cells keep the Team table inside its card. */
+.team-table th, .team-table td { padding-inline: 8px; }

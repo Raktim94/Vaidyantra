@@ -6,6 +6,7 @@ import { CountUp, Skeleton } from "../ui";
 import { facilityClock, patientLabel, services, statuses, type Appointment, type SchedulingPolicy } from "../front-desk/model";
 import { LabOrders } from "./lab-orders";
 import { VisitNote } from "./visit-note";
+import { useLiveReload } from "./tabs";
 import { LabSendouts } from "./lab-sendouts";
 import { VisitHistory } from "./visit-history";
 import { PriorLabResults } from "./prior-lab-results";
@@ -16,7 +17,9 @@ export function DoctorView({ instance, csrf, onExpired }: { instance: string; cs
   const { t } = useT();
   const [data, setData] = useState<{ policy: SchedulingPolicy; date: string; visits: Appointment[] } | null>(null);
   // Changing the date would drop a note that is typed but not signed.
-  const [typing, setTyping] = useState(false);
+  // Several notes can be open in turn, so remember each one.
+  const [unsignedIds, setUnsignedIds] = useState<number[]>([]);
+  const typing = unsignedIds.length > 0;
   const [date, setDate] = useState("");
   const [patient, setPatient] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -54,6 +57,7 @@ export function DoctorView({ instance, csrf, onExpired }: { instance: string; cs
     return () => { active = false; window.clearInterval(timer); };
   }, [date, refresh]);
 
+  useLiveReload(async () => setRefresh((value) => value + 1));
   const clock = data ? facilityClock(data.policy.timeZone) : null;
   const byTime = (a: Appointment, b: Appointment) => a.startsAt.localeCompare(b.startsAt);
   const currentData = data && data.date === (date || data.policy.today) ? data : null;
@@ -93,7 +97,7 @@ export function DoctorView({ instance, csrf, onExpired }: { instance: string; cs
           <div><strong>{patientLabel(visit)}</strong><span className="cell-meta">{clock?.time(new Date(visit.startsAt))} · {t(services[visit.service] ?? visit.service)}{visit.waitingSince && group.id === "desk" && currentData.date === currentData.policy.today ? ` · ${t("Waiting {minutes} min", { minutes: Math.max(0, Math.floor((now - Date.parse(visit.waitingSince)) / 60_000)) })}` : ""}</span></div>
           <span className={`status status-${visit.status}`}>{t(statuses[visit.status])}</span>
           {group.id === "ready" && <button className="secondary" aria-expanded={openNote === visit.id} aria-controls={`visit-note-${visit.id}`} onClick={() => { setOpened((seen) => new Set(seen).add(visit.id)); setOpenNote(openNote === visit.id ? null : visit.id); }}>{openNote === visit.id ? t("Hide visit note") : t("Visit note")}</button>}
-          {group.id === "ready" && (openNote === visit.id || opened.has(visit.id)) && <div id={`visit-note-${visit.id}`} className="visit-note-slot" hidden={openNote !== visit.id}><VisitNote onUnsigned={setTyping} appointmentId={visit.id} instance={visit.instance} csrf={csrf} onExpired={onExpired} /><VisitHistory appointmentId={visit.id} timeZone={currentData.policy.timeZone} onExpired={onExpired} /><PriorLabResults appointmentId={visit.id} timeZone={currentData.policy.timeZone} onExpired={onExpired} /><LabOrders appointmentId={visit.id} instance={visit.instance} csrf={csrf} onExpired={onExpired} /></div>}
+          {group.id === "ready" && (openNote === visit.id || opened.has(visit.id)) && <div id={`visit-note-${visit.id}`} className="visit-note-slot" hidden={openNote !== visit.id}><VisitNote onUnsigned={(value) => setUnsignedIds((ids) => value ? [...ids.filter((id) => id !== visit.id), visit.id] : ids.filter((id) => id !== visit.id))} appointmentId={visit.id} instance={visit.instance} csrf={csrf} onExpired={onExpired} /><VisitHistory appointmentId={visit.id} timeZone={currentData.policy.timeZone} onExpired={onExpired} /><PriorLabResults appointmentId={visit.id} timeZone={currentData.policy.timeZone} onExpired={onExpired} /><LabOrders appointmentId={visit.id} instance={visit.instance} csrf={csrf} onExpired={onExpired} /></div>}
           </li>)}</ul>}
       </div>; })}
     </>}

@@ -132,13 +132,14 @@ func TestPlainWordingRaisesEmergency(t *testing.T) {
 		"took many sleeping pills", "pregnant, water broke",
 		"isn't breathing", "breathing is difficult", "she is not responding", "having fits", "his lips are blue",
 		"chest hurts badly", "crushing chest ache", "coughing up blood", "cut wrist", "sudden loss of vision",
-		"drank kerosene", "electric shock", "drowned in pond", "fell from roof", "severe allergic reaction, face swollen",
+		"drank kerosene", "electric shock", "not responding at all", "he is not responding, please help", "drowned in pond", "fell from roof", "severe allergic reaction, face swollen",
 	} {
 		if got := ruleSuggestion(text, "en"); got.Urgency != "emergency" {
 			t.Errorf("%q: urgency %s, want emergency", text, got.Urgency)
 		}
 	}
-	for _, text := range []string{"cough for two days", "bad breath", "review of blood report"} {
+	for _, text := range []string{"cough for two days", "bad breath", "review of blood report",
+		"fever not responding to paracetamol", "not responding to the cough medicine", "new brace fits well"} {
 		if got := ruleSuggestion(text, "en"); got.Urgency != "routine" {
 			t.Errorf("%q: urgency %s, want routine", text, got.Urgency)
 		}
