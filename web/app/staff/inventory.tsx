@@ -47,7 +47,7 @@ export function Inventory({ actor, instance, csrf, canWrite, onExpired }: { acto
     <Feedback error={t(error)} message={message} />
     {!error && items.length === 0 && <EmptyState>{canWrite ? t("Add an item to start the catalogue.") : t("Check back after stores updates the records.")}</EmptyState>}
     <ul>{items.map(i => <li key={i.id}>{i.name} · {i.strength} · {i.form} · {i.baseUnit}</li>)}</ul>
-    {canWrite && <CatalogueImport instance={instance} csrf={csrf} onExpired={() => setError(t("Your staff session expired. Refresh after signing in."))} onImported={() => void load().catch(() => setError("Could not load catalogue."))} />}
+    {canWrite && <CatalogueImport instance={instance} csrf={csrf} onExpired={() => setError(t("Your staff session expired. Sign in again."))} onImported={() => void load().catch(() => setError("Could not load catalogue."))} />}
     <InventoryReceipts onExpired={onExpired} actor={actor} instance={instance} csrf={csrf} items={items} canWrite={canWrite} />
     <InventoryTransfers onExpired={onExpired} actor={actor} instance={instance} csrf={csrf} canWrite={canWrite} />
   </WorklistSection>;

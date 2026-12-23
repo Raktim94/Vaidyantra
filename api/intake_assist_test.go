@@ -121,3 +121,23 @@ func TestModelBudgetFallsBackToRules(t *testing.T) {
 		t.Fatal("budget did not cap and reset")
 	}
 }
+
+// Everyday wording that reception types must not be rated routine.
+func TestPlainWordingRaisesEmergency(t *testing.T) {
+	for _, text := range []string{
+		"baby is not breathing", "patient stopped breathing", "difficulty in breathing", "choking on food",
+		"wants to kill himself", "says she wants to end her life", "thinking of ending my life",
+		"bleeding heavily from the head", "heart attack", "chest is paining", "pain in chest", "lost consciousness",
+		"snake bite on the leg", "throat swelling after bee sting", "hit by a car, head injury",
+		"took many sleeping pills", "pregnant, water broke",
+	} {
+		if got := ruleSuggestion(text, "en"); got.Urgency != "emergency" {
+			t.Errorf("%q: urgency %s, want emergency", text, got.Urgency)
+		}
+	}
+	for _, text := range []string{"cough for two days", "bad breath", "review of blood report"} {
+		if got := ruleSuggestion(text, "en"); got.Urgency != "routine" {
+			t.Errorf("%q: urgency %s, want routine", text, got.Urgency)
+		}
+	}
+}

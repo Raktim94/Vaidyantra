@@ -86,7 +86,11 @@ function Signed({ me, onOut }: { me: Me; onOut: () => void }) {
   async function act(work: () => Promise<unknown>, done: string) {
     if (working.current) return false;
     working.current = true; setError(""); setNote("");
-    try { await work(); setNote(done); await refresh(); return true; } catch (x) { setError((x as Error).message); return false; }
+    try { await work(); setNote(done); await refresh(); return true; } catch (x) {
+      // An ended session goes back to the sign-in form, not a page that cannot save.
+      if ((x as { status?: number }).status === 401) onOut(); else setError((x as Error).message);
+      return false;
+    }
     finally { working.current = false; }
   }
   const [dep, setDep] = useState({ name: "", birthDate: "", relationship: "child" });

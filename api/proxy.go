@@ -149,7 +149,11 @@ func (a app) storeProxyGrant(w http.ResponseWriter, r *http.Request, id int64, k
 		// Calendar date in the facility zone; the grant must end before the patient turns 18.
 		y, m, d := birth.Date()
 		adult := time.Date(y+proxyAdultAge, m, d, 0, 0, 0, 0, a.zone)
-		if !time.Now().Before(adult) || expires.After(adult) {
+		if !time.Now().Before(adult) {
+			problem(w, 400, "This patient is 18 or older, so parent or guardian access does not apply.")
+			return
+		}
+		if expires.After(adult) {
 			problem(w, 400, "Parent or guardian access must end before the patient's 18th birthday ("+adult.Format(time.DateOnly)+").")
 			return
 		}

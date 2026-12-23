@@ -71,7 +71,7 @@ func (a app) issueWristband(w http.ResponseWriter, r *http.Request) {
 	switch input.Reason {
 	case "", "lost", "damaged", "print_failed", "wrong_patient":
 	default:
-		problem(w, 400, "Use lost, damaged, print_failed or wrong_patient as the reason for a new band.")
+		problem(w, 400, "Choose why a new band is needed: lost, damaged, print failed or wrong patient.")
 		return
 	}
 	ctx := r.Context()
@@ -128,7 +128,7 @@ func (a app) issueWristband(w http.ResponseWriter, r *http.Request) {
 	}
 	if live != nil {
 		if input.Reason == "" {
-			problem(w, 409, "This visit already has a wristband. Say why a new one is needed (lost, damaged, print_failed or wrong_patient).")
+			problem(w, 409, "This visit already has a wristband. Say why a new one is needed: lost, damaged, print failed or wrong patient.")
 			return
 		}
 		if _, err = tx.Exec(ctx, "UPDATE wristbands SET status='invalid', invalid_reason=$2, invalidated_at=clock_timestamp() WHERE id=$1", *live, input.Reason); err != nil {
@@ -244,6 +244,10 @@ func (a app) verifyWristband(w http.ResponseWriter, r *http.Request) {
 	input.Reason = strings.TrimSpace(input.Reason)
 	scan := input.Method == "scan"
 	manual := input.Method == "manual"
+	if scan && input.Code != "" && !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(input.Code) {
+		problem(w, 400, "That is not a band code. Scan the band again.")
+		return
+	}
 	if (!scan && !manual) || (input.Purpose != "apply" && input.Purpose != "care") ||
 		(scan && !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(input.Code)) ||
 		(manual && (input.AppointmentID < 1 || input.Reason == "" || len(input.Reason) > 200 || input.Purpose != "care")) {

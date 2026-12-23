@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { useT } from "../i18n";
 
 type Item = { id: number; for: string; department: string; preferredDate: string; window: string; reason: string; status: string; responseNote: string | null; version: number; requester: string; email: string; phone: string | null; birthDate: string | null; createdAt: string };
@@ -20,7 +20,13 @@ export function BookingRequests({ csrf, canWrite, onExpired }: { csrf: string; c
     setItems(await response.json());
   }, [onExpired, t]);
   useEffect(() => { void load(); }, [load]);
+  const inFlight = useRef(false);
   async function decide(item: Item, action: "confirm" | "decline") {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try { await reply(item, action); } finally { inFlight.current = false; }
+  }
+  async function reply(item: Item, action: "confirm" | "decline") {
     setError(""); setDone("");
     const response = await fetch(`/api/booking-requests/${item.id}/decision`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify({ action, note: (notes[item.id] ?? "").trim(), version: item.version }) });
     if (response.status === 401) { onExpired(); return; }

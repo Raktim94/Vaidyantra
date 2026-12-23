@@ -323,6 +323,15 @@ func (a app) customerAddDependent(w http.ResponseWriter, r *http.Request, p cust
 		problem(w, 409, "You can keep up to 10 dependents. Remove one first.")
 		return
 	}
+	var listed bool
+	if err = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM customer_dependents WHERE account_id=$1::text::uuid AND retired_at IS NULL AND lower(full_name)=lower($2) AND birth_date=$3)`, p.ID, in.Name, born).Scan(&listed); err != nil {
+		databaseError(w, err)
+		return
+	}
+	if listed {
+		problem(w, 409, "This family member is already on your list.")
+		return
+	}
 	var d dependent
 	err = tx.QueryRow(r.Context(), `INSERT INTO customer_dependents(account_id,full_name,birth_date,relationship) VALUES($1::text::uuid,$2,$3,$4) RETURNING id, full_name, to_char(birth_date,'YYYY-MM-DD'), relationship`, p.ID, in.Name, born, in.Relationship).Scan(&d.ID, &d.Name, &d.BirthDate, &d.Relationship)
 	if err == nil {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, useRef } from "react";
 
 type Candidate = { id: number; alias: string; fullName: string | null; birthDate: string | null; lastHandoff?: string; phoneSuffixes?: string[] };
 import { useT } from "../i18n";
@@ -13,7 +13,7 @@ const storagePrefix = `${storageKey}.`;
 // Register a patient. When the server finds a possible existing chart it creates
 // nothing and lists candidates; a person reviews them and either opens one or
 // confirms this is a different patient. Nothing is merged or reused.
-export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegistered }: { actor: string; instance: string; csrf: string; onExpired: () => void; onOpenCode: (code: string) => void; onRegistered: (patient: Patient) => void }) {
+export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegistered, openedId }: { openedId?: number; actor: string; instance: string; csrf: string; onExpired: () => void; onOpenCode: (code: string) => void; onRegistered: (patient: Patient) => void }) {
   const { demo } = useSite();
   const [pending, setPending] = useState<Intent[]>([]);
   const [storageReady, setStorageReady] = useState(false);
@@ -30,6 +30,10 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+
+  // "Registered …" must not linger once a different record is open.
+  const registered = useRef<number | null>(null);
+  useEffect(() => { if (openedId !== undefined && openedId !== registered.current) setMessage(""); }, [openedId]);
 
   useEffect(() => {
     function loadSaved() {
@@ -101,7 +105,7 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
       if (!result || typeof result.id !== "number" || typeof result.alias !== "string" || result.instance !== intent.instance) throw new Error("The server response could not be confirmed.");
       clearSaved(intent);
       setCandidates([]); setCode(""); setName(""); setBorn(""); setTemporary(false); setDistinctReason("");
-      setMessage(`Registered ${result.alias}. ${JSON.parse(intent.body).fullName || ""}`); onRegistered(result);
+      registered.current = result.id; setMessage(`Registered ${result.alias}. ${JSON.parse(intent.body).fullName || ""}`); onRegistered(result);
     } catch (failure) { setError(`${failure instanceof Error ? failure.message : "Registration failed."} If the result is unknown, retry the saved registration.`); }
     finally { setBusy(false); }
   }

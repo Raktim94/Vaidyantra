@@ -204,7 +204,7 @@ func (a app) uploadAttachment(w http.ResponseWriter, r *http.Request) {
 		problem(w, 415, "Use a PDF, PNG or JPEG with matching contents and a valid title.")
 		return
 	}
-	dir := os.Getenv("FRONT_DESK_ATTACHMENT_DIR")
+	dir := attachmentDir()
 	if dir == "" {
 		problem(w, 503, "Attachment storage is not configured.")
 		return
@@ -346,7 +346,7 @@ func (a app) downloadAttachment(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	dir := os.Getenv("FRONT_DESK_ATTACHMENT_DIR")
+	dir := attachmentDir()
 	if dir == "" || filepath.Base(name) != name {
 		problem(w, 500, "Attachment storage is unavailable.")
 		return
@@ -406,4 +406,15 @@ func (a app) revokeAttachmentRecord(w http.ResponseWriter, r *http.Request, gran
 		return
 	}
 	w.WriteHeader(204)
+}
+
+// Installs that set only the data folder keep attachments inside it, on the same volume.
+func attachmentDir() string {
+	if dir := os.Getenv("FRONT_DESK_ATTACHMENT_DIR"); dir != "" {
+		return dir
+	}
+	if data := os.Getenv("FRONT_DESK_DATA_DIR"); data != "" {
+		return filepath.Join(data, "attachments")
+	}
+	return ""
 }

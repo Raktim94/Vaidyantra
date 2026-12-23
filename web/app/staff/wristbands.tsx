@@ -30,6 +30,9 @@ export function Wristbands({ csrf, canWrite, onExpired }: { csrf: string; canWri
   const [name, setName] = useState(""); const [birth, setBirth] = useState(""); const [chart, setChart] = useState("");
   const [verdict, setVerdict] = useState<Verdict | null>(null);
 
+  // A verdict belongs to exactly what was checked; any edit removes it.
+  useEffect(() => { setVerdict(null); }, [method, purpose, code, visit, why, name, birth, chart]);
+
   const load = useCallback(async () => {
     const response = await fetch(`/api/appointments?date=${date}`, { cache: "no-store" });
     if (response.status === 401) { onExpired(); return; }

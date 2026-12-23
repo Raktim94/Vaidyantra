@@ -176,7 +176,7 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
   const toggleScope = (scope: string) => setScopes((current) => current.includes(scope) ? current.filter((item) => item !== scope) : [...current, scope]);
 
   return <section aria-labelledby="records-heading"><h2 id="records-heading">{t("Patient identity and caregiver access")}</h2>
-    {canWrite && <Register actor={actor} instance={instance} csrf={csrf} onExpired={onExpired} onOpenCode={(value) => void findCode(value, true)} onRegistered={(item) => { setPatients([item]); void choose(item); }} />}
+    {canWrite && <Register openedId={patient?.id} actor={actor} instance={instance} csrf={csrf} onExpired={onExpired} onOpenCode={(value) => void findCode(value, true)} onRegistered={(item) => { setPatients([item]); void choose(item); }} />}
     <form onSubmit={(event) => void find(event)}>
       <label>{t("Name, patient code or phone")} <input value={code} maxLength={120} onChange={(event) => setCode(event.target.value)} /></label>
       <button disabled={busy || code.trim().length < 2}>{t("Find patient")}</button>

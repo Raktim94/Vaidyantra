@@ -115,7 +115,7 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
     <AbsenceList actor={actor} csrf={csrf} instance={instance} onExpired={onExpired} />
     </section>
     <section aria-labelledby="message-template"><h3 id="message-template">{t("Message template")}</h3><label>{t("Purpose")} <select value={purpose} onChange={(event) => setPurpose(event.target.value)}><option value="delay">{t("Delay")}</option><option value="preparation">{t("Preparation")}</option><option value="absence">{t("Clinician absence")}</option></select></label>
-    <label>{t("Template text")} <textarea value={body} maxLength={1000} onChange={(event) => setBody(event.target.value)} /></label><p>{t("Delay templates require the placeholder")} {"{{delay}}"}{t(". Preparation text must be approved by the facility.")}</p>
+    <label>{t("Template text")} <textarea value={body} maxLength={1000} onChange={(event) => setBody(event.target.value)} /></label><p>{t("Delay templates require the placeholder")} {"{{delay}}"}{t(". It is replaced with the number and the word “minutes”. Preparation text must be approved by the facility.")}</p>
     <button disabled={!ready || busy || Boolean(pending) || !body.trim()} onClick={() => void start("message-templates", { purpose, body: body.trim() })}>{t("Publish template")}</button>
     </section>
     </div>
