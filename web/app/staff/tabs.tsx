@@ -1,17 +1,31 @@
 "use client";
 
-import type { KeyboardEvent } from "react";
+import { Fragment, type KeyboardEvent } from "react";
 import { useT } from "../i18n";
 
 export type Tab = { id: string; label: string };
 
+// Menu order and headings for wide screens. A tab not listed stays at the top.
+const groups: [string, string[]][] = [
+  ["", ["overview"]],
+  ["Front desk", ["intake", "queue", "follow-up", "patients", "tasks", "reviews", "waitlist", "wristbands", "online"]],
+  ["Clinical", ["doctor", "nursing", "lab", "pharmacy", "beds", "cleaning", "service-requests", "emergency"]],
+  ["Stores", ["inventory", "stock-safety", "procurement"]],
+  ["Administration", ["team", "organization", "departments", "policy"]],
+  ["Safety", ["equipment", "incidents"]],
+];
+const groupOf = (id: string) => Math.max(0, groups.findIndex(([, ids]) => ids.includes(id)));
+const rank = (id: string) => groupOf(id) * 100 + Math.max(0, groups[groupOf(id)][1].indexOf(id));
+
 // Accessible tab list: arrow keys, Home and End move between tabs and select
 // them. Panels stay mounted (hidden) so an unconfirmed action is never lost.
-export function TabList({ tabs, active, onSelect }: { tabs: Tab[]; active: string; onSelect: (id: string) => void }) {
+export function TabList({ tabs: unsorted, active, onSelect }: { tabs: Tab[]; active: string; onSelect: (id: string) => void }) {
   const { t } = useT();
+  const tabs = [...unsorted].sort((a, b) => rank(a.id) - rank(b.id));
+  const headed = tabs.length > 6;
   function onKey(event: KeyboardEvent<HTMLDivElement>) {
     const index = tabs.findIndex((tab) => tab.id === active);
-    const next = event.key === "ArrowRight" ? (index + 1) % tabs.length : event.key === "ArrowLeft" ? (index - 1 + tabs.length) % tabs.length : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : -1;
+    const next = event.key === "ArrowRight" || event.key === "ArrowDown" ? (index + 1) % tabs.length : event.key === "ArrowLeft" || event.key === "ArrowUp" ? (index - 1 + tabs.length) % tabs.length : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : -1;
     if (next < 0) return;
     event.preventDefault(); onSelect(tabs[next].id);
     document.getElementById(`tab-${tabs[next].id}`)?.focus();
@@ -19,7 +33,14 @@ export function TabList({ tabs, active, onSelect }: { tabs: Tab[]; active: strin
   return <>
     {tabs.length > 1 && <p className="tab-scroll-hint">Swipe or use the arrow keys to see more sections.</p>}
     <div className="tabs" role="tablist" aria-label="Staff workspace sections" onKeyDown={onKey}>
-    {tabs.map((tab) => <button key={tab.id} id={`tab-${tab.id}`} role="tab" type="button" aria-selected={tab.id === active} aria-controls={`panel-${tab.id}`} tabIndex={tab.id === active ? 0 : -1} onClick={() => onSelect(tab.id)}>{t(tab.label)}</button>)}
+    {tabs.map((tab, index) => {
+      const heading = groups[groupOf(tab.id)][0];
+      const first = index === 0 || groupOf(tabs[index - 1].id) !== groupOf(tab.id);
+      return <Fragment key={tab.id}>
+        {headed && first && heading && <span className="tab-group" role="presentation" aria-hidden="true">{t(heading)}</span>}
+        <button id={`tab-${tab.id}`} role="tab" type="button" aria-selected={tab.id === active} aria-controls={`panel-${tab.id}`} tabIndex={tab.id === active ? 0 : -1} onClick={() => onSelect(tab.id)}>{t(tab.label)}</button>
+      </Fragment>;
+    })}
     </div>
   </>;
 }

@@ -47,7 +47,8 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen, active }: { r
   async function load() {
     setBusy(true); setError("");
     try {
-      const policy = await read<{ today: string; timeZone: string }>("/api/scheduling-policy", onExpired);
+      // Stores roles have no schedule access and show no dated figures.
+      const policy = stores ? null : await read<{ today: string; timeZone: string }>("/api/scheduling-policy", onExpired);
       const today = policy?.today ?? "";
       const [visits, queue, tasks, items, dashboard] = await Promise.all([
         (reception || doctor) && today ? read<Visit[]>(`/api/appointments?date=${encodeURIComponent(today)}`, onExpired) : null,

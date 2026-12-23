@@ -163,6 +163,7 @@ export default function StaffWorkspace() {
     {pending && <section aria-label="Unconfirmed review action"><h2>Confirm review action</h2><p>Retry the original action to confirm its result. Keep this tab open until it is resolved.</p><button disabled={loading || !session} onClick={() => void send(pending)}>Retry original action</button>{rejected && <><p>Check the <a href={`/api/cancellation-reviews/${pending.id}/events`} target="_blank" rel="noreferrer">review history</a> before clearing this request: an earlier attempt may have succeeded.</p><button disabled={loading} onClick={() => { if (!window.confirm("Have you checked the review history and want to clear this saved request?")) return; try { sessionStorage.removeItem(storageKey); setPending(null); setRejected(false); } catch { setError("Could not clear saved recovery information."); } }}>Clear checked request</button></>}</section>}
     {session && !session.mustChangePassword && <>
     <CommandPalette commands={[...tabs.map((item): Command => ({ id: `go-${item.id}`, label: item.label, hint: "Go to", run: () => select(item.id) })), { id: "front-desk", label: "Front desk", hint: "Open", run: () => { window.location.href = "/"; } }, { id: "refresh", label: "Refresh workspace", hint: "Action", run: () => void refresh() }]} />
+    <div className="workspace-body">
     <TabList tabs={tabs} active={active} onSelect={select} />
     {session && emergencyStaff && <TabPanel id="emergency" active={active}><Emergency role={session.role} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && !session.mustChangePassword && <TabPanel id="incidents" active={active}><Incidents role={session.role} actor={session.staffId} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
@@ -191,7 +192,6 @@ export default function StaffWorkspace() {
     {session && receptionWorkspace && <TabPanel id="queue" active={active}><QueueWorkspace actor={session.staffId} role={uiRole} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && receptionWorkspace && <TabPanel id="follow-up" active={active}><FollowUp actor={session.staffId} role={uiRole} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && receptionWorkspace && <TabPanel id="reviews" active={active}><section aria-labelledby="review-heading">
-      <p>Signed in as {session.role.replaceAll("_", " ")}.</p>
       <h2 id="review-heading">Cancellation reviews</h2>
       <p>Escalation notes record staff-entered details; they do not send notifications or change ownership.</p>
       {session.role !== "reception_viewer" && <><PersonSelect label="Receiver" value={receiverId} onChange={setReceiverId} people={people} exclude={session.staffId} emptyLabel="Choose a colleague" />
@@ -213,6 +213,7 @@ export default function StaffWorkspace() {
         {(uiRole === "receptionist" || uiRole === "identity_steward") && review.ownerId === session.staffId && !review.receiverId && <button disabled={loading || !storageReady || Boolean(pending) || !detail.trim()} onClick={() => start(review, "resolved")}>Resolve</button>}
       </li>)}</ul>}
     </section></TabPanel>}
+    </div>
     </>}
   </main></WorkspaceShell>;
 }
