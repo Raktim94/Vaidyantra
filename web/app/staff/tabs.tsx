@@ -23,6 +23,8 @@ export function TabList({ tabs: unsorted, active, onSelect }: { tabs: Tab[]; act
   const { t } = useT();
   const tabs = [...unsorted].sort((a, b) => rank(a.id) - rank(b.id));
   const headed = tabs.length > 6;
+  // On a narrow screen the menu scrolls sideways; keep the selected section visible.
+  useEffect(() => { document.getElementById(`tab-${active}`)?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [active]);
   function onKey(event: KeyboardEvent<HTMLDivElement>) {
     const index = tabs.findIndex((tab) => tab.id === active);
     const next = event.key === "ArrowRight" || event.key === "ArrowDown" ? (index + 1) % tabs.length : event.key === "ArrowLeft" || event.key === "ArrowUp" ? (index - 1 + tabs.length) % tabs.length : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : -1;

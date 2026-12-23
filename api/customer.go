@@ -174,6 +174,8 @@ func (a app) customerRegister(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Enter a valid email address.")
 		return
 	}
+	// Phone keyboards often leave a space after a name.
+	in.Name = strings.TrimSpace(in.Name)
 	if !validPersonName(in.Name) {
 		problem(w, 400, "Enter your name (2 to 80 characters).")
 		return
@@ -300,6 +302,8 @@ func (a app) customerAddDependent(w http.ResponseWriter, r *http.Request, p cust
 		problem(w, 400, "Enter a valid date of birth.")
 		return
 	}
+	// Phone keyboards often leave a space after a name.
+	in.Name = strings.TrimSpace(in.Name)
 	if !validPersonName(in.Name) || !customerDependentKinds[in.Relationship] {
 		problem(w, 400, "Enter the person's name and relationship.")
 		return

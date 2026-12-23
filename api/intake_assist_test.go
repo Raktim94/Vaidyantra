@@ -130,6 +130,9 @@ func TestPlainWordingRaisesEmergency(t *testing.T) {
 		"bleeding heavily from the head", "heart attack", "chest is paining", "pain in chest", "lost consciousness",
 		"snake bite on the leg", "throat swelling after bee sting", "hit by a car, head injury",
 		"took many sleeping pills", "pregnant, water broke",
+		"isn't breathing", "breathing is difficult", "she is not responding", "having fits", "his lips are blue",
+		"chest hurts badly", "crushing chest ache", "coughing up blood", "cut wrist", "sudden loss of vision",
+		"drank kerosene", "electric shock", "drowned in pond", "fell from roof", "severe allergic reaction, face swollen",
 	} {
 		if got := ruleSuggestion(text, "en"); got.Urgency != "emergency" {
 			t.Errorf("%q: urgency %s, want emergency", text, got.Urgency)
