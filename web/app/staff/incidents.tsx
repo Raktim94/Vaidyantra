@@ -5,11 +5,13 @@ import { useT } from "../i18n";
 import { EmptyState, Feedback, WorklistSection } from "./worklist-ui";
 import { useDirectory } from "./directory";
 import { useLiveReload } from "./tabs";
+import { useSite } from "../site";
 
 const kinds: Record<string, string> = { incident: "Incident", complaint: "Complaint", waste: "Waste", sharps: "Sharps" };
 type Incident = { createdBy: string; containerRef?: string; location?: string; exposure?: boolean; id: number; kind: string; summary: string; severity: string; state: string; revision: number; assignedTo: string; dueDate: string; doneNote: string; doneBy: string };
 const states: Record<string, string> = { reported: "Reported", under_review: "Under review", action_assigned: "Action assigned", action_done: "Action done", verified: "Verified", closed: "Closed" };
 export function Incidents({ role, actor, instance, csrf, onExpired }: { role: string; actor: string; instance: string; csrf: string; onExpired: () => void }) {
+  const { demo } = useSite();
   const { t } = useT();
   const [message, setMessage] = useState(""); const { people, nameOf } = useDirectory();
   const [kind, setKind] = useState("incident"); const [summary, setSummary] = useState(""); const [severity, setSeverity] = useState("low");
@@ -50,7 +52,7 @@ export function Incidents({ role, actor, instance, csrf, onExpired }: { role: st
       <label><input type="checkbox" checked={exposure} onChange={e => setExposure(e.target.checked)} aria-describedby="exposure-help" /> {t("Exposure involving a person")}</label>
       <p id="exposure-help">{t("Select this for a needlestick or other exposure to flag the report as high severity for doctors and facility administrators.")}</p>
     </>}
-    <label>{t("Summary (synthetic data only)")} <input required maxLength={200} value={summary} onChange={e => setSummary(e.target.value)} /></label>
+    <label>{t(demo ? "Summary (synthetic data only)" : "Summary")} <input required maxLength={200} value={summary} onChange={e => setSummary(e.target.value)} /></label>
     <label>{t("Severity")} <select disabled={forceHigh} value={forceHigh ? "high" : severity} onChange={e => setSeverity(e.target.value)}><option value="low">{t("Low")}</option><option value="medium">{t("Medium")}</option><option value="high">{t("High")}</option></select></label>
     <button disabled={busy} type="submit">{t("Report")}</button></form>
     <Feedback error={error} message={message} />{items && items.length === 0 && <EmptyState>{t("Report an incident or complaint to start the list.")}</EmptyState>}

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useT } from "../i18n";
 import { EmptyState, Feedback, WorklistSection } from "./worklist-ui";
 import { useLiveReload } from "./tabs";
+import { useSite } from "../site";
 
 type Case = { id: number; subject: string; arrivalNote: string; triageLevel: number; state: string; destination: string; nextReassessmentAt: string; revision: number; overdue: boolean };
 type EmergencyProps = { role: string; instance: string; csrf: string; onExpired: () => void };
@@ -70,6 +71,7 @@ function ReassessmentIntervals({ instance, csrf, onExpired }: EmergencyProps) {
 }
 
 function EmergencyBoard({ role, instance, csrf, onExpired }: EmergencyProps) {
+  const { demo } = useSite();
   const { t } = useT();
   const [message, setMessage] = useState("");
   const [items, setItems] = useState<Case[] | null>(null); const [subject, setSubject] = useState(""); const [note, setNote] = useState(""); const [level, setLevel] = useState(3);
@@ -87,7 +89,7 @@ function EmergencyBoard({ role, instance, csrf, onExpired }: EmergencyProps) {
   }
   function create(e: FormEvent) { e.preventDefault(); void send("/api/emergency", { subject, arrivalNote: note, triageLevel: level }, true); }
   return <WorklistSection><h2>{t("Emergency")}</h2><form onSubmit={create}>
-    <label>{t("Synthetic chart or alias")} <input required maxLength={100} value={subject} onChange={e => setSubject(e.target.value)} /></label>
+    <label>{t(demo ? "Synthetic chart or alias" : "Patient chart code or name")} <input required maxLength={100} value={subject} onChange={e => setSubject(e.target.value)} /></label>
     <label>{t("Arrival note")} <input maxLength={200} value={note} onChange={e => setNote(e.target.value)} /></label>
     <label>{t("Triage level")} <select value={level} onChange={e => setLevel(Number(e.target.value))}>{[1,2,3,4,5].map(n => <option key={n}>{n}</option>)}</select></label>
     <button disabled={busy}>{t("Register arrival")}</button></form>

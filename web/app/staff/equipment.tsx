@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useT } from "../i18n";
 import { EmptyState, Feedback, WorklistSection } from "./worklist-ui";
 import { useLiveReload } from "./tabs";
+import { useSite } from "../site";
 
 const utilities = { power: "Power", water: "Water", oxygen: "Oxygen", network: "Network", hvac: "HVAC" };
 const states = { needs_check: "Needs check", out_of_service: "Out of service", ready: "Ready" };
@@ -14,6 +15,7 @@ type Board = { equipment: Asset[]; outages: Outage[] };
 type Props = { manager: boolean; instance: string; csrf: string; onExpired: () => void };
 
 export function Equipment({ manager, instance, csrf, onExpired }: Props) {
+  const { demo } = useSite();
   const { t } = useT();
   const [board, setBoard] = useState<Board | null>(null);
   const [busy, setBusy] = useState(false);
@@ -117,7 +119,7 @@ export function Equipment({ manager, instance, csrf, onExpired }: Props) {
     {manager && <>
       <h3>{t("Register equipment")}</h3>
       <form onChange={e => { delete e.currentTarget.dataset.key; }} onSubmit={e => submit(e, "/api/equipment")}>
-        <label>{t("Synthetic asset tag")}<input name="assetTag" required maxLength={40} disabled={busy} /></label>
+        <label>{t(demo ? "Synthetic asset tag" : "Asset tag")}<input name="assetTag" required maxLength={40} disabled={busy} /></label>
         <label>{t("Equipment name")}<input name="name" required maxLength={100} disabled={busy} /></label>
         <label>{t("Equipment location")}<input name="location" required maxLength={60} disabled={busy} /></label>
         <button disabled={busy}>{t("Add equipment")}</button>
