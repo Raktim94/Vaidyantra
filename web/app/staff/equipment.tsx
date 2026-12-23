@@ -23,7 +23,12 @@ export function Equipment({ manager, instance, csrf, onExpired }: Props) {
     const response = await fetch("/api/equipment", { cache: "no-store" });
     if (response.status === 401) { onExpired(); return; }
     if (!response.ok) throw new Error(t("Could not load equipment and outages."));
-    setBoard(await response.json());
+    const data: unknown = await response.json();
+    if (!data || typeof data !== "object" || Array.isArray(data) ||
+        !Array.isArray((data as Board).equipment) || !Array.isArray((data as Board).outages)) {
+      throw new Error(t("Could not load equipment and outages."));
+    }
+    setBoard(data as Board);
   }
 
   async function refresh() {
@@ -52,7 +57,10 @@ export function Equipment({ manager, instance, csrf, onExpired }: Props) {
       const response = await fetch(path, { method: "POST", headers, body });
       if (response.status === 401) { onExpired(); return; }
       if (!response.ok) {
-        setError(t((await response.json().catch(() => null))?.error ?? "Could not save. Refresh and try again."));
+        const data: unknown = await response.json().catch(() => null);
+        const detail = data && typeof data === "object" && "error" in data && typeof data.error === "string"
+          ? data.error : "Could not save. Refresh and try again.";
+        setError(t(detail));
         return;
       }
       delete form.dataset.key;
