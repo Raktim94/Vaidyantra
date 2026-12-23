@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright";
 
-const baseURL = "http://127.0.0.1:8080";
+const baseURL = process.env.STAFF_TEST_BASE_URL || "http://127.0.0.1:8080";
 const json = { "Content-Type": "application/json" };
 
 async function openTab(page, name) {
@@ -1569,9 +1569,24 @@ test("stock safety shows expiring batches", { timeout: 60_000 }, async () => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
-    await page.route("**/api/inventory/expiring?days=30", route => route.fulfill({ json: [{ receiptId: 1, itemName: "Synthetic gauze", baseUnit: "pad", lot: "LOT-1", expiry: "2030-01-20", quantity: 12 }] }));
+    let quarantined = false;
+    await page.route("**/api/inventory/expiring?days=30", route => route.fulfill({ json: [{ receiptId: 1, itemName: "Synthetic gauze", baseUnit: "pad", lot: "LOT-1", expiry: "2030-01-20", quantity: 12, quarantined }] }));
+    await page.route("**/api/inventory/quarantine-events", async route => {
+      const body = route.request().postDataJSON();
+      assert.equal(body.kind, quarantined ? "released" : "recall");
+      assert.equal(body.note, "Synthetic review");
+      quarantined = !quarantined;
+      await route.fulfill({ status: 201, json: { id: 1 } });
+    });
     await signIn(page, "Demo stores manager", "Stock safety");
     await page.getByRole("listitem").filter({ hasText: "Synthetic gauze" }).waitFor();
     assert.equal(await page.getByLabel("Expiring within days").inputValue(), "30");
+    await page.getByRole("button", { name: "Quarantine", exact: true }).click();
+    await page.getByLabel("Note", { exact: true }).fill("Synthetic review");
+    await page.getByRole("button", { name: "Confirm quarantine" }).click();
+    await page.getByRole("button", { name: "Release", exact: true }).click();
+    await page.getByLabel("Note", { exact: true }).fill("Synthetic review");
+    await page.getByRole("button", { name: "Confirm release" }).click();
+    await page.getByRole("button", { name: "Quarantine", exact: true }).waitFor();
   } finally { await browser.close(); }
 });

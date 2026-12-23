@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -102,4 +103,62 @@ func TestStockSafetyExpiryBalances(t *testing.T) {
 	if total != batches[0].Quantity {
 		t.Fatalf("expiry quantity %d differs from central and ward balance %d", batches[0].Quantity, total)
 	}
+	var instance string
+	if err := db.QueryRow(ctx, `SELECT id::text FROM demo_instance`).Scan(&instance); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO staff_accounts(issuer,subject) VALUES($1,'other')`, issuer)
+	exec(`INSERT INTO staff_grants(staff_id,facility_id,role) SELECT a.id,f.id,'stores_manager' FROM staff_accounts a CROSS JOIN staff_facility f WHERE a.issuer=$1 AND a.subject='other'`, issuer)
+	other, err := a.createStaffSession(ctx, issuer, "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(path, body, tok, key string, want int) string {
+		t.Helper()
+		req := httptest.NewRequest("POST", path, strings.NewReader(body)).WithContext(ctx)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Demo-Instance", instance)
+		req.Header.Set("Idempotency-Key", key)
+		req.Header.Set("X-CSRF-Token", csrfToken(tok))
+		req.AddCookie(staffSessionCookie(tok))
+		w := httptest.NewRecorder()
+		a.routes().ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s got %d want %d: %s", path, w.Code, want, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	receipt := batches[0].ReceiptID
+	quarantine := fmt.Sprintf(`{"receiptId":%d,"kind":"recall","note":"fixture"}`, receipt)
+	path := "/api/inventory/quarantine-events"
+	result := post(path, quarantine, token, "recall", 201)
+	if post(path, quarantine, token, "recall", 200) != result {
+		t.Fatal("replay differs")
+	}
+	post(path, fmt.Sprintf(`{"receiptId":%d,"kind":"cold_chain_exception","note":"other"}`, receipt), token, "recall", 409)
+	dispatch := fmt.Sprintf(`{"receiptId":%d,"destination":"Ward","quantity":1}`, receipt)
+	post("/api/inventory/dispatches", dispatch, token, "blocked", 409)
+	req = httptest.NewRequest("GET", "http://localhost:8080/api/inventory/expiring?days=10", nil).WithContext(ctx)
+	req.AddCookie(staffSessionCookie(token))
+	w = httptest.NewRecorder()
+	a.routes().ServeHTTP(w, req)
+	if err := json.Unmarshal(w.Body.Bytes(), &batches); err != nil || !batches[0].Quarantined {
+		t.Fatalf("quarantine not visible: %s %v", w.Body, err)
+	}
+	release := fmt.Sprintf(`{"receiptId":%d,"kind":"released","note":"reviewed"}`, receipt)
+	post(path, release, token, "same-actor", 409)
+	post(path, release, other, "release", 201)
+	post("/api/inventory/dispatches", dispatch, token, "after-release", 201)
+	post(path, fmt.Sprintf(`{"receiptId":%d,"kind":"cold_chain_exception","note":"temperature"}`, receipt), other, "cold-chain", 201)
+	post("/api/inventory/dispatches", dispatch, token, "cold-blocked", 409)
+	exec(schema) // Restarting must preserve the widened audit constraint.
+	post(path, release, token, "cold-release", 201)
+	if _, err := db.Exec(ctx, `UPDATE batch_quarantine_events SET note='changed'`); err == nil {
+		t.Fatal("quarantine events must be immutable")
+	}
+	var audit int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM staff_reception_audit WHERE action IN ('inventory.quarantine.recall','inventory.quarantine.released')`).Scan(&audit); err != nil || audit != 3 {
+		t.Fatalf("audit %d: %v", audit, err)
+	}
+
 }
