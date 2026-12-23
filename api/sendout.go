@@ -157,6 +157,15 @@ func (a app) createSendout(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
+	var resulted bool
+	if err = tx.QueryRow(r.Context(), `SELECT status='resulted' FROM lab_orders WHERE id=$1`, in.LabOrderID).Scan(&resulted); err != nil {
+		databaseError(w, err)
+		return
+	}
+	if resulted {
+		problem(w, 409, "This order already has a result, so it cannot be sent out.")
+		return
+	}
 	s, err = scanSendout(tx.QueryRow(r.Context(), `INSERT INTO lab_sendouts(lab_order_id,external_lab_name,tracking_ref,expected_by,created_by,idempotency_key)
  VALUES($1,$2,$3,$4::text::date,$5::uuid,$6) RETURNING `+sendoutColumns, in.LabOrderID, in.ExternalLabName, in.TrackingRef, in.ExpectedBy, p.StaffID, key))
 	if err != nil {

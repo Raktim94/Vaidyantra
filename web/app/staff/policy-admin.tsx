@@ -38,6 +38,11 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
     const time = (value: number) => `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
     setHours((current) => ({ ...current, opens: time(now.opensMinute), closes: time(now.closesMinute), slot: String(now.slotMinutes) }));
   }).catch(() => undefined); }, []);
+  const [versionRevision, setVersionRevision] = useState(0);
+  const versions = useResource<{ version: number; effectiveFrom: string | null; opensMinute: number; closesMinute: number; slotMinutes: number }[]>("scheduling-policy/versions", versionRevision);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const upcoming = (versions.data ?? []).filter((item) => item.effectiveFrom && item.effectiveFrom > today).reverse();
+  const clock = (value: number) => `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
   const minutes = (value: string) => { const [h, m] = value.split(":").map(Number); return h * 60 + m; };
   const hoursValid = Boolean(hours.from && hours.reason.trim()) && minutes(hours.closes) > minutes(hours.opens) && Number(hours.slot) > 0 && (minutes(hours.closes) - minutes(hours.opens)) % Number(hours.slot) === 0;
   const [absenceProvider, setAbsenceProvider] = useState("");
@@ -51,7 +56,7 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
       const response = await fetch(`/api/${item.path}`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": item.instance, "Idempotency-Key": item.key }, body: JSON.stringify(item.body) });
       if (response.status === 401) { onExpired(); return; }
       if (!response.ok) { if (response.status === 400 || response.status === 422 || (first && response.status === 409)) { sessionStorage.removeItem(recoveryKey); setPending(null); } else if (response.status >= 400 && response.status < 500) setRejected(true); const issue = await response.json().catch(() => null); throw new Error(issue?.error ?? "The result could not be confirmed. Retry the original request."); }
-      sessionStorage.removeItem(recoveryKey); setPending(null); if (item.path === "task-due-policies") setTaskPolicyRevision(value => value + 1); setMessage("Published. Refresh the relevant workspace to use the new version.");
+      sessionStorage.removeItem(recoveryKey); setPending(null); if (item.path === "task-due-policies") setTaskPolicyRevision(value => value + 1); if (item.path === "scheduling-policy/versions") setVersionRevision(value => value + 1); setMessage("Published. Refresh the relevant workspace to use the new version.");
     } catch (failure) { setError(failure instanceof Error ? failure.message : "The result is unknown. Retry the original request."); }
     finally { setBusy(false); }
   }
@@ -77,6 +82,7 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
     <label>{t("Reason for the change")} <input value={hours.reason} maxLength={500} onChange={(event) => setHours({ ...hours, reason: event.target.value })} /></label>
     <button disabled={!ready || busy || Boolean(pending) || !hoursValid} onClick={() => void start("scheduling-policy/versions", { effectiveFrom: hours.from, opensMinute: minutes(hours.opens), closesMinute: minutes(hours.closes), slotMinutes: Number(hours.slot), reason: hours.reason.trim() })}>{t("Publish opening hours")}</button>
     {(minutes(hours.closes) <= minutes(hours.opens) || (minutes(hours.closes) - minutes(hours.opens)) % Number(hours.slot) !== 0) && <p className="help">{t("Closing time must be after opening time, and the day must divide into whole slots.")}</p>}
+    {upcoming.length > 0 && <><h4>{t("Scheduled changes")}</h4><ul>{upcoming.map((item) => <li key={item.version}>{t("From")} {item.effectiveFrom}: {clock(item.opensMinute)}–{clock(item.closesMinute)} · {item.slotMinutes} {t("minutes")}</li>)}</ul></>}
     </section>
     <section aria-labelledby="task-due-policy"><h3 id="task-due-policy">{t("Task deadlines")}</h3>
     <p>{t("Set a default deadline for new tasks without an explicit due time. Existing tasks keep their deadlines.")}</p>

@@ -155,9 +155,9 @@ export default function StaffWorkspace() {
         {session && <SignOut csrf={session.csrfToken} onSignedOut={() => { setSession(null); setReviews([]); void refresh(); }} />}</div>
     </header>
     {session && !session.mustChangePassword && <AssignmentPicker csrf={session.csrfToken} current={session.assignmentId} name={session.displayName || nameOf(session.staffId)} role={session.role} />}
-    {!session && !loading && (demoMode ? <p>Open the front desk to use this demo. Staff workspaces require a staff-mode server.</p> : <AuthGate onSignedIn={() => void refresh()} />)}
+    {!session && !loading && (demoMode ? <p>Open the front desk to use this demo. Staff workspaces require a staff-mode server.</p> : (demoInstance || error) && <AuthGate onSignedIn={() => void refresh()} />)}
     {session?.mustChangePassword && <ChangePassword csrf={session.csrfToken} forced onDone={() => void refresh()} />}
-    {loading && <Skeleton rows={3} label={t("Checking staff access…")} />}
+    {(loading || (!session && !siteKnown && !demoMode && !error)) && <Skeleton rows={3} label={t("Checking staff access…")} />}
     {error && <p role="alert">{error}</p>}
     {storageError && <p role="alert">{storageError}</p>}
     {pending && <section aria-label="Unconfirmed review action"><h2>Confirm review action</h2><p>Retry the original action to confirm its result. Keep this tab open until it is resolved.</p><button disabled={loading || !session} onClick={() => void send(pending)}>Retry original action</button>{rejected && <><p>Check the <a href={`/api/cancellation-reviews/${pending.id}/events`} target="_blank" rel="noreferrer">review history</a> before clearing this request: an earlier attempt may have succeeded.</p><button disabled={loading} onClick={() => { if (!window.confirm("Have you checked the review history and want to clear this saved request?")) return; try { sessionStorage.removeItem(storageKey); setPending(null); setRejected(false); } catch { setError("Could not clear saved recovery information."); } }}>Clear checked request</button></>}</section>}

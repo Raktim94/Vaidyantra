@@ -50,6 +50,7 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
   const [birthDate, setBirthDate] = useState("");
   const [birthReason, setBirthReason] = useState("");
   const [phone, setPhone] = useState("");
+  const [phoneError, setPhoneError] = useState("");
   const [phoneKind, setPhoneKind] = useState("self");
   const [phoneReason, setPhoneReason] = useState("");
   const [newPhone, setNewPhone] = useState("");
@@ -91,7 +92,7 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
   }
   function clearPatient() {
     const generation = ++selection.current;
-    setRefreshNeeded(false);
+    setRefreshNeeded(false); setPhoneError("");
     setPatient(null); setAmendments([]); setRegistrationReview(null); setStewardReview(null); setReviewDecision("distinct"); setReviewReason(""); setRecordedBirth(null); setContacts([]); setLinks([]); setGrants([]);
     setBirthDate(""); setBirthReason(""); setPhone(""); setPhoneKind("self"); setPhoneReason("");
     setNewPhone(""); setNewPhoneKind("self"); setTarget(""); setLinkReason(""); setPreview(null); setReviewed(false);
@@ -125,7 +126,7 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
     const signature = `${method} ${path} ${JSON.stringify(body)}`;
     const key = keys.current.get(signature) ?? crypto.randomUUID();
     keys.current.set(signature, key);
-    setBusy(true); setError(""); setMessage("");
+    setBusy(true); setError(""); setMessage(""); setPhoneError("");
     try {
       const response = await fetch(path, { method, headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": patient.instance, "Idempotency-Key": key }, body: JSON.stringify(body) });
       if (response.status === 401) { onExpired(); return; }
@@ -143,7 +144,10 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
           setError("The change was saved, but the record could not be refreshed. Refresh the record before making another change.");
         }
       }
-    } catch (failure) { if (selection.current === generation) setError(failure instanceof Error ? failure.message : "The result is unknown. Submit the same request again."); }
+    } catch (failure) {
+      // A rejected new number is explained beside its field, not at the top of the record.
+      if (selection.current === generation) (path.endsWith("/contacts") ? setPhoneError : setError)(failure instanceof Error ? failure.message : "The result is unknown. Submit the same request again.");
+    }
     finally { if (selection.current === generation) setBusy(false); }
   }
   const latestBirth = recordedBirth;
@@ -219,7 +223,8 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
         <label>{t("Replacement belongs to")} <select value={newPhoneKind} onChange={(event) => setNewPhoneKind(event.target.value)}>{phoneRelationships.map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label></>}
       {contacts.some((item) => item.status !== "current") && <details><summary>{t("Earlier numbers kept on record")}</summary><ul>{contacts.filter((item) => item.status !== "current").map((item) => <li key={item.id}>{item.phone} · {words(item.relationship)} · {item.status} · {item.reason}</li>)}</ul></details>}
       {canWrite && <form onSubmit={(event) => { event.preventDefault(); void submit(`/api/patients/${patient.id}/contacts`, { phone, relationship: phoneKind }, "Phone number recorded.", () => setPhone("")); }}>
-        <label>{t("Phone number")} <input value={phone} inputMode="tel" onChange={(event) => setPhone(event.target.value)} required /></label>
+        <label>{t("Phone number")} <input value={phone} inputMode="tel" onChange={(event) => { setPhone(event.target.value); setPhoneError(""); }} aria-invalid={Boolean(phoneError)} required /></label>
+        {phoneError && <p role="alert">{phoneError}</p>}
         <label>{t("Belongs to")} <select value={phoneKind} onChange={(event) => setPhoneKind(event.target.value)}>{phoneRelationships.map((item) => <option key={item} value={item}>{words(item)}</option>)}</select></label>
         <button disabled={busy || !phone.trim()}>{t("Add phone number")}</button></form>}
 

@@ -1673,7 +1673,7 @@ test("send-out technician creates, dispatches and receives", { timeout: 60_000 }
     const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
     let items = [];
     await page.route("**/api/lab/catalogue", route => route.fulfill({ json: [] }));
-    await page.route(/\/api\/lab\/orders(?:\?.*)?$/, route => route.fulfill({ json: [{ id: 900, appointmentId: 1, patient: "Synthetic patient", testCode: "cbc", status: "resulted", orderedAt: new Date().toISOString() }] }));
+    await page.route(/\/api\/lab\/orders(?:\?.*)?$/, route => route.fulfill({ json: [{ id: 900, appointmentId: 1, patient: "Synthetic patient", testCode: "cbc", status: "collected", orderedAt: new Date().toISOString() }] }));
     await page.route("**/api/lab/sendouts**", async route => {
       const request = route.request();
       if (request.method() === "GET") return route.fulfill({ json: { sendouts: items, criticalAcks: [] } });
