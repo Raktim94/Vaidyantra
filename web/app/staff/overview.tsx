@@ -38,6 +38,7 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen, active }: { r
   const [data, setData] = useState<Data | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [patients, setPatients] = useState<number | null>(null);
   const reception = ["receptionist", "reception_viewer", "identity_steward", "facility_admin"].includes(role);
   const canManageTasks = role === "receptionist" || role === "identity_steward";
   const doctor = role === "doctor";
@@ -48,12 +49,14 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen, active }: { r
     try {
       const policy = await read<{ today: string; timeZone: string }>("/api/scheduling-policy", onExpired);
       const today = policy?.today ?? "";
-      const [visits, queue, tasks, items] = await Promise.all([
+      const [visits, queue, tasks, items, dashboard] = await Promise.all([
         (reception || doctor) && today ? read<Visit[]>(`/api/appointments?date=${encodeURIComponent(today)}`, onExpired) : null,
         reception ? read<unknown[]>("/api/outpatient-queue", onExpired) : null,
         canManageTasks ? read<Task[]>("/api/tasks?status=open", onExpired) : null,
         stores ? read<Item[]>("/api/inventory/items", onExpired) : null,
+        reception ? read<{ patients: number }>("/api/dashboard", onExpired) : null,
       ]);
+      setPatients(dashboard?.patients ?? null);
       setData({ today, timeZone: policy?.timeZone ?? "", visits, queue: queue ? queue.length : null, tasks, items: items ? items.length : null });
     } catch (failure) { if (!(failure instanceof Error && failure.message === "expired")) setError(t("Some summary figures could not be loaded.")); }
     finally { setBusy(false); }
@@ -80,10 +83,10 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen, active }: { r
     {reception && <OnboardingCard onOpen={onOpen} />}
     {reception && <>
       <div className="stat-grid">
+        <Stat title="Patients on record" value={patients} />
         <Stat title="Appointments today" value={data?.visits ? total : null} />
         <Stat title="Waiting at desk" value={data?.visits ? waiting : null} tone={waiting ? "warn" : ""} note="Checked in or late" />
         {canManageTasks && <Stat title="Open tasks" value={data?.tasks ? data.tasks.length : null} note={data?.tasks ? `${overdueTasks.length} overdue` : undefined} tone={overdueTasks.length ? "danger" : ""} />}
-        <Stat title="Cancellation reviews" value={reviews.length} note={`${urgentReviews.length} overdue`} tone={urgentReviews.length ? "danger" : ""} />
       </div>
       <div className="overview-grid">
         <div className="overview-panel"><h3>{t("Needs attention")}</h3>
@@ -93,6 +96,7 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen, active }: { r
         </div>
       </div>
       <details><summary>{t("Show details")}</summary>
+        <div className="stat-grid"><Stat title="Cancellation reviews" value={reviews.length} note={`${urgentReviews.length} overdue`} tone={urgentReviews.length ? "danger" : ""} /></div>
         <div className="overview-panel"><h3>{t("Today by status")}</h3>
           {!data?.visits ? <p className="help">{!busy && t("Today's appointments are unavailable.")}</p> : total === 0 ? <p className="help">{t("No appointments are booked today.")}</p> :
             <><div className="status-bar" role="img" aria-label={statuses.map((s) => `${counts.get(s)} ${t(label(s))}`).join(", ")}>{statuses.map((s) => <span key={s} className={`seg status-${s}`} style={{ flexGrow: counts.get(s) }} />)}</div>
