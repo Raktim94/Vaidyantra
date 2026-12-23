@@ -23,8 +23,10 @@ export function WorkspaceShell({ staff = false, children, onToday }: { staff?: b
           <a href="/staff/#queue">{t("Queue")}</a>
           <a href="/staff/#patients">{t("Patients")}</a>
         </nav>}
-        <div className="rail-language"><LanguageSelect /></div>
-        {site?.demo ? <div className="rail-note"><strong>{t("Reception demo")}</strong><p>{t("Synthetic records only.")}</p></div> : null}
+        <div className="rail-footer">
+          <LanguageSelect />
+          {site?.demo ? <div className="rail-note"><strong>{t("Reception demo")}</strong><p>{t("Synthetic records only.")}</p></div> : null}
+        </div>
       </aside>
       {children}
     </div>

@@ -150,8 +150,7 @@ export default function StaffWorkspace() {
   if (siteKnown && !loading && !session && !demoMode && !demoInstance && !error) return <AuthGate onSignedIn={() => void refresh()} />;
   return <WorkspaceShell staff><main id="staff-workspace">
     <header className="staff-header">
-      <div>{session?.facilityName && <p className="eyebrow">{session.facilityName}</p>}<h1>{t("Staff workspace")}</h1>
-        {session && <p>{t("Choose a section to continue your work.")}</p>}</div>
+      <div>{session?.facilityName && <p className="eyebrow">{session.facilityName}</p>}<h1>{t("Staff workspace")}</h1></div>
       <div className="staff-session-actions">{session && !session.mustChangePassword && <PaletteButton />}<ThemeToggle /><button className="secondary" onClick={() => void refresh()} disabled={loading}>{t("Refresh workspace")}</button>
         {session && <SignOut csrf={session.csrfToken} onSignedOut={() => { setSession(null); setReviews([]); void refresh(); }} />}</div>
     </header>

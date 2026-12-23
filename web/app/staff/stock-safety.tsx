@@ -68,13 +68,13 @@ export function StockSafety({ instance, csrf, canWrite }: { instance: string; cs
       <label>{t("Expiring within days")} <input type="number" inputMode="numeric" min="0" max="3650" step="1" required value={days} onChange={e => setDays(e.target.value)} /></label>
       <button disabled={busy}>{t("Show expiring batches")}</button>
     </form>
-    {pending.length > 0 && <>
+    {pending.length > 0 && <WorklistSection>
       <h3>{t("Awaiting approval")}</h3>
       <ul>{pending.map(q => <li key={q.id}>
         {q.itemName} · {t("lot")} {q.lot} · {q.quantity} {q.baseUnit} · {t(reasons[q.reason])} {q.note}
         {q.canApprove && <button type="button" disabled={busy} onClick={() => void saveWriteoff(`${writeoffs}/${q.id}/approve`, {})}>{t("Approve")}</button>}
       </li>)}</ul>
-    </>}
+    </WorklistSection>}
     {loaded && batches.length === 0 && <EmptyState>{t("Increase the expiry window to check for more batches.")}</EmptyState>}
     <ul>{batches.map(b => <li key={b.receiptId}>
       {b.itemName} · {t("lot")} {b.lot} · {t("expires")} {b.expiry} · {b.quantity} {b.baseUnit} · {b.quarantined ? t("Quarantined") : t("Not quarantined")}
