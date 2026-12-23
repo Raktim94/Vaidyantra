@@ -34,7 +34,7 @@ export function Procurement({ actor, instance, csrf, canWrite }: { actor: string
   return <section><h2>{t("Purchase requests")}</h2>
     {error && <p role="alert">{t(error)}</p>}
     {canWrite && <form onSubmit={e => { e.preventDefault(); void create(); }}>
-      <label>{t("Supplier")} <input required maxLength={120} value={supplier} onChange={e => setSupplier(e.target.value)} /></label>
+      <label>{t("Vendor")} <input required maxLength={120} value={supplier} onChange={e => setSupplier(e.target.value)} /></label>
       {lines.map((line, i) => <fieldset key={i}><legend>{t("Purchase line")} {i + 1}</legend>
         <label>{t("Item")} <select required value={line.itemId} onChange={e => changeLine(i, { itemId: Number(e.target.value) })}><option value={0}>{t("Select an item")}</option>{items.map(item => <option key={item.id} value={item.id}>{item.name} · {item.strength} · {item.form} · {item.baseUnit}</option>)}</select></label>
         <label>{t("Quantity")} <input required type="number" min={1} max={1000000000} value={line.quantity} onChange={e => changeLine(i, { quantity: Number(e.target.value) })} /></label>

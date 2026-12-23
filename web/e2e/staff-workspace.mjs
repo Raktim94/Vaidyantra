@@ -1632,7 +1632,7 @@ test("purchasing creates a request and shows scoped actions", { timeout: 30_000 
     await signIn(page, "Demo stores manager", "Purchasing");
     const panel = page.getByRole("tabpanel", { name: "Purchasing" });
     await panel.getByText("No purchase requests.").waitFor();
-    await panel.getByLabel("Supplier", { exact: true }).fill("Synthetic supplier");
+    await panel.getByLabel("Vendor", { exact: true }).fill("Synthetic supplier");
     await panel.locator("select").selectOption("1");
     await panel.getByLabel("Quantity", { exact: true }).fill("3");
     await page.getByRole("button", { name: "Create purchase request" }).click();

@@ -23,11 +23,46 @@ func TestProcurement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(db.Close)
 	if _, err = db.Exec(ctx, schema); err != nil {
 		t.Fatal(err)
 	}
 	issuer := fmt.Sprintf("https://procurement-%d.invalid", time.Now().UnixNano())
+	t.Cleanup(func() {
+		tx, err := db.Begin(ctx)
+		if err != nil {
+			t.Errorf("begin procurement cleanup: %v", err)
+			return
+		}
+		defer tx.Rollback(ctx)
+		queries := []string{
+			`ALTER TABLE purchase_request_events DISABLE TRIGGER immutable_purchase_request_events`,
+			`DELETE FROM purchase_request_events WHERE request_id IN (SELECT id FROM purchase_requests WHERE requester_staff_id IN (SELECT id FROM staff_accounts WHERE issuer=$1))`,
+			`ALTER TABLE purchase_request_events ENABLE TRIGGER immutable_purchase_request_events`,
+			`DELETE FROM purchase_request_lines WHERE request_id IN (SELECT id FROM purchase_requests WHERE requester_staff_id IN (SELECT id FROM staff_accounts WHERE issuer=$1))`,
+			`DELETE FROM purchase_requests WHERE requester_staff_id IN (SELECT id FROM staff_accounts WHERE issuer=$1)`,
+			`ALTER TABLE inventory_items DISABLE TRIGGER immutable_inventory_items`,
+			`DELETE FROM inventory_items WHERE actor_staff_id IN (SELECT id FROM staff_accounts WHERE issuer=$1)`,
+			`ALTER TABLE inventory_items ENABLE TRIGGER immutable_inventory_items`,
+			`DELETE FROM staff_reception_audit WHERE staff_id IN (SELECT id FROM staff_accounts WHERE issuer=$1)`,
+			`DELETE FROM staff_sessions WHERE staff_id IN (SELECT id FROM staff_accounts WHERE issuer=$1)`,
+			`DELETE FROM staff_grants WHERE staff_id IN (SELECT id FROM staff_accounts WHERE issuer=$1)`,
+			`DELETE FROM staff_accounts WHERE issuer=$1`,
+		}
+		for _, query := range queries {
+			var args []any
+			if strings.Contains(query, "$1") {
+				args = append(args, issuer)
+			}
+			if _, err := tx.Exec(ctx, query, args...); err != nil {
+				t.Errorf("procurement cleanup: %v", err)
+				return
+			}
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Errorf("commit procurement cleanup: %v", err)
+		}
+	})
 	_, err = db.Exec(ctx, `INSERT INTO staff_accounts(issuer,subject) VALUES($1,'requester'),($1,'approver'),($1,'viewer'),($1,'outsider')`, issuer)
 	if err != nil {
 		t.Fatal(err)
