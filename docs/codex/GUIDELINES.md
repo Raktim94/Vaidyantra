@@ -2,6 +2,13 @@
 
 Read before writing code. The orchestrator reviews and tests every round on a separate host, so output that cannot be verified is rejected.
 
+## Where tests run (overrides any LOQ wording in AGENTS.md)
+- You are already on the designated test host (192.168.1.76), inside a git worktree with its own throwaway PostgreSQL (`.codex-env` has DATABASE_URL; `set -a; . ./.codex-env; set +a`). Run Go, TypeScript and e2e checks directly here. No LOQ runner, bwrap wrapper or recovery script is needed or expected; never stop for their absence.
+- `GOCACHE` may be read-only: use `export GOCACHE=$PWD/.codex-gocache` (git-ignored via `.codex-*`).
+- Do not use ports 8080 or 18080; pick another and stop your server by pid.
+- Schema audit-action CHECK widening: add new `staff_reception_audit.action` values in the LAST reset, in `api/visit_note_schema.sql` (see AGENTS.md, "Visit notes"), and keep earlier resets `NOT VALID`.
+- Leave changes uncommitted; the orchestrator commits and pushes. That is expected, not a blocker.
+
 ## Scope
 - Work only on the batch brief you were given. Do not touch unrelated files, restyle working screens, or rewrite files for taste.
 - Languages stay fixed: Go (backend, standard library only, no new modules), TypeScript/Next.js (browser), PostgreSQL. No new npm dependencies.
