@@ -113,6 +113,7 @@ test("a new install: set up, add staff, staff sign in with their own password", 
 
     // The administrator lands on a dashboard, not an empty page.
     await page.getByText("Patients on record").waitFor();
+    await page.locator("details").filter({ has: page.getByRole("heading", { name: "Appointments per day", includeHidden: true }) }).getByText("Show details", { exact: true }).click();
     await page.getByRole("heading", { name: "Appointments per day" }).waitFor();
 
     // Nothing is public until the administrator opts in, and private fields never appear.
