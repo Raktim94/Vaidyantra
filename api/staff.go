@@ -32,6 +32,9 @@ const (
 	schedulePublish   permission = "schedule.publish"
 	staffSelf         permission = "staff.self"
 	emergencyWork     permission = "emergency.work"
+	sendoutRead       permission = "sendout.read"
+	sendoutWrite      permission = "sendout.write"
+	criticalAcknowledge permission = "lab.acknowledge"
 	incidentWork      permission = "incident.work"
 	serviceWork       permission = "service.work"
 	identityResolve   permission = "identity.resolve"
@@ -109,7 +112,7 @@ func (p staffPrincipal) allows(required permission) bool {
 	case "doctor":
 		// A clinician sees today's reception progress and signs visit notes for handed-off visits.
 		// Reception cannot read or write those notes.
-		return required == visitProgress || required == scheduleRead || required == staffSelf || required == clinicalRead || required == clinicalWrite || required == labRead || required == labOrder
+		return required == visitProgress || required == scheduleRead || required == staffSelf || required == clinicalRead || required == clinicalWrite || required == labRead || required == labOrder || required == sendoutRead || required == criticalAcknowledge
 	case "nurse":
 		return required == nursingHandoffs || required == facilityClockRead || required == staffSelf || required == bedRead || required == bedWard || required == bedClean
 	case "bed_manager":
@@ -119,7 +122,7 @@ func (p staffPrincipal) allows(required permission) bool {
 	case "pharmacist":
 		return required == staffSelf || required == pharmacyRead
 	case "lab_technician":
-		return required == staffSelf || required == labRead || required == labResult
+		return required == staffSelf || required == labRead || required == labResult || required == sendoutRead || required == sendoutWrite
 	case "identity_steward":
 		// Everything a receptionist can do, plus identity decisions a receptionist cannot make.
 		return required == receptionRead || required == receptionWrite || required == scheduleRead || required == staffSelf || required == identityResolve

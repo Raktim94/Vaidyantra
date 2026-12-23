@@ -90,6 +90,9 @@ var attachmentsSchema string
 //go:embed bed_schema.sql
 var bedSchema string
 
+//go:embed sendout_schema.sql
+var sendoutSchema string
+
 //go:embed incident_schema.sql
 var incidentSchema string
 
@@ -108,7 +111,7 @@ var serviceRequestSchema string
 //go:embed emergency_schema.sql
 var emergencySchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + stockSafetySchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + visitNoteSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema + "\n" + bedSchema + "\n" + attachmentsSchema + "\n" + serviceRequestSchema + "\n" + procurementSchema + "\n" + incidentSchema + "\n" + nursingObsSchema + "\n" + emergencySchema + "\n" + auditActionsSchema
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + stockSafetySchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + visitNoteSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema + "\n" + bedSchema + "\n" + attachmentsSchema + "\n" + serviceRequestSchema + "\n" + procurementSchema + "\n" + incidentSchema + "\n" + nursingObsSchema + "\n" + emergencySchema + "\n" + sendoutSchema + "\n" + auditActionsSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -237,6 +240,11 @@ func (a app) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/pharmacy/catalogue", a.requirePharmacyStaff(pharmacyRead, a.pharmacyCatalogue))
 	mux.HandleFunc("GET /api/lab/departments", a.requireLabStaff(labRead, a.labDepartments))
 	mux.HandleFunc("GET /api/lab/catalogue", a.requireLabStaff(labRead, a.labCatalogue))
+	mux.HandleFunc("GET /api/lab/sendouts", a.requireLabStaff(sendoutRead, a.listSendouts))
+	mux.HandleFunc("POST /api/lab/sendouts", a.requireLabStaff(sendoutWrite, a.createSendout))
+	mux.HandleFunc("POST /api/lab/sendouts/{id}/dispatch", a.requireLabStaff(sendoutWrite, a.changeSendout("pending_dispatch", "dispatched", "sendout.dispatch")))
+	mux.HandleFunc("POST /api/lab/sendouts/{id}/receive", a.requireLabStaff(sendoutWrite, a.changeSendout("dispatched", "result_received", "sendout.receive")))
+	mux.HandleFunc("POST /api/lab/critical-acks/{id}/acknowledge", a.requireLabStaff(criticalAcknowledge, a.acknowledgeCriticalResult))
 	mux.HandleFunc("GET /api/lab/orders", a.requireLabStaff(labRead, a.listLabOrders))
 	mux.HandleFunc("POST /api/appointments/{id}/lab-orders", a.requireLabStaff(labOrder, a.createLabOrder))
 	mux.HandleFunc("POST /api/lab/orders/{id}/recollection", a.requireLabStaff(labResult, a.labRecollection))

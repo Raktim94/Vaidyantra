@@ -217,6 +217,7 @@ func (a app) updateLabOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
+		Critical     bool   `json:"critical"`
 		Action       string `json:"action"`
 		Result       string `json:"result"`
 		PatientAlias string `json:"patientAlias"`
@@ -226,7 +227,7 @@ func (a app) updateLabOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	result := strings.TrimSpace(input.Result)
 	alias := strings.TrimSpace(input.PatientAlias)
-	if (input.Action != "collect" && input.Action != "result") || (input.Action == "collect" && (result != "" || alias == "" || len(alias) > 100)) || (input.Action == "result" && (result == "" || len(result) > 2000 || alias != "")) {
+	if (input.Action != "collect" && input.Action != "result") || (input.Action == "collect" && (input.Critical || result != "" || alias == "" || len(alias) > 100)) || (input.Action == "result" && (result == "" || len(result) > 2000 || alias != "")) {
 		problem(w, 400, "For collection enter the sample patient alias; for a result enter up to 2000 bytes.")
 		return
 	}
@@ -270,6 +271,9 @@ func (a app) updateLabOrder(w http.ResponseWriter, r *http.Request) {
 		_, err = tx.Exec(r.Context(), `UPDATE lab_orders SET status='collected',collected_by=$2::text::uuid,collected_at=clock_timestamp() WHERE id=$1`, id, actor)
 	} else if input.Action == "result" && status == "collected" {
 		_, err = tx.Exec(r.Context(), `UPDATE lab_orders SET status='resulted',result=$2,resulted_by=$3::text::uuid,resulted_at=clock_timestamp() WHERE id=$1`, id, result, actor)
+		if err == nil && input.Critical {
+			_, err = tx.Exec(r.Context(), `INSERT INTO critical_result_acks(lab_order_id,recorded_by) VALUES($1,$2::uuid)`, id, actor)
+		}
 	} else {
 		problem(w, 409, "This lab order cannot move to that state.")
 		return
