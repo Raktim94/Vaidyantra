@@ -468,8 +468,12 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     if (await page.getByRole("button", { name: "Try the next day" }).count()) { await page.getByRole("button", { name: "Try the next day" }).click(); await page.waitForTimeout(1200); }
     await page.getByRole("button", { name: "Pick the next available time" }).click();
     await page.getByRole("button", { name: "Book appointment" }).click();
+    // After hours the next free slot is tomorrow, and checking in early asks first.
+    const acceptEarly = (dialog) => void dialog.accept();
+    page.on("dialog", acceptEarly);
     await page.getByRole("button", { name: "Check in" }).first().click();
     await page.getByRole("button", { name: "Hand off" }).first().click();
+    page.off("dialog", acceptEarly);
     await page.getByText("Reception complete").first().waitFor();
     const filter = page.getByLabel("Show department", { exact: true });
     await filter.selectOption("none");

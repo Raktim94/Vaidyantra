@@ -30,7 +30,7 @@ export function BookingRequests({ csrf, canWrite, onExpired }: { csrf: string; c
   }
   return <section aria-labelledby="online-h">
     <h2 id="online-h">{t("Online requests")}</h2>
-    <p className="help">{t("Patients ask for a visit from the public page. Reply with the confirmed time or a reason, then book the visit in the Queue tab.")}</p>
+    <p className="help">{t("Patients ask for a visit from the public page. Reply with the confirmed time or a reason, then book the visit on the")} <a href="/">{t("front desk")}</a>.</p>
     {error && <p role="alert" className="error">{error}</p>}
     {done && <p role="status" className="help">{done}</p>}
     {items === null ? <p role="status">{t("Loading")}…</p> : items.length === 0 ? <p className="help">{t("No requests are waiting.")}</p> :

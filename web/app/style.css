@@ -646,4 +646,11 @@ fieldset:not(.plain) > legend { padding: 0 6px; font-weight: 600; }
   .workspace-body > .tabs [role="tab"] { min-height: 36px; padding: 6px 12px; border: 0; border-radius: var(--radius-control); text-align: left; white-space: normal; }
   .tab-group { display: block; padding: 16px 12px 4px; font-size: 11px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 }
-#staff-workspace td select { min-width: 10rem; }
+#staff-workspace td select { min-width: 13rem; }
+section[aria-labelledby="register-heading"] fieldset { display: grid; gap: 12px; }
+section[aria-labelledby="register-heading"] fieldset button { justify-self: start; }
+@media (max-width: 720px) {
+  .team-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .team-table tr, .team-table td { display: block; }
+  .team-table td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--secondary); }
+}

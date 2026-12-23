@@ -77,12 +77,14 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
     return response;
   }
   async function search(event: FormEvent) {
-    event.preventDefault(); setError("");
+    event.preventDefault(); setError(""); setMessage(""); 
     const request = patientSearch(query.trim());
     const response = await fetch(`/api/${request.path}`, request.query === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify({ query: request.query }) });
     if (response.status === 401) { onExpired(); return; }
     if (!response.ok) { setFound([]); setError((await response.json().catch(() => ({}))).error ?? t("Patients could not be searched.")); return; }
-    setFound(await response.json());
+    const matches = await response.json();
+    setFound(matches);
+    if (!matches.length) setError(t("No matching patient found. Check the name or chart code."));
   }
   async function join(patient: Patient) {
     const context = filterVersion.current;

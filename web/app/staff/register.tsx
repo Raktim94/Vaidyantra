@@ -64,7 +64,7 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
     localStorage.removeItem(storagePrefix + intent.key);
     setPending(items => items.filter(item => item.key !== intent.key)); setRejected(false);
   }
-  async function send(intent: Intent) {
+  async function send(intent: Intent, first = false) {
     if (intent.actor !== actor || intent.instance !== instance) {
       setError("Sign in as the original staff member on the original database to retry this registration.");
       return;
@@ -93,6 +93,8 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
           if (result.restarted) { setDistinctReason(""); setMessage("Possible matches changed. Review the list again."); }
           return;
         }
+        // A first attempt the server refused saved nothing: keep the form editable.
+        if (first && response.status >= 400 && response.status < 500) { clearSaved(intent); setError(result?.error ?? "The registration was not accepted."); return; }
         if (response.status >= 400 && response.status < 500) setRejected(true);
         throw new Error(result?.error ?? "The registration could not be confirmed.");
       }
@@ -107,7 +109,7 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
     if (!storageReady || pending.length || busy) return;
     const body = JSON.stringify({ ...(code ? { code } : {}), ...(name.trim() ? { fullName: name.trim() } : {}), ...(born ? { birthDate: born } : {}), ...(temporary ? { temporary: true } : {}), ...((confirmDistinct || nextPage) ? { reviewToken, reviewAfter: candidates[candidates.length - 1]?.id } : {}), ...(confirmDistinct ? { confirmDistinct: true, distinctReason: distinctReason.trim() } : {}) });
     const intent = { actor, instance, key: crypto.randomUUID(), body };
-    try { localStorage.setItem(storagePrefix + intent.key, JSON.stringify(intent)); setPending(items => [...items, intent]); void send(intent); }
+    try { localStorage.setItem(storagePrefix + intent.key, JSON.stringify(intent)); setPending(items => [...items, intent]); void send(intent, true); }
     catch { setError("Could not save recovery information. No registration was sent."); }
   }
   const codeOf = (alias: string) => alias.replace(/^(Demo )?Patient /, "");
@@ -120,7 +122,7 @@ export function Register({ actor, instance, csrf, onExpired, onOpenCode, onRegis
       <label><input type="checkbox" checked={temporary} onChange={(event) => { setTemporary(event.target.checked); setCandidates([]); }} /> {t("Temporary chart (identity not yet confirmed)")}</label>
       {temporary && <p>{t("Use a temporary chart only when identity is unavailable or uncertain. An identity steward must review and link it later.")}</p>}
       <label>{t("Full name")} {temporary && t("(if known)")} <input value={name} maxLength={120} onChange={(event) => { setName(event.target.value); setCandidates([]); }} required={!temporary} /></label>
-      <label>{t("Birth date (optional)")} <input type="date" value={born} onChange={(event) => { setBorn(event.target.value); setCandidates([]); }} /></label>
+      <label>{t("Birth date (optional)")} <input type="date" max={new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })} value={born} onChange={(event) => { setBorn(event.target.value); setCandidates([]); }} /></label>
       <button disabled={busy || !storageReady || pending.length > 0 || (demo && !/^\d{4}$/.test(code)) || (!temporary && !name.trim())}>{t("Register patient")}</button><p className="help">{demo ? t("Enter a four-digit chart code and a name, or choose a temporary chart.") : t("Enter the patient's name, or choose a temporary chart. The chart number is assigned automatically.")}</p>
     </fieldset></form>
     {busy && <p role="status">Checking registration…</p>}

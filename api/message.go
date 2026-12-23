@@ -46,6 +46,10 @@ func (a app) publishMessageTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	input.Body = strings.TrimSpace(input.Body)
 	key, instance := r.Header.Get("Idempotency-Key"), r.Header.Get("Demo-Instance")
+	if input.Purpose == "delay" && input.Body != "" && !strings.Contains(input.Body, "{{delay}}") {
+		problem(w, 400, "A delay template must include {{delay}} where the delay goes.")
+		return
+	}
 	if instance == "" || !requestKey.MatchString(key) || !validMessageTemplate(input.Purpose, input.Body) {
 		problem(w, 400, "Provide a valid template, current database and request key.")
 		return

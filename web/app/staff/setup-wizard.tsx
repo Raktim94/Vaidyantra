@@ -64,7 +64,7 @@ export function SetupWizard({ onDone }: { onDone: () => void }) {
     catch (failure) { setError(failure instanceof Error ? failure.message : "The token could not be checked."); }
     finally { setBusy(false); }
   }
-  function profileNext(event: FormEvent) { event.preventDefault(); go(3); }
+  function profileNext(event: FormEvent) { event.preventDefault(); if (!draft.facilityName.trim()) { setError("Enter the hospital or clinic name."); return; } go(3); }
   function adminNext(event: FormEvent) {
     event.preventDefault();
     if (admin.password !== admin.again) { setError("The two passwords do not match."); return; }

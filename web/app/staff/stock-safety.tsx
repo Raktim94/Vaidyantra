@@ -46,7 +46,7 @@ export function StockSafety({ instance, csrf, canWrite }: { instance: string; cs
         headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": instance, "Idempotency-Key": crypto.randomUUID() },
         body: JSON.stringify(body)
       });
-      if (!response.ok) throw new Error(await response.text());
+      if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? "The change could not be saved.");
       setWritingOff(null);
       await load(days); setMessage(t("Stock update saved."));
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save write-off."); }
@@ -56,7 +56,7 @@ export function StockSafety({ instance, csrf, canWrite }: { instance: string; cs
     setBusy(true); setError(""); setMessage("");
     try {
       const response = await fetch("/api/inventory/quarantine-events", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": instance, "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify({ receiptId: batch.receiptId, kind: batch.quarantined ? "released" : kind, note }) });
-      if (!response.ok) throw new Error(await response.text());
+      if (!response.ok) throw new Error((await response.json().catch(() => null))?.error ?? "The change could not be saved.");
       setSelected(null); setNote(""); await load(days); setMessage(t("Stock update saved."));
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save quarantine event."); } finally { setBusy(false); }
   }
@@ -72,6 +72,7 @@ export function StockSafety({ instance, csrf, canWrite }: { instance: string; cs
       <h3>{t("Awaiting approval")}</h3>
       <ul>{pending.map(q => <li key={q.id}>
         {q.itemName} · {t("lot")} {q.lot} · {q.quantity} {q.baseUnit} · {t(reasons[q.reason])} {q.note}
+        {!q.canApprove && <span className="help">{t("Another stores manager must approve this.")}</span>}
         {q.canApprove && <button type="button" disabled={busy} onClick={() => void saveWriteoff(`${writeoffs}/${q.id}/approve`, {})}>{t("Approve")}</button>}
       </li>)}</ul>
     </WorklistSection>}

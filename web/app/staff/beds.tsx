@@ -63,12 +63,14 @@ export function Beds({ csrf, manager, onExpired }: { csrf: string; manager: bool
   async function addWard(e: FormEvent) { e.preventDefault(); if (await send("/api/wards", "POST", { name: ward, departmentId: Number(wardDepartment) })) { setWard(""); setWardDepartment(""); setMessage(t("Ward added.")); } }
   async function addBed(e: FormEvent) { e.preventDefault(); if (await send("/api/beds", "POST", { wardId: Number(bedWard), label, capabilities: caps, staffed })) { setLabel(""); setCaps([]); setMessage(t("Bed added.")); } }
   async function search(e: FormEvent) {
-    e.preventDefault(); setError("");
+    e.preventDefault(); setError(""); setMessage(""); 
     const request = patientSearch(query.trim());
     const response = await fetch(`/api/${request.path.replace(/^patients/, "bed-patients")}`, request.query === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify({ query: request.query }) });
     if (response.status === 401) { onExpired(); return; }
     if (!response.ok) { setFound([]); setError((await response.json().catch(() => ({}))).error ?? t("Patients could not be searched.")); return; }
-    setFound(await response.json());
+    const matches = await response.json();
+    setFound(matches);
+    if (!matches.length) setError(t("No matching patient found. Check the name or chart code."));
   }
   async function admit(p: Patient) {
     const body = { patientId: p.id, requiredCapabilities: [...need].sort() };
@@ -154,6 +156,7 @@ export function Beds({ csrf, manager, onExpired }: { csrf: string; manager: bool
         </form>
         {found.length > 0 && <ul className="request-list">{found.map((p) => <li key={p.id}>{patientLabel(p)} <button onClick={() => void admit(p)}>{t("Admit")}</button></li>)}</ul>}
         <h3>{t("Add a ward")}</h3>
+        {data.departments && data.departments.length === 0 && <p className="help">{t("A ward needs a department of kind Inpatient. Add one under Organization first.")} <a href="#organization">{t("Open Organization")}</a></p>}
         <form onSubmit={addWard} className="queue-filters"><div className="field"><label htmlFor="bed-ward">{t("Ward name")}</label><input id="bed-ward" value={ward} onChange={(e) => setWard(e.target.value)} maxLength={40} required /></div><div className="field"><label htmlFor="new-ward-department">{t("Inpatient department")}</label><select id="new-ward-department" value={wardDepartment} onChange={(e) => setWardDepartment(e.target.value)} required><option value="">{t("Choose an inpatient department")}</option>{(data.departments ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></div><button type="submit">{t("Add ward")}</button></form>
         <h3>{t("Add a bed")}</h3>
         <form onSubmit={addBed} className="queue-filters">

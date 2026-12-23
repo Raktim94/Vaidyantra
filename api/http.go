@@ -48,6 +48,10 @@ func databaseError(w http.ResponseWriter, err error) {
 			problem(w, 409, "This temporary chart was reconciled into another patient. Use the current chart.")
 			return
 		case "23505":
+			if pg.ConstraintName == "patients_alias_key" {
+				problem(w, 409, "That chart code already exists. Search for it instead.")
+				return
+			}
 			problem(w, 409, "That patient code or appointment slot is already in use.")
 			return
 		case "23503":

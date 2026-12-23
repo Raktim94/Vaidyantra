@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, useRef } from "react";
 import { useT } from "../i18n";
 import { PasswordField, ThemeToggle } from "../ui";
 
@@ -81,9 +81,13 @@ function Signed({ me, onOut }: { me: Me; onOut: () => void }) {
     catch (x) { setError((x as Error).message); }
   }, []);
   useEffect(() => { void refresh(); void fetch("/api/public/facility").then((r) => r.ok ? r.json() : null).then((v) => setServices((v?.services ?? []) as Service[])); }, [refresh]);
+  // One change at a time, so a double click cannot send the same request twice.
+  const working = useRef(false);
   async function act(work: () => Promise<unknown>, done: string) {
-    setError(""); setNote("");
+    if (working.current) return false;
+    working.current = true; setError(""); setNote("");
     try { await work(); setNote(done); await refresh(); return true; } catch (x) { setError((x as Error).message); return false; }
+    finally { working.current = false; }
   }
   const [dep, setDep] = useState({ name: "", birthDate: "", relationship: "child" });
   const [req, setReq] = useState({ who: "", departmentId: "", date: "", window: "any", reason: "", phone: "" });

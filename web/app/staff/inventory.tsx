@@ -20,15 +20,18 @@ export function Inventory({ actor, instance, csrf, canWrite }: { actor: string; 
   const [name, setName] = useState(""), [form, setForm] = useState(""), [strength, setStrength] = useState(""), [unit, setUnit] = useState("");
   async function load() { const r = await fetch("/api/inventory/items", { cache: "no-store" }); if (!r.ok) throw new Error("Could not load catalogue."); setItems(await r.json()); }
   useEffect(() => { try { const raw = sessionStorage.getItem(storageKey); if (raw) { const p = JSON.parse(raw) as Pending; if (!p.actor || !p.instance || !p.key || !p.item?.name || !p.item.form || !p.item.strength || !p.item.baseUnit) throw new Error(); setPending(p); } setReady(true); } catch { setError("Saved recovery information is unreadable; contact support."); } void load().catch(() => setError("Could not load catalogue.")); }, []);
-  async function send(p: Pending) {
+  async function send(p: Pending, first = false) {
     if (p.actor !== actor || p.instance !== instance) { setError("Sign in as the original staff member on the original database to retry."); return; }
     setBusy(true); setError(""); setMessage("");
     try { const r = await fetch("/api/inventory/items", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": p.instance, "Idempotency-Key": p.key }, body: JSON.stringify(p.item) });
-      if (!r.ok) throw new Error("Could not confirm the item. Retry the original request or contact support.");
+      if (!r.ok) {
+        if (r.status === 400 || (first && (r.status === 409 || r.status === 422))) { sessionStorage.removeItem(storageKey); setPending(null); const data = await r.json().catch(() => ({})); throw new Error(data.error || "The item was not accepted."); }
+        throw new Error("Could not confirm the item. Retry the original request or contact support.");
+      }
       sessionStorage.removeItem(storageKey); setPending(null); setName(""); setForm(""); setStrength(""); setUnit(""); await load(); setMessage(t("Catalogue item saved."));
     } catch (e) { setError(e instanceof Error ? e.message : "Could not confirm the item."); } finally { setBusy(false); }
   }
-  function create() { if (!ready || pending || busy) return; const p: Pending = { actor, instance, key: crypto.randomUUID(), item: { name: name.trim(), form: form.trim(), strength: strength.trim(), baseUnit: unit.trim() } }; try { sessionStorage.setItem(storageKey, JSON.stringify(p)); setPending(p); void send(p); } catch { setError("Could not save recovery information. No request was sent."); } }
+  function create() { if (!ready || pending || busy) return; const p: Pending = { actor, instance, key: crypto.randomUUID(), item: { name: name.trim(), form: form.trim(), strength: strength.trim(), baseUnit: unit.trim() } }; try { sessionStorage.setItem(storageKey, JSON.stringify(p)); setPending(p); void send(p, true); } catch { setError("Could not save recovery information. No request was sent."); } }
   return <WorklistSection><h2>{demo ? t("Synthetic inventory catalogue") : t("Inventory catalogue")}</h2><p>{demo ? t("Catalogue entries identify items; approval and physical inspection are separate stores actions. This synthetic workflow is not clinical validation.") : t("Catalogue entries identify items; approval and physical inspection are separate stores actions.")}</p>
     {canWrite && pending && <div><p>{t("An item request needs confirmation.")}</p><button disabled={busy} onClick={() => void send(pending)}>{t("Retry original request")}</button></div>}
     {canWrite && <form onSubmit={e => { e.preventDefault(); create(); }}>

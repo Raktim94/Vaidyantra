@@ -9,7 +9,7 @@ import { ProviderSelect } from "./provider-select";
 import { PersonSelect, useDirectory } from "./directory";
 import { useResource } from "../front-desk/api";
 
-type Intent = { actor: string; instance: string; key: string; path: "queue-policy" | "message-templates" | "cancellation-review-policy" | "provider-absences" | "task-due-policies"; body: { allowExpedited: boolean; reason: string } | { purpose: string; body: string } | { provider: string; date: string; reason: string } | { dueMinutes: number; reason: string; escalationStaffId?: string } | { kind: string; minutes: number } };
+type Intent = { actor: string; instance: string; key: string; path: "queue-policy" | "message-templates" | "cancellation-review-policy" | "provider-absences" | "task-due-policies" | "scheduling-policy/versions"; body: { effectiveFrom: string; opensMinute: number; closesMinute: number; slotMinutes: number; reason: string } | { allowExpedited: boolean; reason: string } | { purpose: string; body: string } | { provider: string; date: string; reason: string } | { dueMinutes: number; reason: string; escalationStaffId?: string } | { kind: string; minutes: number } };
 const recoveryKey = "vaidyantra.staff.policy.pending.v1";
 
 export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: string; csrf: string; instance: string; onExpired: () => void }) {
@@ -32,17 +32,20 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
   const { people } = useDirectory();
   const [purpose, setPurpose] = useState("delay");
   const [body, setBody] = useState("");
+  const [hours, setHours] = useState({ from: "", opens: "08:00", closes: "18:00", slot: "30", reason: "" });
+  const minutes = (value: string) => { const [h, m] = value.split(":").map(Number); return h * 60 + m; };
+  const hoursValid = Boolean(hours.from && hours.reason.trim()) && minutes(hours.closes) > minutes(hours.opens) && Number(hours.slot) > 0 && (minutes(hours.closes) - minutes(hours.opens)) % Number(hours.slot) === 0;
   const [absenceProvider, setAbsenceProvider] = useState("");
   const [absenceDate, setAbsenceDate] = useState("");
   const [absenceReason, setAbsenceReason] = useState("sick");
-  useEffect(() => { try { const raw = sessionStorage.getItem(recoveryKey); if (raw) { const item = JSON.parse(raw) as Intent; if (!item.actor || !item.instance || !item.key || !item.body || !["queue-policy", "message-templates", "cancellation-review-policy", "provider-absences", "task-due-policies"].includes(item.path)) throw new Error(); setPending(item); } setReady(true); } catch { setError("Saved policy recovery is unreadable. Keep this tab and contact support."); } }, []);
+  useEffect(() => { try { const raw = sessionStorage.getItem(recoveryKey); if (raw) { const item = JSON.parse(raw) as Intent; if (!item.actor || !item.instance || !item.key || !item.body || !["queue-policy", "message-templates", "scheduling-policy/versions", "cancellation-review-policy", "provider-absences", "task-due-policies"].includes(item.path)) throw new Error(); setPending(item); } setReady(true); } catch { setError("Saved policy recovery is unreadable. Keep this tab and contact support."); } }, []);
   async function send(item: Intent) {
     if (item.actor !== actor) { setError("Sign in as the staff member who started this action."); return; }
     setBusy(true); setError(""); setMessage(""); setRejected(false);
     try {
       const response = await fetch(`/api/${item.path}`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": item.instance, "Idempotency-Key": item.key }, body: JSON.stringify(item.body) });
       if (response.status === 401) { onExpired(); return; }
-      if (!response.ok) { if (response.status >= 400 && response.status < 500) setRejected(true); const issue = await response.json().catch(() => null); throw new Error(issue?.error ?? "The result could not be confirmed. Retry the original request."); }
+      if (!response.ok) { if (response.status === 400 || response.status === 422) { sessionStorage.removeItem(recoveryKey); setPending(null); } else if (response.status >= 400 && response.status < 500) setRejected(true); const issue = await response.json().catch(() => null); throw new Error(issue?.error ?? "The result could not be confirmed. Retry the original request."); }
       sessionStorage.removeItem(recoveryKey); setPending(null); if (item.path === "task-due-policies") setTaskPolicyRevision(value => value + 1); setMessage("Published. Refresh the relevant workspace to use the new version.");
     } catch (failure) { setError(failure instanceof Error ? failure.message : "The result is unknown. Retry the original request."); }
     finally { setBusy(false); }
@@ -60,6 +63,15 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
   return <WorklistSection labelledBy="policy-heading"><h2 id="policy-heading">{t("Reception policy administration")}</h2>
     {pending && <div role="region" aria-label={t("Unconfirmed policy action")}><p>{t("Retry the original request to confirm its result. Keep this tab open.")}</p><button disabled={busy} onClick={() => void send(pending)}>{t("Retry policy action")}</button>{rejected && <><p>{t("Check the")} <a href={`/api/${pending.path}`} target="_blank" rel="noreferrer">{t("published records")}</a> {t("before clearing this request; an earlier attempt may have succeeded.")}</p><button className="secondary" disabled={busy} onClick={() => { if (!window.confirm(t("Have you checked the published records and want to clear this request?"))) return; try { sessionStorage.removeItem(recoveryKey); setPending(null); setRejected(false); } catch { setError("Could not clear saved recovery information."); } }}>{t("Clear checked policy request")}</button></>}</div>}
     <div className="policy-grid">
+    <section aria-labelledby="opening-hours"><h3 id="opening-hours">{t("Opening hours")}</h3>
+    <p>{t("Applies from the chosen date. Dates that already have bookings cannot be changed.")}</p>
+    <label>{t("Effective from")} <input type="date" value={hours.from} onChange={(event) => setHours({ ...hours, from: event.target.value })} /></label>
+    <label>{t("Opens at")} <input type="time" value={hours.opens} onChange={(event) => setHours({ ...hours, opens: event.target.value })} /></label>
+    <label>{t("Closes at")} <input type="time" value={hours.closes} onChange={(event) => setHours({ ...hours, closes: event.target.value })} /></label>
+    <label>{t("Slot length")} <select value={hours.slot} onChange={(event) => setHours({ ...hours, slot: event.target.value })}>{["10", "15", "20", "30", "60"].map((item) => <option key={item} value={item}>{item} {t("minutes")}</option>)}</select></label>
+    <label>{t("Reason for the change")} <input value={hours.reason} maxLength={500} onChange={(event) => setHours({ ...hours, reason: event.target.value })} /></label>
+    <button disabled={!ready || busy || Boolean(pending) || !hoursValid} onClick={() => void start("scheduling-policy/versions", { effectiveFrom: hours.from, opensMinute: minutes(hours.opens), closesMinute: minutes(hours.closes), slotMinutes: Number(hours.slot), reason: hours.reason.trim() })}>{t("Publish opening hours")}</button>
+    </section>
     <section aria-labelledby="task-due-policy"><h3 id="task-due-policy">{t("Task deadlines")}</h3>
     <p>{t("Set a default deadline for new tasks without an explicit due time. Existing tasks keep their deadlines.")}</p>
     {taskPolicies.loading && <p role="status">{t("Loading current deadlines…")}</p>}

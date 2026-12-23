@@ -87,7 +87,7 @@ export function Equipment({ manager, instance, csrf, onExpired }: Props) {
     </li>)}</ul>
     <h3>{t("Report an outage")}</h3>
     <form onChange={e => { delete e.currentTarget.dataset.key; }} onSubmit={e => submit(e, "/api/utility-outages")}>
-      <label>{t("Utility")}<select name="utility" disabled={busy}>{Object.entries(utilities).map(([key, label]) =>
+      <label>{t("Utility")}<select name="utility" required disabled={busy}><option value="">{t("Choose a utility")}</option>{Object.entries(utilities).map(([key, label]) =>
         <option key={key} value={key}>{t(label)}</option>)}</select></label>
       <label>{t("Outage location")}<input name="location" required maxLength={60} disabled={busy} /></label>
       <label>{t("Impact")}<input name="impact" required maxLength={300} disabled={busy} /></label>

@@ -128,7 +128,7 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
   return <section aria-labelledby="tasks-heading"><h2 id="tasks-heading">{t("Shared tasks")}</h2>
     <p>Signed in as {nameOf(staffId)}. Notifications appear in the recipient&apos;s in-app inbox; no email or SMS is sent.</p>{directoryError && <p role="alert">{directoryError}</p>}
     <form onSubmit={create}>
-      <label>{t("Task type")} <select value={kind} onChange={(event) => setKind(event.target.value)}>{["callback", "handoff", "follow_up", "other"].map((item) => <option key={item} value={item}>{t(words(item))}</option>)}</select></label>
+      <label>{t("Task type")} <select value={kind} onChange={(event) => setKind(event.target.value)}>{["callback", "handoff", "follow_up", "other"].map((item) => <option key={item} value={item}>{t(words(item).replace(/^./, (c) => c.toUpperCase()))}</option>)}</select></label>
       <label>{t("Title")} <input value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} required /></label>
       <label>{t("Due")} <input type="datetime-local" value={due} onChange={(event) => setDue(event.target.value)} /></label>
       <p className="help">If omitted, the current deadline policy for this task type applies. Overdue tasks with an escalation contact are escalated automatically.</p>
@@ -146,7 +146,7 @@ export function Tasks({ staffId, instance, csrf, onExpired }: { staffId: string;
       <button disabled={busy || !title.trim() || Boolean(appointmentId && !chosenVisit)}>{t("Create task")}</button>
     </form>
     <form onSubmit={(event) => { event.preventDefault(); void load(); }}>
-      <label>{t("Show")} <select value={status} onChange={(event) => { setStatus(event.target.value); setOverdue(false); }}><option value="open">{t("open")}</option><option value="completed">{t("completed")}</option><option value="cancelled">{t("cancelled")}</option></select></label>
+      <label>{t("Show")} <select value={status} onChange={(event) => { setStatus(event.target.value); setOverdue(false); }}><option value="open">{t("Open")}</option><option value="completed">{t("Completed")}</option><option value="cancelled">{t("Cancelled")}</option></select></label>
       <label><input type="checkbox" checked={mine} onChange={(event) => setMine(event.target.checked)} /> {t("Only tasks involving me")}</label>
       <label><input type="checkbox" checked={overdue} disabled={status !== "open"} onChange={(event) => setOverdue(event.target.checked)} /> {t("Only overdue tasks")}</label>
       <label>{t("Search task titles")} <input value={search} maxLength={200} onChange={(event) => setSearch(event.target.value)} /></label>

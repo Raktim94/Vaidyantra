@@ -16,19 +16,19 @@ export function InventoryReceipts({ actor, instance, csrf, items, canWrite }: { 
   const [selected, setSelected] = useState(""), [accepted, setAccepted] = useState("0"), [quarantined, setQuarantined] = useState("0"), [rejected, setRejected] = useState("0"), [note, setNote] = useState("");
   async function load() { const r = await fetch("/api/inventory/worklist", { cache: "no-store" }); if (!r.ok) throw new Error("Could not load receipts."); setLines(await r.json()); }
   useEffect(() => { try { const raw = sessionStorage.getItem(storageKey); if (raw) { const p = JSON.parse(raw) as Pending; if (!p.actor || !p.instance || !p.key || !paths.includes(p.path) || !p.body || typeof p.body !== "object") throw new Error(); setPending(p); } setReady(true); } catch { setError("Saved receipt recovery information is unreadable; contact support."); } void load().catch(() => setError("Could not load receipts.")); }, []);
-  async function send(p: Pending) {
+  async function send(p: Pending, first = false) {
     if (p.actor !== actor || p.instance !== instance) { setError("Sign in as the original staff member on the original database to retry."); return; }
     setBusy(true); setError(""); setMessage("");
     try {
       const r = await fetch(p.path, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": p.instance, "Idempotency-Key": p.key }, body: JSON.stringify(p.body) });
       if (!r.ok) {
-        if (r.status === 400) { sessionStorage.removeItem(storageKey); setPending(null); const data = await r.json().catch(() => ({})); throw new Error(data.error || "Request was rejected; review the details."); }
+        if (r.status === 400 || (first && (r.status === 409 || r.status === 422))) { sessionStorage.removeItem(storageKey); setPending(null); const data = await r.json().catch(() => ({})); throw new Error(data.error || "Request was rejected; review the details."); }
         throw new Error("Could not confirm the request. Retry the original request.");
       }
       sessionStorage.removeItem(storageKey); setPending(null); await load(); setMessage(tr("Receipt record saved."));
     } catch (e) { setError(e instanceof Error ? e.message : "Could not confirm the request."); } finally { setBusy(false); }
   }
-  function submit(path: string, body: Record<string, string | number>) { if (!ready || busy || pending) return; const p = { actor, instance, key: crypto.randomUUID(), path, body }; try { sessionStorage.setItem(storageKey, JSON.stringify(p)); setPending(p); void send(p); } catch { setError("Could not save recovery information. No request was sent."); } }
+  function submit(path: string, body: Record<string, string | number>) { if (!ready || busy || pending) return; const p = { actor, instance, key: crypto.randomUUID(), path, body }; try { sessionStorage.setItem(storageKey, JSON.stringify(p)); setPending(p); void send(p, true); } catch { setError("Could not save recovery information. No request was sent."); } }
   const locked = !ready || busy || !!pending;
   return <WorklistSection><h3>{tr("Supplier receipts and inspection")}</h3><p>{tr("Quantities are whole base units. Intake enters inspection; inspection outcomes are historical and are not a current stock balance.")}</p>
     {canWrite && pending && <div><p>{tr("A receipt request needs confirmation.")}</p><button disabled={busy} onClick={() => void send(pending)}>{tr("Retry receipt request")}</button></div>}

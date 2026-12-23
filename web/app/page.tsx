@@ -63,6 +63,9 @@ export default function FrontDesk() {
   const selectedSlot = slotPatient.current?.id === patient?.id && slotPatient.current?.instance === patient?.instance ? availability.data?.find((item) => item.localTime === slot && item.available) : undefined;
   const rows = queue.data?.filter((item) => filter === "all" || item.status === filter) ?? [];
   const refresh = () => setRevision((value) => value + 1);
+  // On a phone the result of an action can be off screen; bring it into view.
+  const feedback = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (failure || notice) feedback.current?.scrollIntoView({ block: "nearest" }); }, [failure, notice]);
 
   const today = facility.data?.today;
   useEffect(() => {
@@ -114,12 +117,15 @@ export default function FrontDesk() {
   function book(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!patient || !selectedSlot || writesPaused) return;
+    const already = queue.data?.find((item) => item.alias === patient.alias && item.service === service && item.status === "scheduled");
+    if (!isDemo && already && !window.confirm(t("This patient already has a booking for this service on this date. Book another?"))) return;
     const intent = { key: crypto.randomUUID(), instance: patient.instance, data: { patientId: patient.id, service, localTime: date + "T" + slot, policyVersion: selectedSlot.policyVersion, ...(departmentId ? { departmentId: Number(departmentId) } : {}) } };
     void change(async () => { recovery.save(intent); await sendBooking(intent); }, t("Appointment booked for {patient} · {service} · {date} at {time}.", { patient: patientLabel(patient), service: t(services[service]), date, time: slot }));
   }
 
   function update(item: Appointment, status: Status) {
     if (writesPaused) return;
+    if (status === "checked_in" && !isDemo && today && date > today && !window.confirm(t("This visit is on {date}, not today. Check in anyway?", { date }))) return;
     if (status === "cancelled" && (!clock || !window.confirm(t("Cancel {service} for {patient} at {time}? This releases the slot.", { service: t(services[item.service]), patient: patientLabel(item), time: clock.time(new Date(item.startsAt)) })))) return;
     void change(async () => {
       await api("appointments/" + item.id, undefined, { method: "PATCH", data: { status }, instance: item.instance });
@@ -134,7 +140,7 @@ export default function FrontDesk() {
           <div className="day-context">{clock && <strong>{clock.name}</strong>}{policy.data && <span>{clockTime(policy.data.opensMinute)}–{clockTime(policy.data.closesMinute)} · {t("Starts every {minutes} minutes", { minutes: policy.data.slotMinutes })}</span>}{(policy.error || facility.error) && <span role="alert">{(policy.error || facility.error)?.includes("Sign in") ? <>{t("Sign in to load the schedule.")} <a href="/staff/">{t("Staff workspace")}</a></> : t("Schedule details could not load. Refresh to retry.")}</span>}</div>
           <button className="secondary" onClick={refresh} disabled={busy}>{t("Refresh")}</button>
         </div>
-        <div className="feedback" aria-live="polite">{busy && <p>{t("Saving changes…")}</p>}{notice && <p className="success">{notice}{booked && demo.data?.staffMode && <> <a href={`/staff/?visit=${booked.id}&date=${booked.date}&instance=${encodeURIComponent(booked.instance)}#follow-up`}>{t("Reschedule this appointment")}</a></>}</p>}</div>
+        <div className="feedback" aria-live="polite" ref={feedback}>{busy && <p>{t("Saving changes…")}</p>}{notice && <p className="success">{notice}{booked && demo.data?.staffMode && <> <a href={`/staff/?visit=${booked.id}&date=${booked.date}&instance=${encodeURIComponent(booked.instance)}#follow-up`}>{t("Reschedule this appointment")}</a></>}</p>}</div>
         {failure && <p role="alert" className="error">{t(failure)} {!pending && t("Your entries are preserved. Refresh to check the current records before retrying.")}</p>}
         {demo.error && <p role="alert" className="error">{demo.error.includes("Sign in") ? <>{t("Sign in to use the front desk.")} <a href="/staff/">{t("Staff workspace")}</a></> : isDemo ? t("The demo database could not be identified. Changes are paused. Refresh to retry.") : t("The database could not be identified. Changes are paused. Refresh to retry.")}</p>}
         {demo.data?.canWrite === false && <p className="help">{t("Your role can view reception records. An authorized colleague can register patients and manage visits.")}</p>}
@@ -148,7 +154,7 @@ export default function FrontDesk() {
             <tbody>{rows.map((item) => <tr key={item.id}>
               <td><strong>{patientLabel(item)}</strong> · {clock?.time(new Date(item.startsAt)) ?? item.startsAt}<span className="cell-meta">{t(services[item.service])} · #{item.id}</span>{item.waitingSince && <span className="cell-meta">{t("Waiting {minutes} min", { minutes: Math.max(0, Math.floor((now - Date.parse(item.waitingSince)) / 60_000)) })}</span>}</td>
               <td>{t(statuses[item.status])}</td>
-              <td><div className="row-actions">{item.status === "scheduled" && <><button disabled={busy || writesPaused || !queue.ready} onClick={() => update(item, "checked_in")}>{t("Check in")}</button><details><summary>{t("More")}</summary><button className="secondary" disabled={busy || writesPaused || !queue.ready || !clock} onClick={() => update(item, "cancelled")}>{t("Cancel")}</button>{demo.data?.staffMode && new Date(item.startsAt).getTime() < now && <button className="secondary" disabled={busy || writesPaused || !queue.ready} onClick={() => update(item, "late")}>{t("Mark late arrival")}</button>}</details></>}{(item.status === "checked_in" || item.status === "late") && <button disabled={busy || writesPaused || !queue.ready} onClick={() => update(item, "handed_off")}>{t("Hand off")}</button>}{item.status === "handed_off" && <span className="help">{t("Reception complete")}</span>}{(item.status === "cancelled" || item.status === "no_show") && <span className="help">{t("Slot released")}</span>}</div><History key={`${item.instance}:${item.id}`} id={item.id} instance={item.instance} revision={revision} formatTime={clock?.event} /></td>
+              <td><div className="row-actions">{item.status === "scheduled" && <><button disabled={busy || writesPaused || !queue.ready} onClick={() => update(item, "checked_in")}>{t("Check in")}</button><details><summary>{t("More")}</summary><button className="secondary" disabled={busy || writesPaused || !queue.ready || !clock} onClick={() => update(item, "cancelled")}>{t("Cancel")}</button>{demo.data?.staffMode && new Date(item.startsAt).getTime() < now && <button className="secondary" disabled={busy || writesPaused || !queue.ready} onClick={() => update(item, "late")}>{t("Mark late arrival")}</button>}{demo.data?.staffMode && demo.data.canWrite !== false && <a href={`/staff/?visit=${item.id}&date=${date}&instance=${encodeURIComponent(item.instance)}#follow-up`}>{t("Reschedule")}</a>}</details></>}{(item.status === "checked_in" || item.status === "late") && <button disabled={busy || writesPaused || !queue.ready} onClick={() => update(item, "handed_off")}>{t("Hand off")}</button>}{item.status === "handed_off" && <span className="help">{t("Reception complete")}</span>}{(item.status === "cancelled" || item.status === "no_show") && <span className="help">{t("Slot released")}</span>}</div><History key={`${item.instance}:${item.id}`} id={item.id} instance={item.instance} revision={revision} formatTime={clock?.event} /></td>
             </tr>)}</tbody></table></div>}
         </section>
         <div className="controls">

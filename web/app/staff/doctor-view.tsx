@@ -19,6 +19,7 @@ export function DoctorView({ csrf, onExpired }: { csrf: string; onExpired: () =>
   const [refresh, setRefresh] = useState(0);
   const requestId = useRef(0);
   const [openNote, setOpenNote] = useState<number | null>(null);
+  const [opened, setOpened] = useState<Set<number>>(new Set());
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -86,8 +87,8 @@ export function DoctorView({ csrf, onExpired }: { csrf: string; onExpired: () =>
         {matches.length === 0 ? <p className="help">{t(patientQuery && group.items.length ? "No visits match this patient alias." : group.empty)}</p> : <ul className="overview-visit-list">{matches.map((visit) => <li key={visit.id}>
           <div><strong>{patientLabel(visit)}</strong><span className="cell-meta">{clock?.time(new Date(visit.startsAt))} · {t(services[visit.service] ?? visit.service)}{visit.waitingSince && group.id === "desk" && currentData.date === currentData.policy.today ? ` · ${t("Waiting {minutes} min", { minutes: Math.max(0, Math.floor((now - Date.parse(visit.waitingSince)) / 60_000)) })}` : ""}</span></div>
           <span className={`status status-${visit.status}`}>{t(statuses[visit.status])}</span>
-          {group.id === "ready" && <button className="secondary" aria-expanded={openNote === visit.id} aria-controls={`visit-note-${visit.id}`} onClick={() => setOpenNote(openNote === visit.id ? null : visit.id)}>{openNote === visit.id ? t("Hide visit note") : t("Visit note")}</button>}
-          {group.id === "ready" && openNote === visit.id && <div id={`visit-note-${visit.id}`} className="visit-note-slot"><VisitNote appointmentId={visit.id} instance={visit.instance} csrf={csrf} onExpired={onExpired} /><VisitHistory appointmentId={visit.id} timeZone={currentData.policy.timeZone} onExpired={onExpired} /><PriorLabResults appointmentId={visit.id} timeZone={currentData.policy.timeZone} onExpired={onExpired} /><LabOrders appointmentId={visit.id} instance={visit.instance} csrf={csrf} onExpired={onExpired} /></div>}
+          {group.id === "ready" && <button className="secondary" aria-expanded={openNote === visit.id} aria-controls={`visit-note-${visit.id}`} onClick={() => { setOpened((seen) => new Set(seen).add(visit.id)); setOpenNote(openNote === visit.id ? null : visit.id); }}>{openNote === visit.id ? t("Hide visit note") : t("Visit note")}</button>}
+          {group.id === "ready" && (openNote === visit.id || opened.has(visit.id)) && <div id={`visit-note-${visit.id}`} className="visit-note-slot" hidden={openNote !== visit.id}><VisitNote appointmentId={visit.id} instance={visit.instance} csrf={csrf} onExpired={onExpired} /><VisitHistory appointmentId={visit.id} timeZone={currentData.policy.timeZone} onExpired={onExpired} /><PriorLabResults appointmentId={visit.id} timeZone={currentData.policy.timeZone} onExpired={onExpired} /><LabOrders appointmentId={visit.id} instance={visit.instance} csrf={csrf} onExpired={onExpired} /></div>}
           </li>)}</ul>}
       </div>; })}
     </>}

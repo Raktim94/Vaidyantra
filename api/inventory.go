@@ -58,6 +58,15 @@ func (a app) createInventoryItem(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
+	var listed bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM inventory_items WHERE facility_id=$1::text::uuid AND instance_id=$2::text::uuid AND lower(name)=lower($3) AND lower(form)=lower($4) AND lower(strength)=lower($5) AND lower(base_unit)=lower($6))`, facility, instance, in.Name, in.Form, in.Strength, in.BaseUnit).Scan(&listed); err != nil {
+		databaseError(w, err)
+		return
+	}
+	if listed {
+		problem(w, 409, "This item is already in the catalogue.")
+		return
+	}
 	saved, err = scanInventoryItem(tx.QueryRow(ctx, `INSERT INTO inventory_items(name,form,strength,base_unit,actor_staff_id,instance_id,request_key,facility_id) VALUES($1,$2,$3,$4,$5::text::uuid,$6::text::uuid,$7,$8::text::uuid) RETURNING id,name,form,strength,base_unit,created_at`, in.Name, in.Form, in.Strength, in.BaseUnit, actor, instance, key, facility))
 	if err != nil {
 		databaseError(w, err)

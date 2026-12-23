@@ -56,6 +56,13 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
   const [newPhoneKind, setNewPhoneKind] = useState("self");
   const [target, setTarget] = useState("");
   const [linkReason, setLinkReason] = useState("");
+  const [targetQuery, setTargetQuery] = useState("");
+  const [targetMatches, setTargetMatches] = useState<Patient[] | null>(null);
+  async function findTarget() {
+    const search = patientSearch(targetQuery.trim());
+    try { setTargetMatches((await read<Patient[]>("/api/" + search.path, search.query)).filter((item) => item.instance === instance && item.id !== patient?.id)); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : "Could not search charts."); }
+  }
   const [preview, setPreview] = useState<ReconciliationPreview | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [caregiver, setCaregiver] = useState("");
@@ -220,6 +227,9 @@ export function PatientRecords({ role, actor, instance, csrf, onExpired }: { rol
       <p>Review both records and verify the patient identifiers before linking. This action is permanent; existing records remain on the temporary chart.</p>
       {links.length > 0 ? <ul>{links.map((item) => <li key={item.id}>Temporary patient {item.temporaryPatientId} linked to patient {item.targetPatientId} · {item.reason}</li>)}</ul> : <p>{t("No reconciliation recorded.")}</p>}
       {steward ? <form onSubmit={(event) => { event.preventDefault(); if (busy || refreshNeeded || !preview || !reviewed || preview.source.id !== patient.id || preview.target.id !== Number(target) || !preview.source.temporary || preview.source.linked || preview.target.temporary || linkReasonBytes < 1 || linkReasonBytes > 500) return; void submit(`/api/patients/${patient.id}/reconcile`, { targetPatientId: Number(target), reason: linkReason.trim(), identityReviewed: reviewed }, "Charts linked. No record was rewritten.", () => { setTarget(""); setLinkReason(""); setPreview(null); setReviewed(false); }); }}>
+        <label>{t("Find the permanent chart by name or chart code")} <input value={targetQuery} maxLength={120} disabled={busy} onChange={(event) => { setTargetQuery(event.target.value); setTargetMatches(null); }} /></label>
+        <button type="button" className="secondary" disabled={busy || targetQuery.trim().length < 2} onClick={() => void findTarget()}>Find permanent chart</button>
+        {targetMatches && (targetMatches.length ? <ul className="request-list">{targetMatches.map((item) => <li key={item.id}>{patientLabel(item)} <button type="button" className="secondary" onClick={() => { setTarget(String(item.id)); setPreview(null); setReviewed(false); setTargetMatches(null); }}>Use this chart</button></li>)}</ul> : <p>No other chart matches.</p>)}
         <label>{t("Link this temporary chart to patient ID")} <input type="number" min={1} step={1} value={target} disabled={busy} onChange={(event) => { setTarget(event.target.value); setPreview(null); setReviewed(false); }} required /></label>
         <button type="button" className="secondary" disabled={busy || refreshNeeded || !Number.isSafeInteger(Number(target)) || Number(target) < 1 || Number(target) === patient.id} onClick={() => void compareCharts()}>Compare charts</button>
         {preview && <div aria-live="polite"><p>Check both identities against the available evidence. Counts may change; no clinical content is shown here.</p>
