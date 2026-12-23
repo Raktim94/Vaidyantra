@@ -34,7 +34,7 @@ export function NursingWorklist({ onExpired }: { onExpired: () => void }) {
   const handedOff = data?.visits.filter(visit => visit.status === "handed_off") ?? [];
   return <section aria-labelledby="nursing-heading">
     <div className="overview-head"><div><h2 id="nursing-heading">{t("Nursing worklist")}</h2>
-      <p>{t("Today's reception handoffs for your department. This does not assign patients to a nurse or record clinical care.")}</p></div>
+      <p>{t("Today's reception handoffs for your department. This does not assign patients to a nurse.")}</p></div>
       <button type="button" className="secondary" onClick={() => setRevision(value => value + 1)}>{t("Refresh")}</button></div>
     {error ? <p role="alert" className="error">{t("Handoffs could not be loaded. Refresh to retry.")}</p> : !data ? <p role="status">{t("Loading handoffs…")}</p> : <>
       <p className="help">{t("Facility date")}: {data.policy.today} · {data.policy.timeZone}</p>

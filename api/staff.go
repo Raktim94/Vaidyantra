@@ -23,6 +23,8 @@ type permission string
 const (
 	receptionRead     permission = "reception.read"
 	visitProgress     permission = "visit.progress"
+	nursingObsRead    permission = "nursing.observations.read"
+	nursingObsWrite   permission = "nursing.observations.write"
 	nursingHandoffs   permission = "nursing.handoffs"
 	facilityClockRead permission = "facility.clock.read"
 	receptionWrite    permission = "reception.write"
@@ -80,6 +82,12 @@ func (p staffPrincipal) mayUsePermission(required permission) bool {
 }
 
 func (p staffPrincipal) allows(required permission) bool {
+	if required == nursingObsRead {
+		return p.Role == "nurse" || p.Role == "doctor"
+	}
+	if required == nursingObsWrite {
+		return p.Role == "nurse"
+	}
 	if required == incidentWork {
 		return p.Role != "" && p.allows(staffSelf)
 	}

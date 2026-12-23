@@ -12,6 +12,6 @@ ALTER TABLE staff_reception_audit DROP CONSTRAINT IF EXISTS staff_reception_audi
   'inventory.quarantine.recall', 'inventory.quarantine.cold_chain_exception', 'inventory.quarantine.released', 'visit_note.signed',
   'inventory.catalogue_import', 'patient.registration_review', 'lab.order', 'lab.collect',
   'lab.result', 'lab.reject', 'lab.resolve', 'lab.takeover',
-  'incident.create', 'incident.change',
+  'incident.create', 'incident.change', 'nursing.observation', 'nursing.handoff', 'nursing.ack',
   'procurement.request.create', 'procurement.request.approve', 'procurement.request.reject', 'procurement.request.order'
  )) NOT VALID;

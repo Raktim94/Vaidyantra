@@ -31,6 +31,7 @@ import { Pharmacy } from "./pharmacy";
 import { LabOrders } from "./lab-orders";
 import { DoctorView } from "./doctor-view";
 import { NursingWorklist } from "./nursing-worklist";
+import { NursingObs } from "./nursing-obs";
 import { PersonSelect, useDirectory } from "./directory";
 import { TabList, TabPanel, type Tab } from "./tabs";
 import { CommandPalette, PaletteButton, ThemeToggle, Skeleton, type Command } from "../ui";
@@ -173,7 +174,7 @@ export default function StaffWorkspace() {
     {session?.role === "facility_admin" && !session.mustChangePassword && <TabPanel id="team" active={active}><Team csrf={session.csrfToken} me={session.staffId} departmentRequest={teamDepartment} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} onPasswordChanged={() => void refresh()} /></TabPanel>}
     {session?.role === "pharmacist" && <TabPanel id="pharmacy" active={active}><Pharmacy onExpired={() => { setSession(null); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session?.role === "lab_technician" && <TabPanel id="lab" active={active}><LabOrders actor={session.staffId} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
-    {session?.role === "nurse" && <TabPanel id="nursing" active={active}><NursingWorklist onExpired={() => { setSession(null); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
+    {session?.role === "nurse" && <TabPanel id="nursing" active={active}><NursingObs instance={session.instance} csrf={session.csrfToken} actor={session.staffId} onExpired={() => { setSession(null); setError("Your staff session expired. Refresh after signing in."); }} /><NursingWorklist onExpired={() => { setSession(null); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session?.role === "doctor" && <TabPanel id="doctor" active={active}><DoctorView csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && (session.role === "stores_manager" || session.role === "stores_viewer" || session.role === "facility_admin") && !session.mustChangePassword && <TabPanel id="inventory" active={active}><Inventory actor={session.staffId} instance={session.instance} csrf={session.csrfToken} canWrite={session.role === "stores_manager" || session.role === "facility_admin"} /></TabPanel>}
     {session && (session.role === "stores_manager" || session.role === "stores_viewer" || session.role === "facility_admin") && !session.mustChangePassword && <TabPanel id="stock-safety" active={active}><StockSafety instance={session.instance} csrf={session.csrfToken} canWrite={session.role === "stores_manager" || session.role === "facility_admin"} /></TabPanel>}
