@@ -45,8 +45,8 @@ var absenceSchema string
 //go:embed inventory_schema.sql
 var inventorySchema string
 
-//go:embed procurement_schema.sql
-var procurementSchema string
+//go:embed stock_safety_schema.sql
+var stockSafetySchema string
 
 //go:embed visit_note_schema.sql
 var visitNoteSchema string
@@ -90,7 +90,13 @@ var attachmentsSchema string
 //go:embed bed_schema.sql
 var bedSchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + visitNoteSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema + "\n" + bedSchema + "\n" + attachmentsSchema + "\n" + procurementSchema
+//go:embed procurement_schema.sql
+var procurementSchema string
+
+//go:embed service_request_schema.sql
+var serviceRequestSchema string
+
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + stockSafetySchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + visitNoteSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema + "\n" + bedSchema + "\n" + attachmentsSchema + "\n" + serviceRequestSchema + "\n" + procurementSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -245,6 +251,8 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("POST /api/inventory/discrepancy-events", a.requireStaff(inventoryWrite, a.recordInventoryDiscrepancyEvent))
 		mux.HandleFunc("GET /api/inventory/discrepancies", a.requireStaff(inventoryRead, a.listInventoryDiscrepancies))
 		mux.HandleFunc("GET /api/inventory/stock", a.requireStaff(inventoryRead, a.listInventoryStock))
+		mux.HandleFunc("POST /api/inventory/quarantine-events", a.requireStaff(inventoryWrite, a.recordBatchQuarantine))
+		mux.HandleFunc("GET /api/inventory/expiring", a.requireStaff(inventoryRead, a.listExpiringInventory))
 		mux.HandleFunc("GET /api/inventory/transfers", a.requireStaff(inventoryRead, a.listInventoryTransfers))
 		mux.HandleFunc("POST /api/patients/{id}/birth-date", a.requireStaff(receptionWrite, a.amendBirthDate))
 		mux.HandleFunc("POST /api/patients/{id}/contacts", a.requireStaff(receptionWrite, a.addPatientContact))
@@ -265,6 +273,9 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("GET /api/proxy-access/appointments/{id}/events", a.proxyAppointmentEvents)
 		mux.HandleFunc("GET /api/task-due-policies", a.requireStaff(scheduleRead, a.listTaskDuePolicies))
 		mux.HandleFunc("POST /api/task-due-policies", a.requireStaff(schedulePublish, a.publishTaskDuePolicy))
+		mux.HandleFunc("GET /api/service-requests", a.requireStaff(serviceWork, a.listServiceRequests))
+		mux.HandleFunc("POST /api/service-requests", a.requireStaff(serviceWork, a.createServiceRequest))
+		mux.HandleFunc("POST /api/service-requests/{id}/actions", a.requireStaff(serviceWork, a.changeServiceRequest))
 		mux.HandleFunc("POST /api/tasks", a.requireStaff(receptionWrite, a.createTask))
 		mux.HandleFunc("GET /api/tasks", a.requireStaff(receptionRead, a.listTasks))
 		mux.HandleFunc("POST /api/tasks/{id}/actions", a.requireStaff(receptionWrite, a.changeTask))

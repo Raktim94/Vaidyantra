@@ -19,10 +19,12 @@ import { CleaningWorklist } from "./cleaning";
 import { DepartmentDashboard } from "./department-dashboard";
 import { PatientRecords } from "./patient-records";
 import { Tasks } from "./tasks";
+import { ServiceWorklist } from "./service-worklist";
 import { useT } from "../i18n";
 import { Overview } from "./overview";
 import { IntakeAssistant } from "./intake-assistant";
 import { Inventory } from "./inventory";
+import { StockSafety } from "./stock-safety";
 import { Procurement } from "./procurement";
 import { Pharmacy } from "./pharmacy";
 import { LabOrders } from "./lab-orders";
@@ -59,8 +61,8 @@ export default function StaffWorkspace() {
   const { people, nameOf } = useDirectory(Boolean(session));
   const baseTabs: Tab[] = !session ? [] : session.mustChangePassword ? [] : session.role === "facility_admin" ? [
     { id: "overview", label: "Overview" }, { id: "team", label: "Team" }, { id: "organization", label: "Organization" }, { id: "departments", label: "Departments" }, { id: "queue", label: "Queue" }, { id: "follow-up", label: "Follow-up" }, { id: "patients", label: "Patients" }, { id: "tasks", label: "Tasks" },
-    { id: "policy", label: "Policy and absences" }, { id: "inventory", label: "Inventory" }, { id: "procurement", label: "Purchasing" }, { id: "reviews", label: "Cancellation reviews" },
-  ] : session.role === "bed_manager" ? [] : session.role === "housekeeping" ? [{ id: "cleaning", label: "Cleaning" }] : session.role === "nurse" ? [{ id: "nursing", label: "Nursing worklist" }] : session.role === "doctor" ? [{ id: "overview", label: "Overview" }, { id: "doctor", label: "Doctor view" }] : session.role === "pharmacist" ? [{ id: "pharmacy", label: "Pharmacy" }] : session.role === "lab_technician" ? [{ id: "lab", label: "Laboratory" }] : session.role === "scheduling_admin" ? [{ id: "overview", label: "Overview" }, { id: "policy", label: "Policy and absences" }] : (session.role === "stores_manager" || session.role === "stores_viewer") ? [{ id: "overview", label: "Overview" }, { id: "inventory", label: "Inventory" }, { id: "procurement", label: "Purchasing" }] : [
+    { id: "policy", label: "Policy and absences" }, { id: "inventory", label: "Inventory" }, { id: "stock-safety", label: "Stock safety" }, { id: "procurement", label: "Purchasing" }, { id: "reviews", label: "Cancellation reviews" },
+  ] : session.role === "bed_manager" ? [] : session.role === "housekeeping" ? [{ id: "cleaning", label: "Cleaning" }] : session.role === "nurse" ? [{ id: "nursing", label: "Nursing worklist" }] : session.role === "doctor" ? [{ id: "overview", label: "Overview" }, { id: "doctor", label: "Doctor view" }] : session.role === "pharmacist" ? [{ id: "pharmacy", label: "Pharmacy" }] : session.role === "lab_technician" ? [{ id: "lab", label: "Laboratory" }] : session.role === "scheduling_admin" ? [{ id: "overview", label: "Overview" }, { id: "policy", label: "Policy and absences" }] : (session.role === "stores_manager" || session.role === "stores_viewer") ? [{ id: "overview", label: "Overview" }, { id: "inventory", label: "Inventory" }, { id: "stock-safety", label: "Stock safety" }, { id: "procurement", label: "Purchasing" }] : [
     { id: "overview", label: "Overview" }, ...(session.role !== "reception_viewer" ? [{ id: "intake", label: "AI intake" }] : []), { id: "queue", label: "Queue" }, { id: "follow-up", label: "Follow-up" }, { id: "patients", label: "Patients" },
     ...(session.role === "receptionist" || session.role === "identity_steward" ? [{ id: "tasks", label: "Tasks" }] : []),
     { id: "reviews", label: "Cancellation reviews" },
@@ -71,7 +73,9 @@ export default function StaffWorkspace() {
   const receptionWorkspace = ["facility_admin", "receptionist", "reception_viewer", "identity_steward"].includes(session?.role ?? "");
   const overviewWorkspace = ["facility_admin", "receptionist", "reception_viewer", "identity_steward", "doctor", "scheduling_admin", "stores_manager", "stores_viewer"].includes(session?.role ?? "");
   const bedTab: Tab[] = bedStaff ? [{ id: "beds", label: "Beds" }] : [];
-  const tabs: Tab[] = onlineRequests ? [...baseTabs, ...bedTab, { id: "waitlist", label: "Waitlist" }, ...(bandStaff ? [{ id: "wristbands", label: "Wristbands" }] : []), { id: "online", label: "Online requests" }] : [...baseTabs, ...bedTab];
+  const serviceStaff = !!session && !session.mustChangePassword && ["doctor", "nurse", "housekeeping"].includes(session.role);
+  const normalTabs: Tab[] = onlineRequests ? [...baseTabs, ...bedTab, { id: "waitlist", label: "Waitlist" }, ...(bandStaff ? [{ id: "wristbands", label: "Wristbands" }] : []), { id: "online", label: "Online requests" }] : [...baseTabs, ...bedTab];
+  const tabs: Tab[] = serviceStaff ? [...normalTabs, { id: "service-requests", label: "Service requests" }] : normalTabs;
   const active = tabs.some((item) => item.id === tab) ? tab : tabs[0]?.id ?? "";
   function select(id: string) { setTab(id); if (window.location.hash !== `#${id}`) window.location.hash = id; }
   useEffect(() => { const read = () => { const hash = window.location.hash.slice(1); if (hash) setTab(hash); }; read(); window.addEventListener("hashchange", read); return () => window.removeEventListener("hashchange", read); }, []);
@@ -155,6 +159,7 @@ export default function StaffWorkspace() {
     {session && !session.mustChangePassword && <>
     <CommandPalette commands={[...tabs.map((item): Command => ({ id: `go-${item.id}`, label: item.label, hint: "Go to", run: () => select(item.id) })), { id: "front-desk", label: "Front desk", hint: "Open", run: () => { window.location.href = "/"; } }, { id: "refresh", label: "Refresh workspace", hint: "Action", run: () => void refresh() }]} />
     <TabList tabs={tabs} active={active} onSelect={select} />
+    {session && serviceStaff && <TabPanel id="service-requests" active={active}><ServiceWorklist role={session.role} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && overviewWorkspace && <TabPanel id="overview" active={active}><Overview role={uiRole} csrf={session.csrfToken} reviews={reviews} active={active === "overview"} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} onOpen={select} /></TabPanel>}
     {session && receptionWorkspace && session.role !== "reception_viewer" && <TabPanel id="intake" active={active}><IntakeAssistant csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} onOpen={select} /></TabPanel>}
     {session?.role === "facility_admin" && !session.mustChangePassword && <TabPanel id="departments" active={active}><DepartmentDashboard onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
@@ -170,6 +175,7 @@ export default function StaffWorkspace() {
     {session?.role === "nurse" && <TabPanel id="nursing" active={active}><NursingWorklist onExpired={() => { setSession(null); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session?.role === "doctor" && <TabPanel id="doctor" active={active}><DoctorView csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && (session.role === "stores_manager" || session.role === "stores_viewer" || session.role === "facility_admin") && !session.mustChangePassword && <TabPanel id="inventory" active={active}><Inventory actor={session.staffId} instance={session.instance} csrf={session.csrfToken} canWrite={session.role === "stores_manager" || session.role === "facility_admin"} /></TabPanel>}
+    {session && (session.role === "stores_manager" || session.role === "stores_viewer" || session.role === "facility_admin") && !session.mustChangePassword && <TabPanel id="stock-safety" active={active}><StockSafety instance={session.instance} csrf={session.csrfToken} canWrite={session.role === "stores_manager" || session.role === "facility_admin"} /></TabPanel>}
     {session && (session.role === "stores_manager" || session.role === "stores_viewer" || session.role === "facility_admin") && !session.mustChangePassword && <TabPanel id="procurement" active={active}><Procurement actor={session.staffId} instance={session.instance} csrf={session.csrfToken} canWrite={session.role === "stores_manager" || session.role === "facility_admin"} /></TabPanel>}
     {(session?.role === "scheduling_admin" || session?.role === "facility_admin") && !session.mustChangePassword && <TabPanel id="policy" active={active}><PolicyAdmin actor={session.staffId} csrf={session.csrfToken} instance={session.instance} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && (uiRole === "receptionist" || uiRole === "identity_steward") && !session.mustChangePassword && <TabPanel id="tasks" active={active}><Tasks staffId={session.staffId} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
