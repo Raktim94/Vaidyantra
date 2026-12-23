@@ -371,7 +371,8 @@ test("receptionist and identity steward split identity and caregiver decisions",
     await page.getByRole("button", { name: "Remove +919800000002" }).click();
     await page.getByText("Phone number removed.").waitFor();
     await page.getByText("+919800000099 · parent").waitFor();
-    assert.equal(await page.getByText("+919800000002 · self").count(), 0);
+    assert.equal(await page.getByText("+919800000002 · self", { exact: true }).count(), 0);
+    await page.getByText("+919800000002 · self · removed · Wrong person", { exact: true }).waitFor();
     await page.getByLabel("Caregiver (Demo Caregiver 0000)").fill("Demo Caregiver 0001");
     await page.locator("label", { hasText: "Relationship" }).locator("select").selectOption("spouse");
     await page.getByLabel("Verification reference").fill("Synthetic consent form 1");
@@ -733,11 +734,14 @@ test("an administrator withdraws a mistaken absence and records an early return"
     await clear.waitFor();
     assert.equal(await clear.isDisabled(), true);
     await show("2031-05-06");
+    await list.getByText("No absences declared for 2031-05-06.").waitFor();
     assert.equal(await clear.isDisabled(), true);
     await show("2031-05-05");
+    await list.getByText("in effect").waitFor();
     assert.equal(await clear.isEnabled(), true);
     page.once("dialog", dialog => dialog.accept());
     await clear.click();
+    await clear.waitFor({ state: "detached" });
     assert.equal(await clear.count(), 0);
     await list.getByRole("button", { name: "Withdraw general absence" }).click();
     await page.getByText(/Absence withdrawn/).waitFor();

@@ -174,10 +174,17 @@ func TestReceptionStaffSessions(t *testing.T) {
 	call("DELETE", "/api/staff/session", receptionist, "", 403)
 	w := call("DELETE", "/api/staff/session", receptionist, receptionistCSRF, 204)
 	cookies := w.Result().Cookies()
-	if len(cookies) != 1 || cookies[0].Name != staffCookie || cookies[0].MaxAge >= 0 ||
-		!cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].Path != "/" ||
-		cookies[0].SameSite != http.SameSiteStrictMode || cookies[0].Domain != "" {
-		t.Fatal("logout did not expire the secure session cookie")
+	if len(cookies) != 2 {
+		t.Fatalf("logout returned %d cookies, want both session variants", len(cookies))
+	}
+	seen := map[string]bool{}
+	for _, cookie := range cookies {
+		if (cookie.Name != staffCookie && cookie.Name != staffCookiePlain) || seen[cookie.Name] ||
+			cookie.MaxAge >= 0 || cookie.Value != "" || cookie.Secure != (cookie.Name == staffCookie) ||
+			!cookie.HttpOnly || cookie.Path != "/" || cookie.SameSite != http.SameSiteStrictMode || cookie.Domain != "" {
+			t.Fatalf("logout returned an invalid expired cookie: %+v", cookie)
+		}
+		seen[cookie.Name] = true
 	}
 	call("POST", "/api/appointments", receptionist, receptionistCSRF, 401)
 	// Revocation must block new writes as well as replay of a committed booking.

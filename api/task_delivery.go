@@ -79,6 +79,11 @@ func (a app) deliverTaskInbox(ctx context.Context) (bool, error) {
 	err = tx.QueryRow(ctx, `SELECT id,recipient_staff_id::text,attempts,review_cycle,state FROM task_notifications
 	 WHERE task_id=$1 AND state IN ('queued','sent') AND (attempts=0 OR updated_at <= clock_timestamp()-interval '30 seconds')
 	 ORDER BY updated_at,id FOR UPDATE LIMIT 1`, taskID).Scan(&id, &recipient, &attempts, &cycle, &previousState)
+	// The task selection can see an older statement snapshot while another
+	// worker finishes its last eligible notification. Recheck after locking.
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}

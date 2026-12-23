@@ -116,6 +116,10 @@ func (a app) createMessageDraft(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
 	key, instance := r.Header.Get("Idempotency-Key"), r.Header.Get("Demo-Instance")
+	if err != nil || id < 1 {
+		problem(w, 400, "Select the current appointment, template and request key.")
+		return
+	}
 	var input struct {
 		TemplateID int64
 		DelayID    *int64
@@ -124,7 +128,7 @@ func (a app) createMessageDraft(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	if err != nil || id < 1 || instance == "" || !requestKey.MatchString(key) || input.TemplateID < 1 || (input.DelayID != nil && *input.DelayID < 1) || (input.AbsenceID != nil && *input.AbsenceID < 1) {
+	if instance == "" || !requestKey.MatchString(key) || input.TemplateID < 1 || (input.DelayID != nil && *input.DelayID < 1) || (input.AbsenceID != nil && *input.AbsenceID < 1) {
 		problem(w, 400, "Select the current appointment, template and request key.")
 		return
 	}

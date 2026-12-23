@@ -40,6 +40,7 @@ func TestOutpatientAdmissionRejectsPaymentPriority(t *testing.T) {
 			body := `{"policyVersion":1,"entryKind":"walk_in","priority":"` + priority + `","reason":"Synthetic decision","payment":999}`
 			r := httptest.NewRequest(http.MethodPost, "/api/appointments/1/outpatient-queue", strings.NewReader(body))
 			r.SetPathValue("id", "1")
+			r.Header.Set("Content-Type", "application/json")
 			r.Header.Set("Idempotency-Key", "payment-test")
 			r.Header.Set("Demo-Instance", "synthetic")
 			w := httptest.NewRecorder()
