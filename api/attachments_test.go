@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -110,5 +111,18 @@ func TestAttachmentAccess(t *testing.T) {
 	}
 	if _, err = db.Exec(ctx, `UPDATE attachment_access_log SET allowed=true WHERE staff_id IN (SELECT id FROM staff_accounts WHERE issuer=$1)`, issuer); err == nil {
 		t.Fatal("audit log was mutable")
+	}
+}
+
+// Compose, CasaOS and the installer set only the data folder; uploads must still have a home.
+func TestAttachmentDirFallsBackToDataDir(t *testing.T) {
+	t.Setenv("FRONT_DESK_ATTACHMENT_DIR", "")
+	t.Setenv("FRONT_DESK_DATA_DIR", "/data")
+	if got := attachmentDir(); got != filepath.Join("/data", "attachments") {
+		t.Fatalf("fallback folder: %q", got)
+	}
+	t.Setenv("FRONT_DESK_ATTACHMENT_DIR", "/elsewhere")
+	if got := attachmentDir(); got != "/elsewhere" {
+		t.Fatalf("explicit folder: %q", got)
 	}
 }

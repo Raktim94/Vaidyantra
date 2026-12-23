@@ -143,6 +143,9 @@ func TestCustomerAccountsDependentsAndBookingRequests(t *testing.T) {
 	if rec := call(addDep, "POST", "/api/customer/dependents", `{"name":"Future","birthDate":"2999-01-01","relationship":"child"}`, alice); rec.Code != 400 {
 		t.Fatalf("future birth date must be refused, got %d", rec.Code)
 	}
+	if rec := call(addDep, "POST", "/api/customer/dependents", `{"name":"little one","birthDate":"2020-05-01","relationship":"child"}`, alice); rec.Code != 409 {
+		t.Fatalf("the same family member twice must be refused, got %d", rec.Code)
+	}
 	if rec := call(a.requireCustomer(a.customerDependents), "GET", "/api/customer/dependents", "", bob); strings.Contains(rec.Body.String(), "Little One") {
 		t.Fatalf("a customer must not see another account's dependents: %s", rec.Body)
 	}
