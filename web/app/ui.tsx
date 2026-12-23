@@ -145,7 +145,7 @@ export function AuthStage({ children, facility }: { children: ReactNode; facilit
   const { t } = useT();
   return <div className="auth-stage">
     <aside className="auth-hero" aria-hidden="false">
-      <a className="brand" href="/"><span className="brand-mark" aria-hidden="true">V</span>Vaidyantra</a>
+      <a className="brand" href="/"><img className="brand-mark" src="/logo.png" alt="" width={32} height={32} />Vaidyantra</a>
       <div className="hero-copy">
         <p className="eyebrow">{facility || t("Open-source hospital management")}</p>
         <h1>{facility ? t("Welcome back.") : t("Run your hospital from one calm place.")}</h1>

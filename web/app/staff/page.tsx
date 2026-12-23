@@ -138,13 +138,13 @@ export default function StaffWorkspace() {
   if (siteKnown && !loading && !session && !demoMode && !demoInstance && !error) return <AuthGate onSignedIn={() => void refresh()} />;
   return <WorkspaceShell staff><main id="staff-workspace">
     <header className="staff-header">
-      <div><p className="eyebrow">{session?.facilityName ? `Vaidyantra · ${session.facilityName}` : demoMode || demoInstance ? t("Vaidyantra · synthetic demo") : "Vaidyantra"}</p><h1>{t("Staff workspace")}</h1>
+      <div><h1>{t("Staff workspace")}</h1>
         <p>{t("Choose a section to continue your work.")}</p></div>
       <div className="staff-session-actions">{session && !session.mustChangePassword && <PaletteButton />}<ThemeToggle /><button className="secondary" onClick={() => void refresh()} disabled={loading}>{t("Refresh workspace")}</button>
         {session && <SignOut csrf={session.csrfToken} onSignedOut={() => { setSession(null); setReviews([]); void refresh(); }} />}</div>
     </header>
     {session && !session.mustChangePassword && <AssignmentPicker csrf={session.csrfToken} current={session.assignmentId} />}
-    {session && <div className="staff-role-summary"><div><span className="eyebrow">{session.facilityName ? t("Your role") : t("Your role · single synthetic facility")}</span><p><strong>{session.displayName || nameOf(session.staffId)} · {t(roleNames[session.role] ?? session.role.replaceAll("_", " "))}</strong></p></div><p>{t(roleSummary[session.role] ?? "No workspace has been configured for this role.")}</p></div>}
+    {session && <div className="staff-role-summary"><div><p><strong>{session.displayName || nameOf(session.staffId)} · {t(roleNames[session.role] ?? session.role.replaceAll("_", " "))}{session.facilityName && ` · ${session.facilityName}`}</strong></p></div><p>{t(roleSummary[session.role] ?? "No workspace has been configured for this role.")}</p></div>}
     {!session && !loading && (demoMode ? <p>Open the front desk to use this demo. Staff workspaces require a staff-mode server.</p> : <AuthGate onSignedIn={() => void refresh()} />)}
     {session?.mustChangePassword && <ChangePassword csrf={session.csrfToken} forced onDone={() => void refresh()} />}
     {loading && <Skeleton rows={3} label={t("Checking staff access…")} />}

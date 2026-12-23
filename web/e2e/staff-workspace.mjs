@@ -1353,7 +1353,7 @@ test("laboratory worklist opens older pages", { timeout: 60_000 }, async () => {
     await worklist.getByRole("button", { name: "Previous page" }).click();
     await worklist.getByText("Recent patient").first().waitFor();
     await worklist.getByLabel("Order status").selectOption("ordered");
-    await worklist.getByText("No lab orders match these filters.").waitFor();
+    await worklist.getByText("No lab orders match these filters. Adjust the filters to see other orders.").waitFor();
     assert.equal(await worklist.getByRole("button", { name: "Previous page" }).isDisabled(), true);
   } finally { await browser.close(); }
 });

@@ -10,7 +10,7 @@ export function WorkspaceShell({ staff = false, children, onToday }: { staff?: b
     <a className="skip-link" href={staff ? "#staff-workspace" : "#workspace"}>{t("Skip to workspace")}</a>
     <div className="app-shell">
       <aside className="rail" aria-label={t("Workspace navigation")}>
-        <a className="brand" href={front || "#workspace"}><span className="brand-mark" aria-hidden="true">V</span>Vaidyantra</a>
+        <a className="brand" href={front || "#workspace"}><img className="brand-mark" src="/logo.png" alt="" width={32} height={32} />Vaidyantra</a>
         <p className="eyebrow">{t("Hospital workspace")}</p>
         {site?.demo ? <nav>
           <a href={front + "#appointment-queue"} onClick={onToday} aria-current={staff ? undefined : "page"}>{t("Today")}</a>

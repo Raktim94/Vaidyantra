@@ -16,7 +16,7 @@ export default function PublicProfile() {
   }, []);
   const ready = typeof state === "object";
   return <div className="public-page">
-    <header className="public-top"><a className="brand" href="/find/"><span className="brand-mark" aria-hidden="true">V</span>Vaidyantra</a><ThemeToggle /></header>
+    <header className="public-top"><a className="brand" href="/find/"><img className="brand-mark" src="/logo.png" alt="" width={32} height={32} />Vaidyantra</a><ThemeToggle /></header>
     <main id="main" className="public-main">
       {state === "loading" && <div className="skeleton" role="status" aria-label={t("Loading")}><span className="skeleton-line" style={{ width: "60%" }} /><span className="skeleton-line" style={{ width: "40%" }} /><span className="skeleton-line" style={{ width: "80%" }} /></div>}
       {state === "missing" && <section className="empty-state"><h1>{t("No public profile")}</h1><p>{t("This facility has not published a public profile.")}</p></section>}
@@ -31,7 +31,7 @@ export default function PublicProfile() {
           <dt>{t("Time zone")}</dt><dd>{state.timeZone}</dd>
         </dl>
         <h2>{t("Services and departments")}</h2>
-        {state.services.length ? <ul className="chip-list" aria-label={t("Services and departments")}>{state.services.map((s) => <li key={s.name}>{s.name}{t(departmentKindNames[s.kind] ?? "Other") !== s.name && <small>{t(departmentKindNames[s.kind] ?? "Other")}</small>}</li>)}</ul> : <p className="help">{t("No departments are listed yet.")}</p>}
+        {state.services.length ? <ul className="plain-list" aria-label={t("Services and departments")}>{state.services.map((s) => <li key={s.name}>{s.name}{t(departmentKindNames[s.kind] ?? "Other") !== s.name && <small>{t(departmentKindNames[s.kind] ?? "Other")}</small>}</li>)}</ul> : <p className="help">{t("No departments are listed yet.")}</p>}
         <p className="help">{t("Create an account to ask for an appointment. The clinic replies with a confirmed time; nothing is booked until then.")}</p>
         <p><a className="button-link cta" href="/account/">{t("Request an appointment")}</a>{state.profile.phone && <> <a className="button-link" href={`tel:${state.profile.phone.replace(/[^0-9+]/g, "")}`}>{t("Call to book")}</a></>}</p>
       </article>}
