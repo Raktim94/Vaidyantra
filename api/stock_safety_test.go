@@ -152,6 +152,19 @@ func TestStockSafetyExpiryBalances(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &batches); err != nil || !batches[0].Quarantined {
 		t.Fatalf("quarantine not visible: %s %v", w.Body, err)
 	}
+	// The dispatch list reads stock, so the hold has to be visible there too.
+	req = httptest.NewRequest("GET", "http://localhost:8080/api/inventory/stock", nil).WithContext(ctx)
+	req.AddCookie(staffSessionCookie(token))
+	w = httptest.NewRecorder()
+	a.routes().ServeHTTP(w, req)
+	if err := json.Unmarshal(w.Body.Bytes(), &stock); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range stock.Lines {
+		if line.ReceiptID == receipt && !line.Quarantined {
+			t.Fatalf("held lot not marked in stock: %+v", line)
+		}
+	}
 	release := fmt.Sprintf(`{"receiptId":%d,"kind":"released","note":"reviewed"}`, receipt)
 	post(path, release, token, "same-actor", 409)
 	post(path, release, other, "release", 201)

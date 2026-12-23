@@ -161,3 +161,35 @@ test("an emergency action is not saved over a colleague's newer change", { timeo
     assert.equal(await page.getByRole("button", { name: "Save action" }).isDisabled(), true);
   });
 });
+
+test("the team list stays usable on a laptop and Assignments opens in view", { timeout: 30_000 }, () => {
+  const account = { staffId: "other", displayName: "Synthetic Staff", username: "synthetic", role: "receptionist", enabled: true, mustChangePassword: false, lockedUntil: null, departmentId: null, department: null };
+  return open("facility_admin", "/staff/#team", {
+    "/api/staff/accounts": Array.from({ length: 8 }, (_, i) => ({ ...account, staffId: `s${i}`, username: `user${i}`, displayName: `Synthetic Staff ${i}` })),
+  }, async (page) => {
+    const button = page.getByRole("button", { name: "Assignments" }).first();
+    for (const width of [768, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      assert((await button.boundingBox()).width > 80, `button keeps its label at ${width}px`);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `no sideways scroll at ${width}px`);
+    }
+    await button.click();
+    const top = () => page.getByRole("region", { name: "Manage assignments" }).evaluate((element) => element.getBoundingClientRect().top);
+    await page.waitForTimeout(1000);
+    assert((await top()) < 800, "the panel is scrolled into view");
+  });
+});
+
+test("the visit date is locked while a note is typed but unsigned", { timeout: 30_000 }, () => {
+  const visit = { id: 1, patientId: 1, service: "consultation", status: "handed_off", startsAt: "2030-01-01T05:00:00Z", waitingSince: null, instance: "instance", alias: "Synthetic Patient", handedOffAt: "2030-01-01T05:00:00Z", readyForDoctor: true };
+  return open("doctor", "/staff/#doctor", {
+    "/api/appointments": [visit],
+    "/api/appointments/1/visit-note": (route) => route.fulfill({ status: 404, json: {} }),
+  }, async (page) => {
+    await page.getByRole("button", { name: "Visit note", exact: true }).click();
+    await page.getByRole("textbox", { name: /^Complaint/ }).fill("Synthetic cough");
+    assert.equal(await page.getByLabel("Visit date").isDisabled(), true);
+    await page.getByRole("textbox", { name: /^Complaint/ }).fill("");
+    assert.equal(await page.getByLabel("Visit date").isDisabled(), false);
+  });
+});
