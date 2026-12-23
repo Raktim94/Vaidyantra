@@ -95,7 +95,7 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen, active }: { r
             {urgentReviews.slice(0, 5).map((review) => <li key={`r${review.id}`}><span>{t("Review")}:</span> {review.alias} · {review.reason}</li>)}</ul>}
         </div>
       </div>
-      <details><summary>{t("Show details")}</summary>
+      <details><summary>{t("Show cancellation reviews and appointment status")}</summary>
         <div className="stat-grid"><Stat title="Cancellation reviews" value={reviews.length} note={`${urgentReviews.length} overdue`} tone={urgentReviews.length ? "danger" : ""} /></div>
         <div className="overview-panel"><h3>{t("Today by status")}</h3>
           {!data?.visits ? <p className="help">{!busy && t("Today's appointments are unavailable.")}</p> : total === 0 ? <p className="help">{t("No appointments are booked today.")}</p> :
@@ -104,7 +104,7 @@ export function Overview({ role, csrf, reviews, onExpired, onOpen, active }: { r
         </div>
       </details>
       {data?.visits && data.queue !== null && <DailyBriefing csrf={csrf} onExpired={onExpired} onOpen={onOpen} counts={{ total, scheduled: counts.get("scheduled") ?? 0, checkedIn: counts.get("checked_in") ?? 0, late: counts.get("late") ?? 0, handedOff: counts.get("handed_off") ?? 0, cancelled: counts.get("cancelled") ?? 0, noShow: counts.get("no_show") ?? 0, queue: data.queue, overdueTasks: overdueTasks.length, overdueReviews: urgentReviews.length }} />}
-      <details><summary>{t("Show details")}</summary>
+      <details><summary>{t("Show charts")}</summary>
       {data?.visits && data.timeZone && <TodayCharts visits={data.visits} timeZone={data.timeZone} />}
       <Dashboard onExpired={onExpired} onOpen={onOpen} />
       </details>

@@ -108,10 +108,10 @@ export function LabOrders({ actor, instance, csrf, onExpired, appointmentId }: P
     {!doctor && <label>{t("Order status")} <select value={status} disabled={busy || orders === null} onChange={(event) => void changePage(0, event.target.value)}>
       <option value="">{t("All orders")}</option><option value="ordered">{t("Awaiting collection")}</option><option value="recollection">{t("Recollection reviews")}</option><option value="collected">{t("Awaiting result")}</option><option value="resulted">{t("Resulted")}</option>
     </select></label>}
-    {!doctor && <form onSubmit={(event) => { event.preventDefault(); void changePage(0, status, patient.trim()); }} className="inline-fields">
-      <label>{t("Patient alias")}<input value={patient} maxLength={100} onChange={(event) => setPatient(event.target.value)} /></label>
-      <p className="help">A permanent chart search also finds orders on linked temporary charts. Each order shows its original chart alias.</p>
+    {!doctor && <form onSubmit={(event) => { event.preventDefault(); void changePage(0, status, patient.trim()); }} className="lab-search">
+      <label>{t("Patient alias")}<input aria-describedby="lab-search-hint" value={patient} maxLength={100} onChange={(event) => setPatient(event.target.value)} /></label>
       <button type="submit" disabled={busy || orders === null}>{t("Search")}</button>
+      <small className="help" id="lab-search-hint">{t("A permanent chart search also finds orders on linked temporary charts. Each order shows its original chart alias.")}</small>
     </form>}
     {doctor && <><div className="inline-fields"><label>{t("Test")}<select value={choice} onChange={(event) => setChoice(event.target.value)}>{catalogue.map((item) => <option key={item.code} value={item.code}>{t(item.name)}</option>)}</select></label><label>{t("Laboratory department")}<select value={department} onChange={(event) => setDepartment(event.target.value)}><option value="">{t("Unassigned laboratory")}</option>{departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><button type="button" disabled={busy || !choice || orders === null} onClick={() => void send(`/api/appointments/${appointmentId}/lab-orders`, { testCode: choice, ...(department ? { departmentId: Number(department) } : {}) }, "Lab test ordered.")}>{busy ? t("Saving…") : t("Order test")}</button></div><p className="help">{t("Unassigned orders are visible to laboratory staff without a department.")}</p></>}
     {orders === null ? (!error && <p role="status">{t("Loading lab orders…")}</p>) : orders.length === 0 ? <p className="empty-state">{t(status || appliedPatient ? "No lab orders match these filters. Adjust the filters to see other orders." : "No lab orders yet. Create an order to see it here.")}</p> : <ul className="lab-order-list">{orders.map((order) => <li key={order.id}>
@@ -124,12 +124,14 @@ export function LabOrders({ actor, instance, csrf, onExpired, appointmentId }: P
       {!doctor && order.status === "ordered" && !order.rejectionId && <div><p className="help">{t("Compare the patient alias on the sample label with this order. This synthetic check does not verify specimen identity.")}</p><label>{t("Patient alias on sample")}<input maxLength={100} value={sampleAliases[order.id] ?? ""} onChange={(event) => setSampleAliases({ ...sampleAliases, [order.id]: event.target.value })} /></label><button type="button" disabled={busy || !!pending || !(sampleAliases[order.id] ?? "").trim()} onClick={() => void send(`/api/lab/orders/${order.id}/actions`, { action: "collect", patientAlias: sampleAliases[order.id] }, "Sample marked collected.")}>{t("Mark collected")}</button></div>}
       {!doctor && order.status === "collected" && <div className="lab-result-entry"><label>{t("Result")}<textarea maxLength={500} rows={3} value={result[order.id] ?? ""} onChange={(event) => setResult({ ...result, [order.id]: event.target.value })} /></label><button type="button" disabled={busy || !!pending || !(result[order.id] ?? "").trim()} onClick={() => void send(`/api/lab/orders/${order.id}/actions`, { action: "result", result: result[order.id] }, "Result recorded.")}>{t("Record result")}</button></div>}
     </li>)}</ul>}
-    {orders && <div>
+    {orders && <>
       <p className="help">{t("Orders can change between pages. Refresh to see the latest orders.")}</p>
-      <button type="button" className="secondary" disabled={busy || offset === 0} onClick={() => void changePage(Math.max(0, offset - 200))}>{t("Previous page")}</button>
-      <span> {t("Page")} {Math.floor(offset / 200) + 1} </span>
-      <button type="button" className="secondary" disabled={busy || orders.length < 200} onClick={() => void changePage(offset + 200)}>{t("Next page")}</button>
-    </div>}
+      <div className="lab-pagination">
+        <button type="button" className="secondary" disabled={busy || offset === 0} onClick={() => void changePage(Math.max(0, offset - 200))}>{t("Previous page")}</button>
+        <span>{t("Page")} {Math.floor(offset / 200) + 1}</span>
+        <button type="button" className="secondary" disabled={busy || orders.length < 200} onClick={() => void changePage(offset + 200)}>{t("Next page")}</button>
+      </div>
+    </>}
     <LabSendouts orders={orders ?? []} doctor={doctor} instance={instance} csrf={csrf} onExpired={onExpired} />
   </section>;
 }

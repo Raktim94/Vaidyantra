@@ -88,7 +88,7 @@ export function ThemeToggle() {
   const [theme, setTheme] = useTheme();
   const next: Theme = theme === "system" ? "dark" : theme === "dark" ? "light" : "system";
   return <button type="button" className="secondary theme-toggle" onClick={() => setTheme(next)} aria-label={`${t("Theme")}: ${t(theme === "system" ? "Automatic" : theme === "dark" ? "Dark" : "Light")}. ${t("Switch to")} ${t(next === "system" ? "Automatic" : next === "dark" ? "Dark" : "Light")}`}>
-    <span className={`theme-dot theme-${theme}`} aria-hidden="true" /> {t(theme === "system" ? "Automatic" : theme === "dark" ? "Dark" : "Light")}
+    <span className={`theme-dot theme-${theme}`} aria-hidden="true" /> {t("Theme")}: {t(theme === "system" ? "Automatic" : theme === "dark" ? "Dark" : "Light")}
   </button>;
 }
 

@@ -51,7 +51,7 @@ function ReassessmentIntervals({ instance, csrf, onExpired }: EmergencyProps) {
     }
   }
 
-  return <section>
+  return <WorklistSection>
     <h2>{t("Reassessment intervals")}</h2>
     <p>{t("These times are facility settings and have not been clinically validated.")}</p>
     <p>{t("Enter 1 to 480 minutes per level. Each time must be at least as long as the previous one.")}</p>
@@ -64,9 +64,8 @@ function ReassessmentIntervals({ instance, csrf, onExpired }: EmergencyProps) {
       </label>)}
       <button disabled={busy}>{t("Save")}</button>
     </form>}
-    {error && <p role="alert">{error}</p>}
-    {saved && <p role="status">{t("Reassessment intervals saved.")}</p>}
-  </section>;
+    <Feedback error={error} message={saved ? t("Reassessment intervals saved.") : ""} />
+  </WorklistSection>;
 }
 
 function EmergencyBoard({ role, instance, csrf, onExpired }: EmergencyProps) {

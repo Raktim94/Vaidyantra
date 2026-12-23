@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useT } from "../i18n";
+import { EmptyState, InlineError, WorklistSection } from "./worklist-ui";
 
 type Sendout = { id: number; labOrderId: number; externalLabName: string; trackingRef: string; state: string; expectedBy: string; revision: number; overdue: boolean };
 type Ack = { id: number; labOrderId: number; recordedBy: string; acknowledgedAt: string | null; overdue: boolean };
 type Props = { orders: { id: number; patient: string; testCode: string }[]; doctor: boolean; instance: string; csrf: string; onExpired: () => void };
 
 export function LabSendouts({ orders, doctor, instance, csrf, onExpired }: Props) {
+  const heading = useId();
   const { t } = useT();
   const [items, setItems] = useState<Sendout[]>([]);
   const [acks, setAcks] = useState<Ack[]>([]);
@@ -38,10 +40,10 @@ export function LabSendouts({ orders, doctor, instance, csrf, onExpired }: Props
     finally { setBusy(false); }
   }
   const pendingAcks = acks.filter((item) => !item.acknowledgedAt).sort((a, b) => Number(b.overdue) - Number(a.overdue));
-  return <section aria-label={t(doctor ? "Critical results" : "Lab send-outs")}>
-    <h3>{t(doctor ? "Critical results" : "Lab send-outs")}</h3>
-    {message && <p role="alert">{message}</p>}
-    {doctor ? (pendingAcks.length ? <ul>{pendingAcks.map((item) => <li key={item.id}><p>{t("Lab order")} {item.labOrderId} · {t("Recorded by")} {item.recordedBy}</p>{item.overdue && <p>{t("Overdue after 30 minutes")}</p>}<button disabled={busy} onClick={() => void send(`/api/lab/critical-acks/${item.id}/acknowledge`, {})}>{t("Acknowledge")}</button></li>)}</ul> : <p>{t("No unacknowledged critical results.")}</p>) : <>
+  return <WorklistSection labelledBy={heading}>
+    <h3 id={heading}>{t(doctor ? "Critical results" : "Lab send-outs")}</h3>
+    {message && <InlineError>{message}</InlineError>}
+    {doctor ? (pendingAcks.length ? <ul>{pendingAcks.map((item) => <li key={item.id}><p>{t("Lab order")} {item.labOrderId} · {t("Recorded by")} {item.recordedBy}</p>{item.overdue && <p>{t("Overdue after 30 minutes")}</p>}<button disabled={busy} onClick={() => void send(`/api/lab/critical-acks/${item.id}/acknowledge`, {})}>{t("Acknowledge")}</button></li>)}</ul> : <EmptyState>{t("No unacknowledged critical results.")}</EmptyState>) : <>
       <form onSubmit={(event) => { event.preventDefault(); void send("/api/lab/sendouts", { labOrderId: Number(order), externalLabName: lab, trackingRef: tracking, expectedBy: date }); }}>
         <label>{t("Lab order")}<select required value={order} onChange={(event) => setOrder(event.target.value)}><option value="">{t("Select an order")}</option>{orders.map((item) => <option key={item.id} value={item.id}>{item.id} · {item.testCode}</option>)}</select></label>
         <label>{t("External lab name")}<input required maxLength={100} value={lab} onChange={(event) => setLab(event.target.value)} /></label>
@@ -49,11 +51,11 @@ export function LabSendouts({ orders, doctor, instance, csrf, onExpired }: Props
         <label>{t("Expected by")}<input required type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
         <button disabled={busy || !order}>{t("Create send-out")}</button>
       </form>
-      {items.length === 0 && <p>{t("No send-outs yet.")}</p>}
+      {items.length === 0 && <EmptyState>{t("No send-outs yet.")}</EmptyState>}
       {([ ["pending_dispatch", "Pending dispatch"], ["dispatched", "Dispatched"], ["result_received", "Result received"] ] as const).map(([state, label]) => {
         const group = items.filter((item) => item.state === state).sort((a, b) => Number(b.overdue) - Number(a.overdue));
         return group.length ? <div key={state}><h4>{t(label)}</h4><ul>{group.map((item) => <li key={item.id}><p>{t("Lab order")} {item.labOrderId} · {item.externalLabName} · {item.trackingRef}</p><p>{item.overdue ? t("Overdue since") : t("Expected by")} {item.expectedBy}</p>{state !== "result_received" && <button type="button" disabled={busy} onClick={() => void send(`/api/lab/sendouts/${item.id}/${state === "pending_dispatch" ? "dispatch" : "receive"}`, { expectedRevision: item.revision })}>{t(state === "pending_dispatch" ? "Mark dispatched" : "Record result received")}</button>}</li>)}</ul></div> : null;
       })}
     </>}
-  </section>;
+  </WorklistSection>;
 }
