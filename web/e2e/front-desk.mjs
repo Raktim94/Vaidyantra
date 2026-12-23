@@ -1605,6 +1605,7 @@ test("contact follow-up actions describe the appointment they affect", { timeout
     await page.getByLabel("Facility date").fill("2031-02-01");
     await page.getByRole("button", { name: "Load follow-up" }).click();
     const actions = page.getByRole("button", { name: "Record another failed attempt" });
+    await actions.first().waitFor();
     assert.equal(await actions.count(), 2);
     for (const [index, appointment] of [[0, 61], [1, 62]]) {
       const action = actions.nth(index);
