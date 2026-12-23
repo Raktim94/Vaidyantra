@@ -17,7 +17,7 @@ const faqs = [
   ['Is Vaidyantra ready for real patients?', 'No. This is a single-facility prototype and is not approved for clinical use.'],
   ['Can I try it?', 'Yes, right now. The live demo opens straight into the staff workspace with synthetic data and no password, and it resets every three hours. You can also install your own copy with one command.'],
   ['Does the intake assistant make clinical decisions?', 'No. It provides advisory suggestions. Deterministic safety rules run even without an AI provider, and a live model-backed request has not been verified.'],
-  ['How do I install it?', 'Run the one-command installer from the repository (needs Docker with Compose). It starts the app and PostgreSQL and prints a one-time setup token; the first visit creates your administrator, who then adds staff with their own passwords. No demo data is created. The installer has not yet been run against a real Docker host, so treat it as untested.'],
+  ['How do I install it?', 'Run the one-command installer from the repository (needs Docker with Compose). It starts the app and PostgreSQL and prints a one-time setup token; the first visit creates your administrator, who then adds staff with their own passwords. No demo data is created. The installer is run in CI on a clean Linux machine on every change to it; it has not been tested on other systems.'],
   ['Can I contribute?', 'Yes. Explore the repository, documentation, and roadmap to see what is implemented and where help is needed.'],
 ];
 
@@ -109,7 +109,7 @@ export default function Home() {
                 <div><dt>First-run setup and staff accounts</dt><dd>Built, password sign-in</dd></div>
                 <div><dt>Real-world validation</dt><dd>Still needed</dd></div>
                 <div><dt>Public synthetic demo</dt><dd>Live, resets every 3 hours</dd></div>
-                <div><dt>One-command install</dt><dd>Written, untested on Docker</dd></div>
+                <div><dt>One-command install</dt><dd>Verified in CI on clean Linux</dd></div>
                 <div><dt>Doctor visit note</dt><dd>Demo, signed and immutable</dd></div>
                 <div><dt>Backup and restore</dt><dd>Checked on a scratch database</dd></div>
                 <div><dt>Real patient use</dt><dd>Not supported</dd></div>

@@ -421,7 +421,7 @@ Vaidyantra installs as a real application: an empty database, a one-time setup t
 curl -fsSL https://raw.githubusercontent.com/Raktim94/Vaidyantra/main/install.sh | bash
 ```
 
-It needs Docker with Compose, creates a `vaidyantra` folder with a random database password, starts the app and PostgreSQL, waits until it is healthy and prints the address and the one-time setup token. Re-running it is safe. From a clone, `./install.sh` builds the image from source instead. This pulls `ghcr.io/raktim94/vaidyantra:0.2.0`, which has to be published first (see below); the script has not yet been run against a real Docker host.
+It needs Docker with Compose, creates a `vaidyantra` folder with a random database password, starts the app and PostgreSQL, waits until it is healthy and prints the address and the one-time setup token. Re-running it is safe. From a clone, `./install.sh` builds the image from source instead. This pulls the published multi-architecture image `ghcr.io/raktim94/vaidyantra:0.3.0`. The [One-command installer workflow](https://github.com/Raktim94/Vaidyantra/actions/workflows/installer.yml) runs it on a clean GitHub runner and checks that first-run setup is offered; it has not been run on other operating systems.
 
 ### Docker, by hand
 
@@ -547,7 +547,7 @@ Not complete: real staff sign-in, a live AWS deployment, a live Bedrock call, cl
 | Printable queue ticket | Chromium print layout verified | A physical printer has not been tested. |
 | AI intake | Rule-backed advice works without a model; provider integrations are implemented | Live Bedrock use is unverified; clinical and Bengali wording review is needed. It does not diagnose or change records. |
 | English and Bengali | Core reception, Overview and intake screens | Some staff screens and server messages remain English; native-speaker review is pending. |
-| Hosting | Local and Docker setups documented; AWS configuration written | No live AWS deployment has been verified, and deployment is currently paused. |
+| Hosting | Local and Docker setups documented; AWS configuration written | No live AWS deployment has been verified. The public demo runs on a self-hosted Docker host (`deploy/demo/`), not on AWS. |
 | Security and readiness | Demo sessions and server-side permission checks | Real identity provider, privacy and operational review, backups and pilot validation. |
 
 Billing, clinical orders beyond the laboratory workflow, coded diagnoses, prescriptions, a patient portal, live notifications and multi-facility operation are not implemented. Cancellation review can record an internal notification intent but sends nothing; message drafts and contact attempts do not imply delivery. The [backlog](BACKLOG.md) tracks remaining work and the [roadmap](ROADMAP.md) covers broader hospital features. There is no reliable completion percentage or date, because several items depend on owner decisions or real-world validation.
