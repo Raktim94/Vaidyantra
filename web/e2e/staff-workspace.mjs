@@ -1535,7 +1535,7 @@ test("a nurse sees only reception handoffs in the read-only worklist", { timeout
     await signIn(page, "Demo nurse", "Nursing worklist");
     await page.getByText("Demo Patient 1001").waitFor();
     assert.equal(await page.getByText("Demo Patient 1002").count(), 0);
-    assert.equal(await page.getByRole("tab").count(), 1);
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Nursing worklist", "Service requests"]);
     assert.equal(await page.getByRole("button", { name: /Visit note|Collect|Order test/ }).count(), 0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
