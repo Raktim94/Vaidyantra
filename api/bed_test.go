@@ -712,10 +712,10 @@ func TestAdmissionAndBedAssignmentRules(t *testing.T) {
 	// Ward mapping and department activity are checked under row locks. Change
 	// each while acceptance is waiting, then verify no transfer state moved.
 	for _, change := range []struct {
-		name string
-		update string
+		name    string
+		update  string
 		restore string
-		id int64
+		id      int64
 	}{
 		{"ward mapping", "UPDATE wards SET department_id=$2 WHERE id=$1", "UPDATE wards SET department_id=$2 WHERE id=$1", int64(wardID)},
 		{"department activity", "UPDATE facility_departments SET active=false WHERE id=$1", "UPDATE facility_departments SET active=true WHERE id=$1", departmentID},

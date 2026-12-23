@@ -93,7 +93,7 @@ func (a app) saveSendoutEvent(w http.ResponseWriter, r *http.Request, tx pgx.Tx,
 
 func (a app) createSendout(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		LabOrderID int64 `json:"labOrderId"`
+		LabOrderID                               int64 `json:"labOrderId"`
 		ExternalLabName, TrackingRef, ExpectedBy string
 	}
 	if !decode(w, r, &in) {

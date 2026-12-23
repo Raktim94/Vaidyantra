@@ -187,7 +187,7 @@ func main() {
 	}
 	mux := a.routes()
 	if root := os.Getenv("FRONT_DESK_WEB_DIR"); root != "" {
-		mux.Handle("/", http.FileServer(http.Dir(root)))
+		mux.Handle("/", staticFiles(root))
 	}
 	listen := os.Getenv("FRONT_DESK_LISTEN")
 	if listen == "" {
