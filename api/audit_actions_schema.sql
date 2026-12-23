@@ -15,6 +15,7 @@ ALTER TABLE staff_reception_audit DROP CONSTRAINT IF EXISTS staff_reception_audi
   'lab.result', 'lab.reject', 'lab.resolve', 'lab.takeover',
   'emergency.create', 'emergency.change', 'emergency.intervals',
   'sendout.create', 'sendout.dispatch', 'sendout.receive', 'lab.acknowledge',
+  'equipment.create', 'equipment.change', 'outage.report', 'outage.resolve',
   'incident.create', 'incident.change', 'nursing.observation', 'nursing.handoff', 'nursing.ack',
   'procurement.request.create', 'procurement.request.approve', 'procurement.request.reject', 'procurement.request.order'
  )) NOT VALID;

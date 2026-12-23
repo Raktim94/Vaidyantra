@@ -108,13 +108,16 @@ var auditActionsSchema string
 //go:embed procurement_schema.sql
 var procurementSchema string
 
+//go:embed equipment_schema.sql
+var equipmentSchema string
+
 //go:embed service_request_schema.sql
 var serviceRequestSchema string
 
 //go:embed emergency_schema.sql
 var emergencySchema string
 
-var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + stockSafetySchema + "\n" + stockWriteoffSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + visitNoteSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema + "\n" + bedSchema + "\n" + attachmentsSchema + "\n" + serviceRequestSchema + "\n" + procurementSchema + "\n" + incidentSchema + "\n" + nursingObsSchema + "\n" + emergencySchema + "\n" + sendoutSchema + "\n" + auditActionsSchema
+var schema = baseSchema + "\n" + schedulingSchema + "\n" + queueSchema + "\n" + cancellationSchema + "\n" + messageSchema + "\n" + identitySchema + "\n" + proxySchema + "\n" + taskSchema + "\n" + stewardSchema + "\n" + absenceSchema + "\n" + contactSchema + "\n" + inventorySchema + "\n" + stockSafetySchema + "\n" + stockWriteoffSchema + "\n" + catalogueImportSchema + "\n" + accountsSchema + "\n" + facilitySchema + "\n" + labSchema + "\n" + visitNoteSchema + "\n" + pharmacySchema + "\n" + assignmentSchema + "\n" + labRecollectionSchema + "\n" + customerSchema + "\n" + waitlistSchema + "\n" + wristbandSchema + "\n" + bedSchema + "\n" + attachmentsSchema + "\n" + serviceRequestSchema + "\n" + procurementSchema + "\n" + incidentSchema + "\n" + nursingObsSchema + "\n" + emergencySchema + "\n" + sendoutSchema + "\n" + equipmentSchema + "\n" + auditActionsSchema
 
 type app struct {
 	db          *pgxpool.Pool
@@ -313,6 +316,11 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("GET /api/incidents", a.requireStaff(incidentWork, a.listIncidents))
 		mux.HandleFunc("POST /api/incidents", a.requireStaff(incidentWork, a.createIncident))
 		mux.HandleFunc("POST /api/incidents/{id}/actions", a.requireStaff(incidentWork, a.changeIncident))
+		mux.HandleFunc("GET /api/equipment", a.requireStaff(equipmentRead, a.listEquipment))
+		mux.HandleFunc("POST /api/equipment", a.requireStaff(equipmentManage, a.createEquipment))
+		mux.HandleFunc("POST /api/equipment/{id}/actions", a.requireStaff(equipmentCheck, a.changeEquipment))
+		mux.HandleFunc("POST /api/utility-outages", a.requireStaff(equipmentCheck, a.reportOutage))
+		mux.HandleFunc("POST /api/utility-outages/{id}/resolve", a.requireStaff(equipmentManage, a.resolveOutage))
 		mux.HandleFunc("GET /api/service-requests", a.requireStaff(serviceWork, a.listServiceRequests))
 		mux.HandleFunc("POST /api/service-requests", a.requireStaff(serviceWork, a.createServiceRequest))
 		mux.HandleFunc("POST /api/service-requests/{id}/actions", a.requireStaff(serviceWork, a.changeServiceRequest))

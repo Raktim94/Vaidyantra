@@ -1167,7 +1167,7 @@ test("a doctor sees handed-off patients, signs a visit note and cannot change re
       ] });
     });
     await signIn(page, "Demo doctor");
-    assert.deepEqual(await page.getByRole("tab").allInnerTexts(), ["Overview", "Doctor view", "Service requests", "Emergency", "Incidents"]);
+    assert.deepEqual(await page.getByRole("tab").allInnerTexts(), ["Overview", "Doctor view", "Service requests", "Emergency", "Equipment", "Incidents"]);
     await openTab(page, "Doctor view");
     const ready = page.locator(".overview-panel", { has: page.getByRole("heading", { name: "Handed off to you" }) });
     await ready.getByText("Anita Sharma · Demo Patient 1001").waitFor();
@@ -1539,7 +1539,7 @@ test("a nurse sees only reception handoffs in the read-only worklist", { timeout
     await signIn(page, "Demo nurse", "Nursing worklist");
     await page.getByText("Demo Patient 1001").waitFor();
     assert.equal(await page.getByText("Demo Patient 1002").count(), 0);
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Nursing worklist", "Service requests", "Emergency", "Incidents"]);
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Nursing worklist", "Service requests", "Emergency", "Equipment", "Incidents"]);
     assert.equal(await page.getByRole("button", { name: /Visit note|Collect|Order test/ }).count(), 0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
@@ -1810,5 +1810,40 @@ test("emergency reassessment intervals save all five levels for a facility admin
     await page.getByText("Reassessment intervals saved.").waitFor();
     assert.deepEqual(saved, { minutes: [5, 20, 30, 60, 120] });
     assert.equal(await page.getByRole("button", { name: "Register arrival" }).count(), 0);
+  } finally { await browser.close(); }
+});
+
+test("Equipment shows a reported outage and records a check", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+    const asset = { id: 9, name: "Demo pump", assetTag: "EQ-53", location: "Ward Q", state: "needs_check", revision: 3 };
+    const outages = [];
+    await page.route("**/api/equipment", route => route.fulfill({ json: { equipment: [asset], outages } }));
+    await page.route("**/api/utility-outages", route => {
+      const request = route.request();
+      assert.ok(request.headers()["idempotency-key"]);
+      outages.push({ ...request.postDataJSON(), id: 1, revision: 1, startedAt: "2026-12-23T01:00:00Z" });
+      return route.fulfill({ status: 201, json: { id: 1 } });
+    });
+    await page.route("**/api/equipment/9/actions", route => {
+      assert.deepEqual(route.request().postDataJSON(), { action: "check_passed", expectedRevision: 3, note: "" });
+      asset.state = "ready";
+      asset.revision++;
+      return route.fulfill({ json: { revision: 4 } });
+    });
+    await signIn(page, "Demo nurse", "Equipment");
+    const panel = page.getByRole("tabpanel", { name: "Equipment", exact: true });
+    await panel.getByText("No open outages.").waitFor();
+    await panel.getByLabel("Utility").selectOption("water");
+    await panel.getByLabel("Outage location").fill("Ward Q");
+    await panel.getByLabel("Impact").fill("Sink unavailable");
+    await panel.getByRole("button", { name: "Report outage" }).click();
+    await panel.getByText("Sink unavailable").waitFor();
+    await panel.getByText(/Water · Ward Q since/).waitFor();
+    await panel.getByLabel("Equipment action").selectOption("check_passed");
+    await panel.getByRole("button", { name: "Record action" }).click();
+    await panel.getByText(/Demo pump · Ward Q · Ready/).waitFor();
+    assert.equal(await panel.getByRole("button", { name: "Resolve outage" }).count(), 0);
   } finally { await browser.close(); }
 });

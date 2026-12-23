@@ -14,3 +14,7 @@ export function departmentScopeHint(role: string, assigned: boolean): string {
     : "Without a department, this assignment can work only on unassigned laboratory orders.";
   return "Department selection does not limit this role's other permissions in the current version.";
 }
+
+export function canRecordEquipment(role: string) {
+  return ["facility_admin", "doctor", "nurse", "lab_technician", "housekeeping"].includes(role);
+}

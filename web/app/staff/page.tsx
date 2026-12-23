@@ -21,6 +21,8 @@ import { PatientRecords } from "./patient-records";
 import { Tasks } from "./tasks";
 import { Emergency } from "./emergency";
 import { Incidents } from "./incidents";
+import { Equipment } from "./equipment";
+import { canRecordEquipment } from "./roles";
 import { ServiceWorklist } from "./service-worklist";
 import { useT } from "../i18n";
 import { Overview } from "./overview";
@@ -76,10 +78,11 @@ export default function StaffWorkspace() {
   const receptionWorkspace = ["facility_admin", "receptionist", "reception_viewer", "identity_steward"].includes(session?.role ?? "");
   const overviewWorkspace = ["facility_admin", "receptionist", "reception_viewer", "identity_steward", "doctor", "scheduling_admin", "stores_manager", "stores_viewer"].includes(session?.role ?? "");
   const bedTab: Tab[] = bedStaff ? [{ id: "beds", label: "Beds" }] : [];
+  const equipmentStaff = !!session && !session.mustChangePassword && canRecordEquipment(session.role);
   const serviceStaff = !!session && !session.mustChangePassword && ["doctor", "nurse", "housekeeping"].includes(session.role);
   const normalTabs: Tab[] = onlineRequests ? [...baseTabs, ...bedTab, { id: "waitlist", label: "Waitlist" }, ...(bandStaff ? [{ id: "wristbands", label: "Wristbands" }] : []), { id: "online", label: "Online requests" }] : [...baseTabs, ...bedTab];
   const emergencyStaff = !!session && !session.mustChangePassword && ["doctor", "nurse", "receptionist", "facility_admin"].includes(session.role);
-  const tabs: Tab[] = session && !session.mustChangePassword ? [...normalTabs, ...(serviceStaff ? [{ id: "service-requests", label: "Service requests" }] : []), ...(emergencyStaff ? [{ id: "emergency", label: "Emergency" }] : []), { id: "incidents", label: "Incidents" }] : normalTabs;
+  const tabs: Tab[] = session && !session.mustChangePassword ? [...normalTabs, ...(serviceStaff ? [{ id: "service-requests", label: "Service requests" }] : []), ...(emergencyStaff ? [{ id: "emergency", label: "Emergency" }] : []), ...(equipmentStaff ? [{ id: "equipment", label: "Equipment" }] : []), { id: "incidents", label: "Incidents" }] : normalTabs;
   const active = tabs.some((item) => item.id === tab) ? tab : tabs[0]?.id ?? "";
   function select(id: string) { setTab(id); if (window.location.hash !== `#${id}`) window.location.hash = id; }
   useEffect(() => { const read = () => { const hash = window.location.hash.slice(1); if (hash) setTab(hash); }; read(); window.addEventListener("hashchange", read); return () => window.removeEventListener("hashchange", read); }, []);
@@ -165,6 +168,7 @@ export default function StaffWorkspace() {
     {session && emergencyStaff && <TabPanel id="emergency" active={active}><Emergency role={session.role} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && !session.mustChangePassword && <TabPanel id="incidents" active={active}><Incidents role={session.role} actor={session.staffId} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && serviceStaff && <TabPanel id="service-requests" active={active}><ServiceWorklist role={session.role} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
+    {session && equipmentStaff && <TabPanel id="equipment" active={active}><Equipment key={session.staffId} manager={session.role === "facility_admin"} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && overviewWorkspace && <TabPanel id="overview" active={active}><Overview role={uiRole} csrf={session.csrfToken} reviews={reviews} active={active === "overview"} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} onOpen={select} /></TabPanel>}
     {session && receptionWorkspace && session.role !== "reception_viewer" && <TabPanel id="intake" active={active}><IntakeAssistant csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} onOpen={select} /></TabPanel>}
     {session?.role === "facility_admin" && !session.mustChangePassword && <TabPanel id="departments" active={active}><DepartmentDashboard onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}

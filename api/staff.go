@@ -37,6 +37,9 @@ const (
 	sendoutWrite      permission = "sendout.write"
 	criticalAcknowledge permission = "lab.acknowledge"
 	incidentWork      permission = "incident.work"
+	equipmentRead     permission = "equipment.read"
+	equipmentCheck    permission = "equipment.check"
+	equipmentManage   permission = "equipment.manage"
 	serviceWork       permission = "service.work"
 	identityResolve   permission = "identity.resolve"
 	inventoryRead     permission = "inventory.read"
@@ -100,7 +103,13 @@ func (p staffPrincipal) allows(required permission) bool {
 	if required == emergencyWork {
 		return p.Role == "doctor" || p.Role == "nurse" || p.Role == "receptionist"
 	}
-	if required == incidentWork {
+	if required == equipmentManage {
+		return p.Role == "facility_admin"
+	}
+	if required == equipmentCheck {
+		return p.allows(equipmentManage) || p.allows(serviceWork) || p.Role == "lab_technician"
+	}
+	if required == incidentWork || required == equipmentRead {
 		return p.Role != "" && p.allows(staffSelf)
 	}
 	if required == serviceWork {
