@@ -1697,6 +1697,54 @@ test("purchasing creates a request and shows scoped actions", { timeout: 30_000 
   } finally { await browser.close(); }
 });
 
+test("send-out technician creates, dispatches and receives", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+    let items = [];
+    await page.route("**/api/lab/catalogue", route => route.fulfill({ json: [] }));
+    await page.route(/\/api\/lab\/orders(?:\?.*)?$/, route => route.fulfill({ json: [{ id: 900, appointmentId: 1, patient: "Synthetic patient", testCode: "cbc", status: "resulted", orderedAt: new Date().toISOString() }] }));
+    await page.route("**/api/lab/sendouts**", async route => {
+      const request = route.request();
+      if (request.method() === "GET") return route.fulfill({ json: { sendouts: items, criticalAcks: [] } });
+      assert(request.headers()["idempotency-key"]);
+      const body = request.postDataJSON();
+      if (request.url().endsWith("/sendouts")) items = [{ id: 1, ...body, state: "pending_dispatch", revision: 1, overdue: false }];
+      else { assert.equal(body.expectedRevision, items[0].revision); items = [{ ...items[0], state: request.url().endsWith("/dispatch") ? "dispatched" : "result_received", revision: items[0].revision + 1 }]; }
+      return route.fulfill({ json: items[0] });
+    });
+    await signIn(page, "Demo laboratory technician");
+    const panel = page.getByRole("region", { name: "Lab send-outs" });
+    await panel.getByLabel("Lab order").selectOption("900");
+    await panel.getByLabel("External lab name").fill("Synthetic laboratory");
+    await panel.getByLabel("Tracking reference").fill("TEST-1");
+    await panel.getByLabel("Expected by").fill("2030-01-01");
+    await panel.getByRole("button", { name: "Create send-out" }).click();
+    await panel.getByRole("button", { name: "Mark dispatched" }).click();
+    await panel.getByRole("button", { name: "Record result received" }).click();
+    await panel.getByRole("heading", { name: "Result received" }).waitFor();
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  } finally { await browser.close(); }
+});
+
+test("send-out doctor acknowledges a critical result", { timeout: 60_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    let acknowledged = false;
+    await page.route(/\/api\/appointments\?date=/, route => route.fulfill({ json: [{ id: 1, instance: "x", alias: "Demo Patient 1001", service: "general", startsAt: new Date().toISOString(), status: "handed_off" }] }));
+    await page.route("**/api/lab/sendouts", route => route.fulfill({ json: { sendouts: [], criticalAcks: acknowledged ? [] : [{ id: 1, labOrderId: 900, recordedBy: "synthetic-staff", acknowledgedAt: null, overdue: true }] } }));
+    await page.route("**/api/lab/critical-acks/1/acknowledge", route => { assert(route.request().headers()["idempotency-key"]); acknowledged = true; return route.fulfill({ json: {} }); });
+    await signIn(page, "Demo doctor", "Doctor view");
+    await page.getByRole("button", { name: "Visit note", exact: true }).click();
+    const panel = page.getByRole("region", { name: "Critical results" });
+    await panel.getByText(/synthetic-staff/).waitFor();
+    await panel.getByText("Overdue after 30 minutes").waitFor();
+    await panel.getByRole("button", { name: "Acknowledge" }).click();
+    await panel.getByText("No unacknowledged critical results.").waitFor();
+  } finally { await browser.close(); }
+});
+
 test("stock write-off needs a second manager", { timeout: 60_000 }, async () => {
   const browser = await chromium.launch();
   try {
@@ -1735,5 +1783,32 @@ test("stock write-off needs a second manager", { timeout: 60_000 }, async () => 
     await approve.click();
     await waiting.waitFor({ state: "hidden" });
     assert.match(await row.innerText(), /5 pad/);
+  } finally { await browser.close(); }
+});
+
+test("emergency reassessment intervals save all five levels for a facility admin", { timeout: 30000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    let saved;
+    page.setDefaultTimeout(10000);
+    await page.route("**/api/**", route => route.fulfill({ status: 503 }));
+    await page.route("**/api/setup/status", route => route.fulfill({ json: { demo: true } }));
+    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
+    await page.route("**/api/staff/session", route => route.fulfill({ json: {
+      staffId: "staff-1", role: "facility_admin", instance: "instance-1", csrfToken: "csrf", mustChangePassword: false,
+    } }));
+    await page.route("**/api/emergency/intervals", route => {
+      if (route.request().method() === "PUT") saved = route.request().postDataJSON();
+      return route.fulfill({ json: saved ?? { minutes: [5, 15, 30, 60, 120] } });
+    });
+    await page.goto(`${baseURL}/staff/#emergency`);
+    await page.getByRole("heading", { name: "Reassessment intervals" }).waitFor();
+    await page.getByText("These times are facility settings and have not been clinically validated.").waitFor();
+    await page.getByLabel("Level 2 (minutes)").fill("20");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByText("Reassessment intervals saved.").waitFor();
+    assert.deepEqual(saved, { minutes: [5, 20, 30, 60, 120] });
+    assert.equal(await page.getByRole("button", { name: "Register arrival" }).count(), 0);
   } finally { await browser.close(); }
 });

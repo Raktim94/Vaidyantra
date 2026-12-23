@@ -31,6 +31,7 @@ const (
 	scheduleRead      permission = "schedule.read"
 	schedulePublish   permission = "schedule.publish"
 	staffSelf         permission = "staff.self"
+	intervalRead      permission = "emergency.intervals.read"
 	emergencyWork     permission = "emergency.work"
 	sendoutRead       permission = "sendout.read"
 	sendoutWrite      permission = "sendout.write"
@@ -92,6 +93,9 @@ func (p staffPrincipal) allows(required permission) bool {
 	}
 	if required == nursingObsWrite {
 		return p.Role == "nurse"
+	}
+	if required == intervalRead {
+		return p.Role == "facility_admin" || p.allows(emergencyWork)
 	}
 	if required == emergencyWork {
 		return p.Role == "doctor" || p.Role == "nurse" || p.Role == "receptionist"

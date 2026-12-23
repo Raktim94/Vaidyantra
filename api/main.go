@@ -304,7 +304,9 @@ func (a app) routes() *http.ServeMux {
 		mux.HandleFunc("GET /api/nursing/handoffs", a.requireStaff(nursingObsRead, a.listNursingShiftHandoffs))
 		mux.HandleFunc("POST /api/nursing/handoffs", a.requireStaff(nursingObsWrite, a.createNursingShiftHandoff))
 		mux.HandleFunc("POST /api/nursing/handoffs/{id}/ack", a.requireStaff(nursingObsWrite, a.ackNursingShiftHandoff))
-mux.HandleFunc("GET /api/emergency", a.requireStaff(emergencyWork, a.listEmergency))
+		mux.HandleFunc("GET /api/emergency/intervals", a.requireStaff(intervalRead, a.getEmergencyIntervals))
+		mux.HandleFunc("PUT /api/emergency/intervals", a.requireStaff(staffManage, a.setEmergencyIntervals))
+		mux.HandleFunc("GET /api/emergency", a.requireStaff(emergencyWork, a.listEmergency))
 		mux.HandleFunc("POST /api/emergency", a.requireStaff(emergencyWork, a.createEmergency))
 		mux.HandleFunc("POST /api/emergency/{id}/actions", a.requireStaff(emergencyWork, a.changeEmergency))
 

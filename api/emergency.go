@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -11,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Configurable placeholders for the synthetic demo, not clinically validated timings.
+// Fallback intervals for the synthetic demo, not clinically validated timings.
 var emergencyIntervals = [...]int{0, 5, 15, 30, 60, 120}
 
 type emergencyCase struct {
@@ -95,7 +96,7 @@ func (a app) createEmergency(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	saved, err = scanEmergency(tx.QueryRow(r.Context(), `INSERT INTO emergency_cases(instance_id,subject,arrival_note,triage_level,state,next_reassessment_at,created_by,request_key) VALUES($1::uuid,$2,$3,$4,'waiting',clock_timestamp()+$5*interval '1 minute',$6::uuid,$7) RETURNING `+emergencyColumns, instance, in.Subject, in.ArrivalNote, in.TriageLevel, emergencyIntervals[in.TriageLevel], actor, key))
+	saved, err = scanEmergency(tx.QueryRow(r.Context(), `INSERT INTO emergency_cases(instance_id,subject,arrival_note,triage_level,state,next_reassessment_at,created_by,request_key) VALUES($1::uuid,$2,$3,$4,'waiting',clock_timestamp()+COALESCE((SELECT minutes FROM emergency_triage_intervals WHERE level=$4),$5::int)*interval '1 minute',$6::uuid,$7) RETURNING `+emergencyColumns, instance, in.Subject, in.ArrivalNote, in.TriageLevel, emergencyIntervals[in.TriageLevel], actor, key))
 	if err == nil {
 		_, err = tx.Exec(r.Context(), `INSERT INTO emergency_events(case_id,revision,event,triage_level,actor_staff_id) VALUES($1,1,'arrival',$2,$3::uuid)`, saved.ID, in.TriageLevel, actor)
 	}
@@ -215,7 +216,7 @@ func (a app) changeEmergency(w http.ResponseWriter, r *http.Request) {
 		problem(w, 409, "This transition is invalid.")
 		return
 	}
-	updated, err := scanEmergency(tx.QueryRow(r.Context(), `UPDATE emergency_cases SET state=$2,triage_level=$3,destination=$4,next_reassessment_at=CASE WHEN $5 THEN clock_timestamp()+$6*interval '1 minute' ELSE next_reassessment_at END,revision=revision+1 WHERE id=$1 RETURNING `+emergencyColumns, id, state, level, destination, reset, emergencyIntervals[level]))
+	updated, err := scanEmergency(tx.QueryRow(r.Context(), `UPDATE emergency_cases SET state=$2,triage_level=$3,destination=$4,next_reassessment_at=CASE WHEN $5 THEN clock_timestamp()+COALESCE((SELECT minutes FROM emergency_triage_intervals WHERE level=$3),$6::int)*interval '1 minute' ELSE next_reassessment_at END,revision=revision+1 WHERE id=$1 RETURNING `+emergencyColumns, id, state, level, destination, reset, emergencyIntervals[level]))
 	if err == nil {
 		_, err = tx.Exec(r.Context(), `INSERT INTO emergency_events(case_id,revision,event,triage_level,actor_staff_id) VALUES($1,$2,$3,$4,$5::uuid)`, id, updated.Revision, in.Action, level, actor)
 	}
@@ -227,4 +228,73 @@ func (a app) changeEmergency(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, 200, updated)
+}
+
+type intervalSettings struct {
+	Minutes []int `json:"minutes"`
+}
+
+func readEmergencyIntervals(ctx context.Context, db rowQuerier) (intervalSettings, error) {
+	var settings intervalSettings
+	err := db.QueryRow(ctx, `SELECT array_agg(COALESCE(i.minutes, d.minutes) ORDER BY d.level)
+		FROM unnest($1::int[]) WITH ORDINALITY AS d(minutes, level)
+		LEFT JOIN emergency_triage_intervals i ON i.level=d.level`, emergencyIntervals[1:]).Scan(&settings.Minutes)
+	return settings, err
+}
+
+func (a app) getEmergencyIntervals(w http.ResponseWriter, r *http.Request) {
+	settings, err := readEmergencyIntervals(r.Context(), a.db)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	respond(w, 200, settings)
+}
+
+func (a app) setEmergencyIntervals(w http.ResponseWriter, r *http.Request) {
+	var in intervalSettings
+	if !decode(w, r, &in) {
+		return
+	}
+	if len(in.Minutes) != 5 {
+		problem(w, 400, "Provide all five intervals.")
+		return
+	}
+	for i, minutes := range in.Minutes {
+		if minutes < 1 || minutes > 480 || (i > 0 && minutes < in.Minutes[i-1]) {
+			problem(w, 400, "Use 1 to 480 minutes in nondecreasing order by level.")
+			return
+		}
+	}
+	ctx := r.Context()
+	tx, ok := a.beginWorkflow(w, r, r.Header.Get("Demo-Instance"), staffManage)
+	if !ok {
+		return
+	}
+	defer tx.Rollback(ctx)
+	old, err := readEmergencyIntervals(ctx, tx)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	actor := requestStaffPrincipal(r).StaffID
+	var eventID int64
+	for i, minutes := range in.Minutes {
+		if old.Minutes[i] == minutes {
+			continue
+		}
+		err = tx.QueryRow(ctx, `WITH changed AS (
+			INSERT INTO emergency_triage_intervals(level, minutes, updated_by) VALUES ($1,$2,$3::uuid)
+			ON CONFLICT (level) DO UPDATE SET minutes=excluded.minutes, updated_by=excluded.updated_by, updated_at=excluded.updated_at
+			RETURNING level, minutes, updated_by
+		) INSERT INTO emergency_triage_interval_events(level, old_minutes, new_minutes, actor_staff_id)
+		SELECT level,$4,minutes,updated_by FROM changed RETURNING id`, i+1, minutes, actor, old.Minutes[i]).Scan(&eventID)
+		if err != nil {
+			databaseError(w, err)
+			return
+		}
+	}
+	if eventID == 0 || a.commitWorkflow(w, r, tx, "emergency.intervals", eventID) {
+		respond(w, 200, in)
+	}
 }
