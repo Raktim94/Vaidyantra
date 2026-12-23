@@ -334,4 +334,15 @@ func checkProviderAbsence(t *testing.T, ctx context.Context, db *pgxpool.Pool, s
 	if back := call("POST", res(past.ID), `{"kind":"returned","note":"back at noon"}`, admin, "res-return", 201); !strings.Contains(back, `"status":"returned"`) {
 		t.Fatalf("return not shown: %s", back)
 	}
+	// A clinician who comes back the same day can be recorded as returned.
+	zone, zoneErr := time.LoadLocation("Asia/Kolkata")
+	if zoneErr != nil {
+		t.Fatal(zoneErr)
+	}
+	var now providerAbsence
+	todayBody := `{"provider":"general","date":"` + time.Now().In(zone).Format(time.DateOnly) + `","reason":"sick"}`
+	if err := json.Unmarshal([]byte(call("POST", "/api/provider-absences", todayBody, admin, "absence-today", 201)), &now); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", res(now.ID), `{"kind":"returned","note":"back"}`, admin, "res-return-today", 201)
 }

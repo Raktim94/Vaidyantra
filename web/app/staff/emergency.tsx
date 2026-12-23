@@ -96,7 +96,7 @@ function EmergencyBoard({ role, instance, csrf, onExpired }: EmergencyProps) {
     <button disabled={busy}>{t("Register arrival")}</button></form>
     <Feedback error={error} message={message} />{items?.length === 0 && <EmptyState>{t("Register an arrival to open a case.")}</EmptyState>}
     <ul>{items?.map(item => { const minutes = Math.ceil((new Date(item.nextReassessmentAt).getTime() - Date.now()) / 60000); return <li key={item.id}>
-      <p>{item.subject} · {t("Triage level")} {item.triageLevel} · {t(item.state.replaceAll("_", " "))} · {item.overdue ? <strong>{t("Overdue")}</strong> : `${Math.max(0, minutes)} ${t("minutes to reassessment")}`}</p>
+      <p>{item.subject} · {t("Triage level")} {item.triageLevel} · {t(item.state.replaceAll("_", " "))} · {item.overdue ? <strong>{t("Overdue")}</strong> : `${Math.max(0, minutes)} ${t(minutes === 1 ? "minute to reassessment" : "minutes to reassessment")}`}</p>
       {item.arrivalNote && <p>{item.arrivalNote}</p>}{item.destination && <p>{t("Destination")}: {item.destination}</p>}
       {role !== "receptionist" && selected !== item.id && <button disabled={busy} onClick={() => { open(item); }}>{t("Manage case")}</button>}
       {selected === item.id && <form onSubmit={e => { e.preventDefault(); void send(`/api/emergency/${item.id}/actions`, { action, expectedRevision: seen, triageLevel: newLevel, destination }); }}>

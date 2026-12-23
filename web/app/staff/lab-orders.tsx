@@ -106,7 +106,7 @@ export function LabOrders({ actor, instance, csrf, onExpired, appointmentId }: P
   }
   const testName = (code: string) => catalogue.find((item) => item.code === code)?.name ?? code;
   return <section className="lab-orders" aria-label={t(doctor ? "Visit lab orders" : "Laboratory worklist")}>
-    <div className="overview-head"><div><h3>{t(doctor ? "Lab orders" : "Laboratory worklist")}</h3><p className="help">{t(doctor ? "Order a test for this handed-off visit." : "Collect samples and record results in order.")}</p></div>
+    <div className="overview-head"><div>{doctor ? <h3>{t("Lab orders")}</h3> : <h2>{t("Laboratory worklist")}</h2>}<p className="help">{t(doctor ? "Order a test for this handed-off visit." : "Collect samples and record results in order.")}</p></div>
       <button type="button" className="secondary" disabled={busy} onClick={() => void changePage(0)}>{t("Refresh")}</button></div>
     {error && <p role="alert" className="error">{error}</p>}
     {notice && <p role="status">{notice}</p>}

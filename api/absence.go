@@ -269,8 +269,8 @@ func (a app) resolveAbsence(w http.ResponseWriter, r *http.Request) {
 		problem(w, 409, "This absence was already withdrawn or ended. Refresh the list.")
 		return
 	}
-	today, _ := parseFacilityDate(time.Now().In(a.zone).Format(time.DateOnly), a.zone)
-	if input.Kind == "returned" && date.After(today) {
+	// Compare calendar days: the stored date is midnight UTC, not facility midnight.
+	if input.Kind == "returned" && date.Format(time.DateOnly) > time.Now().In(a.zone).Format(time.DateOnly) {
 		problem(w, 409, "The absence has not started. Withdraw it instead.")
 		return
 	}
