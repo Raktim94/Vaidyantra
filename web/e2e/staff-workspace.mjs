@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright";
 
-const baseURL = "http://127.0.0.1:8080";
+const baseURL = process.env.BASE_URL ?? "http://127.0.0.1:8080";
 const json = { "Content-Type": "application/json" };
 
 async function openTab(page, name) {
@@ -837,11 +837,11 @@ test("stores catalogue records an item without creating stock", { timeout: 60_00
     const page = await browser.newPage();
     page.setDefaultTimeout(10_000);
     await signIn(page, "Demo stores manager", "Inventory");
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Inventory"]);
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Inventory", "Purchasing"]);
     await signOut(page);
     await page.getByRole("button", { name: "Demo stores viewer", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Inventory"]);
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Inventory", "Purchasing"]);
     await openTab(page, "Inventory");
     await page.getByRole("heading", { name: "Stock and transfers" }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Add item" }).count(), 0);
@@ -1561,5 +1561,35 @@ test("a spelling variant without a birth date requires identity review", { timeo
     await register.getByText("Demo Patient 7786").waitFor();
     assert.equal(await page.getByText("Registered Demo Patient 7787.").count(), 0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  } finally { await browser.close(); }
+});
+
+
+test("purchasing creates a request and shows scoped actions", { timeout: 30_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    let created = null;
+    await page.route("**/api/inventory/items", route => route.fulfill({ json: [{ id: 1, name: "Synthetic gauze", form: "pad", strength: "standard", baseUnit: "pad" }] }));
+    await page.route("**/api/procurement/requests", async route => {
+      if (route.request().method() === "POST") {
+        const body = route.request().postDataJSON();
+        assert.deepEqual(body, { supplierName: "Synthetic supplier", lines: [{ itemId: 1, quantity: 3 }] });
+        created = { id: 7, requesterStaffId: "another-staff", supplierName: body.supplierName, state: "requested", revision: 1, lines: [{ ...body.lines[0], name: "Synthetic gauze" }] };
+        return route.fulfill({ status: 201, json: created });
+      }
+      return route.fulfill({ json: created ? [created] : [] });
+    });
+    await signIn(page, "Demo stores manager", "Purchasing");
+    const panel = page.getByRole("tabpanel", { name: "Purchasing" });
+    await panel.getByText("No purchase requests.").waitFor();
+    await panel.getByLabel("Supplier", { exact: true }).fill("Synthetic supplier");
+    await panel.locator("select").selectOption("1");
+    await panel.getByLabel("Quantity", { exact: true }).fill("3");
+    await page.getByRole("button", { name: "Create purchase request" }).click();
+    await page.getByRole("heading", { name: "Requested" }).waitFor();
+    await page.getByRole("button", { name: "Approve" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Mark ordered" }).count(), 0);
   } finally { await browser.close(); }
 });
