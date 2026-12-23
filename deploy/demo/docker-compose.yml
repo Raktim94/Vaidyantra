@@ -37,3 +37,9 @@ services:
       - "127.0.0.1:${DEMO_PORT:-9983}:8080"
 volumes:
   demo_db:
+# A fixed private subnet: the shared demo host has used up Docker's automatic address pools.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${DEMO_SUBNET:-10.213.77.0/24}
