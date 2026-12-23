@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useT } from "../i18n";
 import { useSite } from "../site";
+import { services, type Service } from "../front-desk/model";
 
 type Suggestion = { source: "ai" | "rules"; model?: string; service: string; urgency: "routine" | "expedited" | "emergency"; redFlags: string[]; summary: string; questions: string[]; notice: string; disclaimer: string };
 
@@ -35,7 +36,7 @@ export function IntakeAssistant({ csrf, onExpired, onOpen }: { csrf: string; onE
   }
   async function copy() {
     if (!result) return;
-    try { await navigator.clipboard.writeText(`${result.urgency.toUpperCase()} · ${result.service} · ${result.summary}`); setCopied(true); } catch { setError("Could not copy. Select the summary text instead."); }
+    try { await navigator.clipboard.writeText(`${result.urgency.toUpperCase()} · ${services[result.service as Service] ?? result.service} · ${result.summary}`); setCopied(true); } catch { setError("Could not copy. Select the summary text instead."); }
   }
   return <section aria-labelledby="intake-heading">
     <h2 id="intake-heading">{t("AI intake assistant")}</h2>
@@ -49,7 +50,7 @@ export function IntakeAssistant({ csrf, onExpired, onOpen }: { csrf: string; onE
     {error && <p role="alert" className="error">{error}</p>}
     {busy && <p role="status" className="help">{t("Checking safety rules and reading the reason…")}</p>}
     {result && <div className={`ai-result urgency-${result.urgency}`} role="status">
-      <div className="ai-head"><span className={`urgency-badge urgency-${result.urgency}`}>{t(result.urgency)}</span><span className="status">{t("Service")}: {t(result.service)}</span>
+      <div className="ai-head"><span className={`urgency-badge urgency-${result.urgency}`}>{t(result.urgency)}</span><span className="status">{t("Service")}: {t(services[result.service as Service] ?? result.service)}</span>
         <span className="status">{result.source === "ai" ? `AI · ${result.model}` : t("Safety rules only")}</span></div>
       <p className="ai-notice"><strong>{result.notice}</strong></p>
       {result.redFlags.length > 0 && <><h3>{t("Warning signs found")}</h3><ul>{result.redFlags.map((flag) => <li key={flag}>{flag}</li>)}</ul></>}
@@ -58,6 +59,6 @@ export function IntakeAssistant({ csrf, onExpired, onOpen }: { csrf: string; onE
       <div className="quick-links"><button className="secondary" onClick={() => void copy()}>{copied ? t("Copied") : t("Copy handoff note")}</button><button className="secondary" onClick={print}>{t("Print handoff note")}</button><button className="secondary" onClick={() => onOpen("queue")}>{t("Open queue")}</button><button className="secondary" onClick={() => onOpen("patients")}>{t("Find a patient")}</button></div>
       <p className="help">{result.disclaimer}</p>
     </div>}
-    {result && <div className="handoff-print"><h1>{t("Handoff note")}</h1><p><strong>{t(result.urgency)}</strong> · {t(result.service)}</p><p>{result.summary}</p><p>{t("Advisory only. Staff decide.")} {demo ? t("Synthetic demo only") : ""}</p></div>}
+    {result && <div className="handoff-print"><h1>{t("Handoff note")}</h1><p><strong>{t(result.urgency)}</strong> · {t(services[result.service as Service] ?? result.service)}</p><p>{result.summary}</p><p>{t("Advisory only. Staff decide.")} {demo ? t("Synthetic demo only") : ""}</p></div>}
   </section>;
 }

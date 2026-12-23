@@ -6,12 +6,13 @@ import { CountUp, Skeleton } from "../ui";
 import { facilityClock, patientLabel, services, statuses, type Appointment, type SchedulingPolicy } from "../front-desk/model";
 import { LabOrders } from "./lab-orders";
 import { VisitNote } from "./visit-note";
+import { LabSendouts } from "./lab-sendouts";
 import { VisitHistory } from "./visit-history";
 import { PriorLabResults } from "./prior-lab-results";
 
 // Visits for a doctor on the selected facility date. A handoff records reception progress only. A doctor can sign
 // one visit note for a handed-off visit; reception cannot read those notes.
-export function DoctorView({ csrf, onExpired }: { csrf: string; onExpired: () => void }) {
+export function DoctorView({ instance, csrf, onExpired }: { instance: string; csrf: string; onExpired: () => void }) {
   const { t } = useT();
   const [data, setData] = useState<{ policy: SchedulingPolicy; date: string; visits: Appointment[] } | null>(null);
   const [date, setDate] = useState("");
@@ -71,6 +72,7 @@ export function DoctorView({ csrf, onExpired }: { csrf: string; onExpired: () =>
     {data && <label>{t("Visit date")} <input type="date" value={date || data.policy.today} onChange={(event) => { setDate(event.target.value); setOpenNote(null); }} /></label>}
     <label>{t("Filter visits by patient alias")} <input value={patient} maxLength={100} disabled={openNote !== null} onChange={(event) => setPatient(event.target.value)} /></label>
     {openNote !== null && <p className="help">{t("Close the visit note to change the patient filter.")}</p>}
+    <LabSendouts orders={[]} doctor instance={instance} csrf={csrf} onExpired={onExpired} />
     <p className="help">{t("Counts show all visits for the selected date, including those hidden by the filter.")}</p>
     <p className="help">{t("A handoff records reception progress, not a consultation. This view shows visits assigned to your department. If you have no department, it shows unassigned visits. Reception cannot read visit notes.")}</p>
     {error && <p role="alert" className="error">{error}</p>}

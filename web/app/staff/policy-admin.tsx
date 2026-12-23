@@ -33,19 +33,24 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
   const [purpose, setPurpose] = useState("delay");
   const [body, setBody] = useState("");
   const [hours, setHours] = useState({ from: "", opens: "08:00", closes: "18:00", slot: "30", reason: "" });
+  useEffect(() => { void fetch("/api/scheduling-policy", { cache: "no-store" }).then((response) => response.ok ? response.json() : null).then((now) => {
+    if (!now?.slotMinutes) return;
+    const time = (value: number) => `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
+    setHours((current) => ({ ...current, opens: time(now.opensMinute), closes: time(now.closesMinute), slot: String(now.slotMinutes) }));
+  }).catch(() => undefined); }, []);
   const minutes = (value: string) => { const [h, m] = value.split(":").map(Number); return h * 60 + m; };
   const hoursValid = Boolean(hours.from && hours.reason.trim()) && minutes(hours.closes) > minutes(hours.opens) && Number(hours.slot) > 0 && (minutes(hours.closes) - minutes(hours.opens)) % Number(hours.slot) === 0;
   const [absenceProvider, setAbsenceProvider] = useState("");
   const [absenceDate, setAbsenceDate] = useState("");
   const [absenceReason, setAbsenceReason] = useState("sick");
   useEffect(() => { try { const raw = sessionStorage.getItem(recoveryKey); if (raw) { const item = JSON.parse(raw) as Intent; if (!item.actor || !item.instance || !item.key || !item.body || !["queue-policy", "message-templates", "scheduling-policy/versions", "cancellation-review-policy", "provider-absences", "task-due-policies"].includes(item.path)) throw new Error(); setPending(item); } setReady(true); } catch { setError("Saved policy recovery is unreadable. Keep this tab and contact support."); } }, []);
-  async function send(item: Intent) {
+  async function send(item: Intent, first = false) {
     if (item.actor !== actor) { setError("Sign in as the staff member who started this action."); return; }
     setBusy(true); setError(""); setMessage(""); setRejected(false);
     try {
       const response = await fetch(`/api/${item.path}`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": item.instance, "Idempotency-Key": item.key }, body: JSON.stringify(item.body) });
       if (response.status === 401) { onExpired(); return; }
-      if (!response.ok) { if (response.status === 400 || response.status === 422) { sessionStorage.removeItem(recoveryKey); setPending(null); } else if (response.status >= 400 && response.status < 500) setRejected(true); const issue = await response.json().catch(() => null); throw new Error(issue?.error ?? "The result could not be confirmed. Retry the original request."); }
+      if (!response.ok) { if (response.status === 400 || response.status === 422 || (first && response.status === 409)) { sessionStorage.removeItem(recoveryKey); setPending(null); } else if (response.status >= 400 && response.status < 500) setRejected(true); const issue = await response.json().catch(() => null); throw new Error(issue?.error ?? "The result could not be confirmed. Retry the original request."); }
       sessionStorage.removeItem(recoveryKey); setPending(null); if (item.path === "task-due-policies") setTaskPolicyRevision(value => value + 1); setMessage("Published. Refresh the relevant workspace to use the new version.");
     } catch (failure) { setError(failure instanceof Error ? failure.message : "The result is unknown. Retry the original request."); }
     finally { setBusy(false); }
@@ -56,7 +61,7 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
     try {
       if (!instance) throw new Error("The current database could not be identified.");
       const item: Intent = { actor, instance, key: crypto.randomUUID(), path, body: data };
-      sessionStorage.setItem(recoveryKey, JSON.stringify(item)); setPending(item); await send(item);
+      sessionStorage.setItem(recoveryKey, JSON.stringify(item)); setPending(item); await send(item, true);
     } catch (failure) { setError(failure instanceof Error ? failure.message : "Could not save the request. No action was sent."); }
     finally { setBusy(false); }
   }
@@ -71,6 +76,7 @@ export function PolicyAdmin({ actor, csrf, instance, onExpired }: { actor: strin
     <label>{t("Slot length")} <select value={hours.slot} onChange={(event) => setHours({ ...hours, slot: event.target.value })}>{["10", "15", "20", "30", "60"].map((item) => <option key={item} value={item}>{item} {t("minutes")}</option>)}</select></label>
     <label>{t("Reason for the change")} <input value={hours.reason} maxLength={500} onChange={(event) => setHours({ ...hours, reason: event.target.value })} /></label>
     <button disabled={!ready || busy || Boolean(pending) || !hoursValid} onClick={() => void start("scheduling-policy/versions", { effectiveFrom: hours.from, opensMinute: minutes(hours.opens), closesMinute: minutes(hours.closes), slotMinutes: Number(hours.slot), reason: hours.reason.trim() })}>{t("Publish opening hours")}</button>
+    {(minutes(hours.closes) <= minutes(hours.opens) || (minutes(hours.closes) - minutes(hours.opens)) % Number(hours.slot) !== 0) && <p className="help">{t("Closing time must be after opening time, and the day must divide into whole slots.")}</p>}
     </section>
     <section aria-labelledby="task-due-policy"><h3 id="task-due-policy">{t("Task deadlines")}</h3>
     <p>{t("Set a default deadline for new tasks without an explicit due time. Existing tasks keep their deadlines.")}</p>

@@ -133,6 +133,6 @@ export function LabOrders({ actor, instance, csrf, onExpired, appointmentId }: P
         <button type="button" className="secondary" disabled={busy || orders.length < 200} onClick={() => void changePage(offset + 200)}>{t("Next page")}</button>
       </div>
     </>}
-    <LabSendouts orders={orders ?? []} doctor={doctor} instance={instance} csrf={csrf} onExpired={onExpired} />
+    {!doctor && <LabSendouts orders={orders ?? []} doctor={doctor} instance={instance} csrf={csrf} onExpired={onExpired} />}
   </section>;
 }

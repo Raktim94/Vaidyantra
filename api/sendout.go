@@ -71,7 +71,28 @@ func (a app) listSendouts(w http.ResponseWriter, r *http.Request) {
 		databaseError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"sendouts": items, "criticalAcks": acks})
+	// Names for the rows above, so a doctor can see which patient and value this is.
+	type orderInfo struct {
+		OrderID    int64  `json:"orderId"`
+		Patient    string `json:"patient"`
+		TestCode   string `json:"testCode"`
+		Result     string `json:"result"`
+		ResultedBy string `json:"resultedBy"`
+	}
+	rows, err = a.db.Query(r.Context(), `SELECT o.id,p.alias,o.test_code,COALESCE(o.result,''),COALESCE(s.display_name,'')
+ FROM lab_orders o JOIN appointments v ON v.id=o.appointment_id JOIN patients p ON p.id=v.patient_id
+ LEFT JOIN staff_accounts s ON s.id=o.resulted_by WHERE o.id IN (`+scopedLabOrders+`)
+ AND o.id IN (SELECT lab_order_id FROM lab_sendouts UNION SELECT lab_order_id FROM critical_result_acks)`, grant)
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	orders, err := pgx.CollectRows(rows, pgx.RowToStructByPos[orderInfo])
+	if err != nil {
+		databaseError(w, err)
+		return
+	}
+	respond(w, 200, map[string]any{"sendouts": items, "criticalAcks": acks, "orders": orders})
 }
 
 func scanSendout(row pgx.Row) (s sendout, err error) {

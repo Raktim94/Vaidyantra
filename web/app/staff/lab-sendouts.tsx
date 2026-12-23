@@ -13,6 +13,8 @@ export function LabSendouts({ orders, doctor, instance, csrf, onExpired }: Props
   const { t } = useT();
   const [items, setItems] = useState<Sendout[]>([]);
   const [acks, setAcks] = useState<Ack[]>([]);
+  const [known, setKnown] = useState<{ orderId: number; patient: string; testCode: string; result: string; resultedBy: string }[]>([]);
+  const about = (id: number) => known.find((item) => item.orderId === id);
   const [order, setOrder] = useState("");
   const [lab, setLab] = useState("");
   const [tracking, setTracking] = useState("");
@@ -24,10 +26,15 @@ export function LabSendouts({ orders, doctor, instance, csrf, onExpired }: Props
       const response = await fetch("/api/lab/sendouts", { cache: "no-store" });
       if (response.status === 401) { onExpired(); return; }
       if (!response.ok) throw new Error();
-      const data = await response.json(); setItems(data.sendouts ?? []); setAcks(data.criticalAcks ?? []);
+      const data = await response.json(); setItems(data.sendouts ?? []); setAcks(data.criticalAcks ?? []); setKnown(data.orders ?? []);
     } catch { setMessage(t("Send-outs could not be loaded.")); }
   }
-  useEffect(() => { void load(); }, []);
+  // A new critical result must appear without the doctor reloading the page.
+  useEffect(() => {
+    void load();
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   async function send(path: string, body: object) {
     setBusy(true); setMessage("");
     try {
@@ -44,7 +51,7 @@ export function LabSendouts({ orders, doctor, instance, csrf, onExpired }: Props
   return <WorklistSection labelledBy={heading}>
     <h3 id={heading}>{t(doctor ? "Critical results" : "Lab send-outs")}</h3>
     {message && <InlineError>{message}</InlineError>}
-    {doctor ? (pendingAcks.length ? <ul>{pendingAcks.map((item) => <li key={item.id}><p>{t("Lab order")} {item.labOrderId} · {t("Recorded by")} {item.recordedBy}</p>{item.overdue && <p>{t("Overdue after 30 minutes")}</p>}<button disabled={busy} onClick={() => void send(`/api/lab/critical-acks/${item.id}/acknowledge`, {})}>{t("Acknowledge")}</button></li>)}</ul> : <EmptyState>{t("No unacknowledged critical results.")}</EmptyState>) : <>
+    {doctor ? (pendingAcks.length ? <ul>{pendingAcks.map((item) => <li key={item.id}><p>{about(item.labOrderId) && <><strong>{about(item.labOrderId)!.patient}</strong> · {about(item.labOrderId)!.testCode} · {about(item.labOrderId)!.result} · </>}{t("Lab order")} {item.labOrderId} · {t("Recorded by")} {about(item.labOrderId)?.resultedBy || item.recordedBy}</p>{item.overdue && <p>{t("Overdue after 30 minutes")}</p>}<button disabled={busy} onClick={() => void send(`/api/lab/critical-acks/${item.id}/acknowledge`, {})}>{t("Acknowledge")}</button></li>)}</ul> : <EmptyState>{t("No unacknowledged critical results.")}</EmptyState>) : <>
       <form onSubmit={(event) => { event.preventDefault(); void send("/api/lab/sendouts", { labOrderId: Number(order), externalLabName: lab, trackingRef: tracking, expectedBy: date }); }}>
         <label>{t("Lab order")}<select required value={order} onChange={(event) => setOrder(event.target.value)}><option value="">{t("Select an order")}</option>{orders.map((item) => <option key={item.id} value={item.id}>{item.patient} · {item.testCode} · #{item.id}</option>)}</select></label>
         <label>{t("External lab name")}<input required maxLength={100} value={lab} onChange={(event) => setLab(event.target.value)} /></label>
@@ -55,7 +62,7 @@ export function LabSendouts({ orders, doctor, instance, csrf, onExpired }: Props
       {items.length === 0 && <EmptyState>{t("No send-outs yet.")}</EmptyState>}
       {([ ["pending_dispatch", "Pending dispatch"], ["dispatched", "Dispatched"], ["result_received", "Result received"] ] as const).map(([state, label]) => {
         const group = items.filter((item) => item.state === state).sort((a, b) => Number(b.overdue) - Number(a.overdue));
-        return group.length ? <div key={state}><h4>{t(label)}</h4><ul>{group.map((item) => <li key={item.id}><p>{t("Lab order")} {item.labOrderId} · {item.externalLabName} · {item.trackingRef}</p><p>{item.overdue ? t("Overdue since") : t("Expected by")} {item.expectedBy}</p>{state !== "result_received" && <button type="button" disabled={busy} onClick={() => void send(`/api/lab/sendouts/${item.id}/${state === "pending_dispatch" ? "dispatch" : "receive"}`, { expectedRevision: item.revision })}>{t(state === "pending_dispatch" ? "Mark dispatched" : "Record result received")}</button>}</li>)}</ul></div> : null;
+        return group.length ? <div key={state}><h4>{t(label)}</h4><ul>{group.map((item) => <li key={item.id}><p>{about(item.labOrderId) && <><strong>{about(item.labOrderId)!.patient}</strong> · </>}{t("Lab order")} {item.labOrderId} · {item.externalLabName} · {item.trackingRef}</p><p>{item.overdue ? t("Overdue since") : t("Expected by")} {item.expectedBy}</p>{state !== "result_received" && <button type="button" disabled={busy} onClick={() => void send(`/api/lab/sendouts/${item.id}/${state === "pending_dispatch" ? "dispatch" : "receive"}`, { expectedRevision: item.revision })}>{t(state === "pending_dispatch" ? "Mark dispatched" : "Record result received")}</button>}</li>)}</ul></div> : null;
       })}
     </>}
   </WorklistSection>;
