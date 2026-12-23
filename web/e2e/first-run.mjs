@@ -342,8 +342,15 @@ test("a new install: set up, add staff, staff sign in with their own password", 
     await page.getByRole("tab", { name: "Patients", exact: true }).click();
     const patients = page.getByRole("tabpanel", { name: "Patients", exact: true });
     await patients.getByLabel("Full name").first().fill("Meera Das");
+    const registration = page.waitForResponse(response => response.url().endsWith("/api/patients") && response.request().method() === "POST");
     await patients.getByRole("button", { name: "Register patient" }).click();
+    const registeredResponse = await registration;
+    assert.equal(registeredResponse.status(), 201);
+    const registeredPatient = await registeredResponse.json();
+    assert.match(registeredPatient.alias, /^Patient \d{4,}$/);
+    assert.equal(registeredPatient.fullName, "Meera Das");
     await patients.getByText(/Registered Patient \d{4}/).waitFor();
+    await patients.getByText(`Registered ${registeredPatient.alias}. Meera Das`, { exact: true }).waitFor();
 
     // Waitlist: add the patient, invite them to a released time, record the outcome.
     await page.getByRole("tab", { name: "Waitlist", exact: true }).click();
