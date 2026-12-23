@@ -19,6 +19,7 @@ import { CleaningWorklist } from "./cleaning";
 import { DepartmentDashboard } from "./department-dashboard";
 import { PatientRecords } from "./patient-records";
 import { Tasks } from "./tasks";
+import { Emergency } from "./emergency";
 import { Incidents } from "./incidents";
 import { ServiceWorklist } from "./service-worklist";
 import { useT } from "../i18n";
@@ -77,7 +78,8 @@ export default function StaffWorkspace() {
   const bedTab: Tab[] = bedStaff ? [{ id: "beds", label: "Beds" }] : [];
   const serviceStaff = !!session && !session.mustChangePassword && ["doctor", "nurse", "housekeeping"].includes(session.role);
   const normalTabs: Tab[] = onlineRequests ? [...baseTabs, ...bedTab, { id: "waitlist", label: "Waitlist" }, ...(bandStaff ? [{ id: "wristbands", label: "Wristbands" }] : []), { id: "online", label: "Online requests" }] : [...baseTabs, ...bedTab];
-  const tabs: Tab[] = session && !session.mustChangePassword ? [...normalTabs, ...(serviceStaff ? [{ id: "service-requests", label: "Service requests" }] : []), { id: "incidents", label: "Incidents" }] : normalTabs;
+  const emergencyStaff = !!session && !session.mustChangePassword && ["doctor", "nurse", "receptionist"].includes(session.role);
+  const tabs: Tab[] = session && !session.mustChangePassword ? [...normalTabs, ...(serviceStaff ? [{ id: "service-requests", label: "Service requests" }] : []), ...(emergencyStaff ? [{ id: "emergency", label: "Emergency" }] : []), { id: "incidents", label: "Incidents" }] : normalTabs;
   const active = tabs.some((item) => item.id === tab) ? tab : tabs[0]?.id ?? "";
   function select(id: string) { setTab(id); if (window.location.hash !== `#${id}`) window.location.hash = id; }
   useEffect(() => { const read = () => { const hash = window.location.hash.slice(1); if (hash) setTab(hash); }; read(); window.addEventListener("hashchange", read); return () => window.removeEventListener("hashchange", read); }, []);
@@ -160,6 +162,7 @@ export default function StaffWorkspace() {
     {session && !session.mustChangePassword && <>
     <CommandPalette commands={[...tabs.map((item): Command => ({ id: `go-${item.id}`, label: item.label, hint: "Go to", run: () => select(item.id) })), { id: "front-desk", label: "Front desk", hint: "Open", run: () => { window.location.href = "/"; } }, { id: "refresh", label: "Refresh workspace", hint: "Action", run: () => void refresh() }]} />
     <TabList tabs={tabs} active={active} onSelect={select} />
+    {session && emergencyStaff && <TabPanel id="emergency" active={active}><Emergency role={session.role} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && !session.mustChangePassword && <TabPanel id="incidents" active={active}><Incidents role={session.role} actor={session.staffId} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && serviceStaff && <TabPanel id="service-requests" active={active}><ServiceWorklist role={session.role} instance={session.instance} csrf={session.csrfToken} onExpired={() => { setSession(null); setError("Your staff session expired. Refresh after signing in."); }} /></TabPanel>}
     {session && overviewWorkspace && <TabPanel id="overview" active={active}><Overview role={uiRole} csrf={session.csrfToken} reviews={reviews} active={active === "overview"} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Refresh after signing in."); }} onOpen={select} /></TabPanel>}

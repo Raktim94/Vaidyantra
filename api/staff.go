@@ -31,6 +31,7 @@ const (
 	scheduleRead      permission = "schedule.read"
 	schedulePublish   permission = "schedule.publish"
 	staffSelf         permission = "staff.self"
+	emergencyWork     permission = "emergency.work"
 	incidentWork      permission = "incident.work"
 	serviceWork       permission = "service.work"
 	identityResolve   permission = "identity.resolve"
@@ -87,6 +88,9 @@ func (p staffPrincipal) allows(required permission) bool {
 	}
 	if required == nursingObsWrite {
 		return p.Role == "nurse"
+	}
+	if required == emergencyWork {
+		return p.Role == "doctor" || p.Role == "nurse" || p.Role == "receptionist"
 	}
 	if required == incidentWork {
 		return p.Role != "" && p.allows(staffSelf)
