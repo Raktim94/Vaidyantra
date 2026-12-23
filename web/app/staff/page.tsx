@@ -6,9 +6,9 @@ import { FollowUp } from "./follow-up";
 import { QueueWorkspace } from "./queue";
 import { PolicyAdmin } from "./policy-admin";
 import { ReviewHistory } from "./review-history";
-import { roleSummary, SignOut } from "./sign-in";
+import { SignOut } from "./sign-in";
 import { AuthGate, ChangePassword } from "./auth";
-import { Team, roleNames } from "./team";
+import { Team } from "./team";
 import { AssignmentPicker } from "./assignments";
 import { Organization } from "./organization";
 import { BookingRequests } from "./booking-requests";
@@ -142,12 +142,11 @@ export default function StaffWorkspace() {
   return <WorkspaceShell staff><main id="staff-workspace">
     <header className="staff-header">
       <div>{session?.facilityName && <p className="eyebrow">{session.facilityName}</p>}<h1>{t("Staff workspace")}</h1>
-        <p>{t("Choose a section to continue your work.")}</p></div>
+        {session && <p>{t("Choose a section to continue your work.")}</p>}</div>
       <div className="staff-session-actions">{session && !session.mustChangePassword && <PaletteButton />}<ThemeToggle /><button className="secondary" onClick={() => void refresh()} disabled={loading}>{t("Refresh workspace")}</button>
         {session && <SignOut csrf={session.csrfToken} onSignedOut={() => { setSession(null); setReviews([]); void refresh(); }} />}</div>
     </header>
-    {session && !session.mustChangePassword && <AssignmentPicker csrf={session.csrfToken} current={session.assignmentId} />}
-    {session && <div className="staff-role-summary"><div><p><strong>{session.displayName || nameOf(session.staffId)} · {t(roleNames[session.role] ?? session.role.replaceAll("_", " "))}{session.facilityName && ` · ${session.facilityName}`}</strong></p></div><p>{t(roleSummary[session.role] ?? "No workspace has been configured for this role.")}</p></div>}
+    {session && !session.mustChangePassword && <AssignmentPicker csrf={session.csrfToken} current={session.assignmentId} name={session.displayName || nameOf(session.staffId)} role={session.role} />}
     {!session && !loading && (demoMode ? <p>Open the front desk to use this demo. Staff workspaces require a staff-mode server.</p> : <AuthGate onSignedIn={() => void refresh()} />)}
     {session?.mustChangePassword && <ChangePassword csrf={session.csrfToken} forced onDone={() => void refresh()} />}
     {loading && <Skeleton rows={3} label={t("Checking staff access…")} />}

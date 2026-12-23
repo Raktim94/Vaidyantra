@@ -558,3 +558,23 @@ fieldset:not(.plain) > legend { padding: 0 6px; font-weight: 600; }
 .queue-display-list li { padding: 1rem; border: 1px solid currentColor; border-radius: .5rem; overflow-wrap: anywhere; }
 .queue-display-list li strong, .queue-display-list li span { display: block; margin-top: .35rem; }
 .queue-display-list li strong { font-size: clamp(1.1rem, 3vw, 1.6rem); }
+
+/* Staff sign-in, assignment and service request layouts */
+.staff-account-list { display: block; }
+.staff-account-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.staff-account-list li p { margin: 4px 0 0; color: var(--secondary); }
+.staff-account-list li button { flex-shrink: 0; }
+.staff-role-summary { justify-content: space-between; }
+.staff-role-summary p { margin: 0; }
+.staff-role-summary small { display: block; margin-top: 4px; }
+.staff-role-summary label { margin-left: auto; }
+.service-request-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
+.service-request-form label { min-width: 0; }
+.service-request-form input:not([type="checkbox"]), .service-request-form select { width: 100%; }
+.service-request-form button { justify-self: start; }
+@media (max-width: 600px) {
+  .service-request-form { grid-template-columns: minmax(0, 1fr); }
+  .staff-role-summary label { margin-left: 0; }
+  #staff-workspace { min-width: 0; }
+  #staff-workspace .tabs { max-width: 100%; }
+}
