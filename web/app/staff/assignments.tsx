@@ -61,7 +61,7 @@ export function ManageAssignments({ csrf, staffId, name, departments, onClose, o
     finally { setBusy(false); }
   }
   function add(event: FormEvent) { event.preventDefault(); void mutate("POST", path, { role, departmentId: department ? Number(department) : null }); }
-  return <section className="auth-card" aria-label={t("Manage assignments")}>
+  return <section ref={reveal} className="auth-card" aria-label={t("Manage assignments")}>
     <h3>{t("Manage assignments")}</h3>
     <p>{t("Team member")}: <strong>{name}</strong></p>
     <p>{t("Each session uses one assignment at a time. Removing an assignment ends access through it.")}</p>

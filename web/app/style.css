@@ -649,11 +649,13 @@ fieldset:not(.plain) > legend { padding: 0 6px; font-weight: 600; }
 #staff-workspace td select { min-width: 15rem; }
 section[aria-labelledby="register-heading"] fieldset { display: grid; gap: 12px; }
 section[aria-labelledby="register-heading"] fieldset button { justify-self: start; }
-@media (max-width: 720px) {
+/* Six columns with controls need about 1400px; narrower screens get one card per person. */
+@media (max-width: 1400px) {
+  .team-table td { overflow-wrap: anywhere; }
   .team-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .team-table tr, .team-table td { display: block; }
   .team-table td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--secondary); }
 }
 
 /* Long unbroken names and notes must wrap, not push the page sideways. */
-.public-card p, .public-card li, .public-card h1, .public-card h2, .team-table td, .request-list li, .worklist li, dl.summary dd, #organization-heading ~ * p, #organization-heading ~ * td { overflow-wrap: anywhere; }
+.public-card p, .public-card li, .public-card h1, .public-card h2, .request-list li, .worklist li, dl.summary dd, #organization-heading ~ * p, #organization-heading ~ * td { overflow-wrap: anywhere; }

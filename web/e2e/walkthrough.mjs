@@ -73,9 +73,9 @@ test("a team role changes only after Save", { timeout: 30_000 }, () => {
     "/api/staff/accounts/other": (route) => { patches++; return route.fulfill({ json: {} }); },
   }, async (page) => {
     await page.getByLabel("Role: Synthetic Staff").selectOption("doctor");
-    await page.getByRole("button", { name: "Save role" }).waitFor();
+    await page.getByRole("button", { name: "Save changes" }).waitFor();
     assert.equal(patches, 0);
-    await page.getByRole("button", { name: "Save role" }).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
     await page.getByText("Role updated. They sign in again to use it.").waitFor();
     assert.equal(patches, 1);
   });
