@@ -49,6 +49,8 @@ export default function StaffWorkspace() {
   const [session, setSession] = useState<Session | null>(null);
   const [demoMode, setDemoMode] = useState(false);
   const [demoInstance, setDemoInstance] = useState(false);
+  // A demo without one-click sign-in does not serve online requests or beds.
+  const [limitedDemo, setLimitedDemo] = useState(false);
   const [siteKnown, setSiteKnown] = useState(false);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [error, setError] = useState("");
@@ -72,9 +74,9 @@ export default function StaffWorkspace() {
     ...(session.role === "receptionist" || session.role === "identity_steward" ? [{ id: "tasks", label: "Tasks" }] : []),
     { id: "reviews", label: "Cancellation reviews" },
   ];
-  const onlineRequests = Boolean(session) && !session?.mustChangePassword && ["facility_admin", "receptionist", "identity_steward", "reception_viewer"].includes(session?.role ?? "");
+  const onlineRequests = Boolean(session) && !limitedDemo && !session?.mustChangePassword && ["facility_admin", "receptionist", "identity_steward", "reception_viewer"].includes(session?.role ?? "");
   const bandStaff = session?.role === "receptionist" || session?.role === "facility_admin";
-  const bedStaff = Boolean(session) && !session?.mustChangePassword && (session?.role === "facility_admin" || session?.role === "bed_manager" || session?.role === "nurse");
+  const bedStaff = Boolean(session) && !limitedDemo && !session?.mustChangePassword && (session?.role === "facility_admin" || session?.role === "bed_manager" || session?.role === "nurse");
   const receptionWorkspace = ["facility_admin", "receptionist", "reception_viewer", "identity_steward"].includes(session?.role ?? "");
   const overviewWorkspace = ["facility_admin", "receptionist", "reception_viewer", "identity_steward", "doctor", "scheduling_admin", "stores_manager", "stores_viewer"].includes(session?.role ?? "");
   const bedTab: Tab[] = bedStaff ? [{ id: "beds", label: "Beds" }] : [];
@@ -106,7 +108,7 @@ export default function StaffWorkspace() {
       setError(failure instanceof Error ? failure.message : "Could not load the staff workspace.");
     } finally { setLoading(false); }
   }
-  useEffect(() => { void fetch("/api/setup/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((v) => setDemoInstance(Boolean(v?.demo))).catch(() => undefined).finally(() => setSiteKnown(true)); }, []);
+  useEffect(() => { void fetch("/api/setup/status", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((v) => { setDemoInstance(Boolean(v?.demo)); setLimitedDemo(Boolean(v?.demo && !v?.demoSignIn)); }).catch(() => undefined).finally(() => setSiteKnown(true)); }, []);
   useEffect(() => {
     try {
       const raw = sessionStorage.getItem(storageKey);

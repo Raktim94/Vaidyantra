@@ -182,7 +182,7 @@ func (a app) setupStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	respond(w, 200, map[string]any{"setupRequired": !done, "facilityName": name, "demo": !a.real})
+	respond(w, 200, map[string]any{"setupRequired": !done, "facilityName": name, "demo": !a.real, "demoSignIn": a.demoSignIn})
 }
 
 // Lets the wizard reject a wrong token before the operator types everything else.
