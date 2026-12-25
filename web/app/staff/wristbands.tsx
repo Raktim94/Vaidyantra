@@ -33,11 +33,17 @@ export function Wristbands({ csrf, canWrite, onExpired }: { csrf: string; canWri
   // A verdict belongs to exactly what was checked; any edit removes it.
   useEffect(() => { setVerdict(null); }, [method, purpose, code, visit, why, name, birth, chart]);
 
+  // Only the answer for the date now shown may replace the list.
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    const turn = ++latest.current;
     const response = await fetch(`/api/appointments?date=${date}`, { cache: "no-store" });
+    if (turn !== latest.current) return;
     if (response.status === 401) { onExpired(); return; }
     if (!response.ok) { setError(t("Visits could not be loaded.")); return; }
-    setVisits((await response.json() as Appointment[]).filter((v) => v.status !== "cancelled" && v.status !== "no_show"));
+    const rows = await response.json() as Appointment[];
+    if (turn !== latest.current) return;
+    setVisits(rows.filter((v) => v.status !== "cancelled" && v.status !== "no_show"));
   }, [date, onExpired, t]);
   useEffect(() => { void load(); }, [load]);
 
