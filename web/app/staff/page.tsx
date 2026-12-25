@@ -39,7 +39,7 @@ import { PersonSelect, useDirectory } from "./directory";
 import { TabList, TabPanel, type Tab, workspaceRefresh } from "./tabs";
 import { CommandPalette, PaletteButton, ThemeToggle, Skeleton, type Command } from "../ui";
 
-type Session = { staffId: string; role: string; assignmentId: string; csrfToken: string; instance: string; mustChangePassword?: boolean; facilityName?: string | null; displayName?: string | null };
+type Session = { staffId: string; role: string; assignmentId: string; csrfToken: string; instance: string; mustChangePassword?: boolean; facilityName?: string | null; displayName?: string | null; noBeds?: boolean };
 type Review = { id: number; instance: string; alias: string; reason: string; ownerId: string; receiverId: string | null; status: string; revision: number; lastEscalation: string | null; policyVersion?: number | null; dueAt?: string | null; overdue?: boolean | null; escalationStaffId?: string | null; escalationEligible?: boolean | null; escalationWorkId?: number | null; escalationWorkState?: string | null; notificationIntentStatus?: string | null };
 type Intent = { id: number; instance: string; actor: string; key: string; action: "accepted" | "declined" | "resolved" | "offered" | "unavailable" | "escalation_noted" | "escalation_acknowledged"; detail: string; receiverId?: string; expectedRevision?: number };
 const storageKey = "vaidyantra.staff.review.pending.v1";
@@ -76,7 +76,7 @@ export default function StaffWorkspace() {
   ];
   const onlineRequests = Boolean(session) && !limitedDemo && !session?.mustChangePassword && ["facility_admin", "receptionist", "identity_steward", "reception_viewer"].includes(session?.role ?? "");
   const bandStaff = session?.role === "receptionist" || session?.role === "facility_admin";
-  const bedStaff = Boolean(session) && !limitedDemo && !session?.mustChangePassword && (session?.role === "facility_admin" || session?.role === "bed_manager" || session?.role === "nurse");
+  const bedStaff = Boolean(session) && !limitedDemo && !session?.noBeds && !session?.mustChangePassword && (session?.role === "facility_admin" || session?.role === "bed_manager" || session?.role === "nurse");
   const receptionWorkspace = ["facility_admin", "receptionist", "reception_viewer", "identity_steward"].includes(session?.role ?? "");
   const overviewWorkspace = ["facility_admin", "receptionist", "reception_viewer", "identity_steward", "doctor", "scheduling_admin", "stores_manager", "stores_viewer"].includes(session?.role ?? "");
   const bedTab: Tab[] = bedStaff ? [{ id: "beds", label: "Beds" }] : [];

@@ -325,13 +325,19 @@ func (a app) currentStaff(w http.ResponseWriter, r *http.Request) {
 	}
 	var facility, display *string
 	_ = a.db.QueryRow(r.Context(), `SELECT f.name, s.display_name FROM staff_facility f, staff_accounts s WHERE f.singleton AND s.id=$1::text::uuid`, principal.StaffID).Scan(&facility, &display)
+	// The demo has nurses with and without a ward; do not offer beds to one without.
+	noBeds := false
+	if a.demoSignIn && principal.Role == "nurse" {
+		_ = a.db.QueryRow(r.Context(), `SELECT NOT EXISTS(SELECT 1 FROM staff_grants g JOIN facility_departments d ON d.id=g.department_id WHERE g.id=$1::text::uuid AND d.kind='inpatient')`, principal.AssignmentID).Scan(&noBeds)
+	}
 	respond(w, 200, struct {
 		staffPrincipal
 		CSRFToken    string  `json:"csrfToken"`
 		Instance     string  `json:"instance"`
 		FacilityName *string `json:"facilityName"`
 		DisplayName  *string `json:"displayName"`
-	}{principal, csrfToken(token), principal.instanceID, facility, display})
+		NoBeds       bool    `json:"noBeds,omitempty"`
+	}{principal, csrfToken(token), principal.instanceID, facility, display, noBeds})
 }
 
 func (a app) logoutStaff(w http.ResponseWriter, r *http.Request) {

@@ -19,7 +19,7 @@ func seedDemoFacility(ctx context.Context, a app) error {
 	}
 	for _, statement := range []string{
 		`INSERT INTO facility_departments(facility_id,name,kind) SELECT f.id,d.name,d.kind FROM staff_facility f,
- (VALUES ('General medicine','outpatient'),('Pathology laboratory','laboratory'),('Pharmacy','pharmacy'),('Inpatient ward','inpatient')) AS d(name,kind)
+ (VALUES ('General medicine','outpatient'),('Inpatient ward','inpatient')) AS d(name,kind)
  WHERE f.singleton ON CONFLICT DO NOTHING`,
 		`UPDATE staff_grants g SET department_id=d.id FROM staff_accounts s, facility_departments d
  WHERE g.staff_id=s.id AND g.is_primary AND d.name='Inpatient ward' AND s.issuer='https://demo-staff.invalid'

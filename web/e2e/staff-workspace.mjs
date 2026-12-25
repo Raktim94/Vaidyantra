@@ -771,7 +771,7 @@ test("staff sections are tabs with keyboard navigation and a shareable link", { 
     page.setDefaultTimeout(10_000);
     await signIn(page, "Demo receptionist");
     const names = await page.getByRole("tab").allTextContents();
-    assert.deepEqual(names, ["Overview", "AI intake", "Queue", "Follow-up", "Patients", "Tasks", "Cancellation reviews", "Emergency", "Incidents"]);
+    assert.deepEqual(names, ["Overview", "AI intake", "Queue", "Follow-up", "Patients", "Tasks", "Cancellation reviews", "Waitlist", "Wristbands", "Online requests", "Emergency", "Incidents"]);
     await page.getByRole("tab", { name: "Overview", exact: true }).waitFor();
     assert.equal(await page.getByRole("tab", { name: "Overview" }).getAttribute("aria-selected"), "true");
     await page.getByRole("heading", { name: "Overview", exact: true }).waitFor();
@@ -802,7 +802,7 @@ test("staff sections are tabs with keyboard navigation and a shareable link", { 
     // Roles see only their own sections.
     await page.getByRole("button", { name: "Demo reception viewer", exact: true }).click();
     await page.getByRole("button", { name: "Sign out" }).waitFor();
-    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Queue", "Follow-up", "Patients", "Cancellation reviews", "Incidents"]);
+    assert.deepEqual(await page.getByRole("tab").allTextContents(), ["Overview", "Queue", "Follow-up", "Patients", "Cancellation reviews", "Waitlist", "Online requests", "Incidents"]);
     assert.equal(await page.getByLabel("Action reason or evidence").count(), 0);
     await signOut(page);
     let reviewRequests = 0;
