@@ -67,6 +67,8 @@ node --test e2e/nursing-obs.mjs
 # administrator adds staff who sign in with their own passwords.
 kill "$server_pid" 2>/dev/null || true
 wait "$server_pid" 2>/dev/null || true
+# The demo configured a facility; a new installation starts from an empty database.
+(cd "$root/api" && go run ./testdata/resetschema)
 FRONT_DESK_SETUP_TOKEN=first-run-test-token-0001 FRONT_DESK_WEB_DIR="$root/web/out" "$scratch/front-desk" > "$scratch/real-server.log" 2>&1 &
 server_pid=$!
 ready=
