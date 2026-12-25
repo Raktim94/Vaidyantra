@@ -54,7 +54,7 @@ async function checkTab(page, tab) {
   return issues;
 }
 
-test("staff workspace accessibility across all demo accounts and tabs", { timeout: 300_000 }, async (t) => {
+test("staff workspace accessibility across all demo accounts and tabs", { timeout: 600_000 }, async (t) => {
   const browser = await chromium.launch();
   t.signal.addEventListener("abort", () => void browser.close());
   const violations = [];

@@ -72,9 +72,9 @@ export default function StaffWorkspace() {
     ...(session.role === "receptionist" || session.role === "identity_steward" ? [{ id: "tasks", label: "Tasks" }] : []),
     { id: "reviews", label: "Cancellation reviews" },
   ];
-  const onlineRequests = Boolean(session) && !demoInstance && !session?.mustChangePassword && ["facility_admin", "receptionist", "identity_steward", "reception_viewer"].includes(session?.role ?? "");
+  const onlineRequests = Boolean(session) && !session?.mustChangePassword && ["facility_admin", "receptionist", "identity_steward", "reception_viewer"].includes(session?.role ?? "");
   const bandStaff = session?.role === "receptionist" || session?.role === "facility_admin";
-  const bedStaff = Boolean(session) && !demoInstance && !session?.mustChangePassword && (session?.role === "facility_admin" || session?.role === "bed_manager" || session?.role === "nurse");
+  const bedStaff = Boolean(session) && !session?.mustChangePassword && (session?.role === "facility_admin" || session?.role === "bed_manager" || session?.role === "nurse");
   const receptionWorkspace = ["facility_admin", "receptionist", "reception_viewer", "identity_steward"].includes(session?.role ?? "");
   const overviewWorkspace = ["facility_admin", "receptionist", "reception_viewer", "identity_steward", "doctor", "scheduling_admin", "stores_manager", "stores_viewer"].includes(session?.role ?? "");
   const bedTab: Tab[] = bedStaff ? [{ id: "beds", label: "Beds" }] : [];

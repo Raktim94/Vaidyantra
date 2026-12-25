@@ -169,6 +169,9 @@ func main() {
 		if err := seedDemoStaff(ctx, a); err != nil {
 			log.Fatal(err)
 		}
+		if err := seedDemoFacility(ctx, a); err != nil {
+			log.Fatal(err)
+		}
 		log.Print("Synthetic demo staff sign-in is enabled. It does not verify identity; never use it with real data.")
 	}
 	if a.real {
@@ -404,6 +407,9 @@ func (a app) routes() *http.ServeMux {
 			mux.HandleFunc("POST /api/setup/verify", a.verifySetupToken)
 			mux.HandleFunc("POST /api/staff/login", a.passwordLogin)
 			mux.HandleFunc("POST /api/staff/password", a.requireStaff(staffSelf, a.changeOwnPassword))
+		}
+		// The judging demo opens the same features through its one-click accounts.
+		if a.real || a.demoSignIn {
 			mux.HandleFunc("GET /api/staff/accounts", a.requireStaff(staffManage, a.listAccounts))
 			mux.HandleFunc("POST /api/staff/accounts", a.requireStaff(staffManage, a.createAccount))
 			mux.HandleFunc("PATCH /api/staff/accounts/{id}", a.requireStaff(staffManage, a.updateAccount))

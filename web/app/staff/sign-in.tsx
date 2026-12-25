@@ -47,6 +47,7 @@ export function DemoSignIn({ onSignedIn }: { onSignedIn: () => void }) {
   if (!accounts.length) return <p>Staff sign-in is unavailable on this server.</p>;
   return <section aria-labelledby="demo-sign-in-heading"><h2 id="demo-sign-in-heading">{t("Sign in with a synthetic staff account")}</h2>
     <p>Demo only. These accounts are not verified identities and must not be used with real patient information.</p>
+    <p>No password needed. Start with the hospital administrator to see the most screens. Patient side: <a href="/find/">clinic page</a>, <a href="/account/">patient account</a>.</p>
     {error && <p role="alert">{error}</p>}
     <ul className="staff-account-list">{accounts.map((account) => <li key={account.subject}>
       <div><strong>{account.label}</strong><p>{t(roleSummary[account.role])}</p></div>

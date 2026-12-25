@@ -21,6 +21,7 @@ type demoStaffAccount struct {
 }
 
 var demoStaffAccounts = []demoStaffAccount{
+	{"demo-facility-admin", "Demo hospital administrator", "facility_admin"},
 	{"demo-receptionist", "Demo receptionist", "receptionist"},
 	{"demo-receptionist-2", "Second demo receptionist", "receptionist"},
 	{"demo-viewer", "Demo reception viewer", "reception_viewer"},
@@ -32,6 +33,9 @@ var demoStaffAccounts = []demoStaffAccount{
 	{"demo-steward", "Demo identity steward", "identity_steward"},
 	{"demo-stores", "Demo stores manager", "stores_manager"},
 	{"demo-stores-viewer", "Demo stores viewer", "stores_viewer"},
+	{"demo-bed-manager", "Demo bed manager", "bed_manager"},
+	{"demo-ward-nurse", "Demo ward nurse", "nurse"},
+	{"demo-housekeeping", "Demo housekeeping", "housekeeping"},
 }
 
 func seedDemoStaff(ctx context.Context, a app) error {
