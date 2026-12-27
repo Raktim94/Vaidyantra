@@ -1,0 +1,411 @@
+diff --git a/web/app/staff/wristbands.tsx b/web/app/staff/wristbands.tsx
+index c95e83f8b6aaef70739a5ddedc6e464844d489c6..fe7782c332b09cfbadf048478166ef3901f3760d 100644
+--- a/web/app/staff/wristbands.tsx
++++ b/web/app/staff/wristbands.tsx
+@@ -2,22 +2,37 @@
+ 
+ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+ import { useT } from "../i18n";
+-import { patientLabel, services, type Appointment } from "../front-desk/model";
++import { facilityClock, patientLabel, services, type Appointment } from "../front-desk/model";
++import { useLiveReload } from "./tabs";
+ 
+ type Label = { id: number; code: string; status: string; replacesId?: number; fullName?: string; chartCode: string; birthDate?: string; temporary: boolean; visitStartsAt: string };
+ type Verdict = { outcome: string; verified: boolean; message?: string };
+ 
+ const reasons = { lost: "Lost", damaged: "Damaged", print_failed: "Print failed", wrong_patient: "Put on the wrong patient" } as const;
+ const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+-const today = () => new Date().toLocaleDateString("en-CA");
+-const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
++type FacilityClock = { today: string; timeZone: string };
++function isFacilityClock(value: unknown): value is FacilityClock {
++  if (!value || typeof value !== "object") return false;
++  const { today, timeZone } = value as Partial<FacilityClock>;
++  if (typeof today !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(today) || typeof timeZone !== "string" || !timeZone) return false;
++  const date = new Date(today + "T00:00:00Z");
++  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== today) return false;
++  try { facilityClock(timeZone); return true; } catch { return false; }
++}
+ 
+ // A band carries a random code, never a person. Applying or checking a band always also needs two
+ // identifiers read from the patient or the chart, and a conflicting identifier fails the check.
+ export function Wristbands({ csrf, canWrite, onExpired }: { csrf: string; canWrite: boolean; onExpired: () => void }) {
+   const { t } = useT();
+-  const [date, setDate] = useState(today());
+-  const [visits, setVisits] = useState<Appointment[] | null>(null);
++  const [facility, setFacility] = useState<FacilityClock | null>(null);
++  const [clockFailed, setClockFailed] = useState(false);
++  // Until a staff member selects a day, follow the facility day (not the workstation).
++  const [selectedDate, setSelectedDate] = useState<string | null>(null);
++  const date = facility ? selectedDate ?? facility.today : "";
++  const clock = (iso: string) => facility ? facilityClock(facility.timeZone).time(new Date(iso)) : "";
++  const [visitBoard, setVisitBoard] = useState<{ date: string; rows: Appointment[] } | null>(null);
++  const visits = facility && visitBoard?.date === date ? visitBoard.rows : null;
++  const [listError, setListError] = useState("");
+   const [labels, setLabels] = useState<Record<number, Label>>({});
+   const [reason, setReason] = useState<Record<number, string>>({});
+   const [error, setError] = useState(""); const [message, setMessage] = useState("");
+@@ -30,30 +45,78 @@ export function Wristbands({ csrf, canWrite, onExpired }: { csrf: string; canWri
+   const [name, setName] = useState(""); const [birth, setBirth] = useState(""); const [chart, setChart] = useState("");
+   const [verdict, setVerdict] = useState<Verdict | null>(null);
+ 
+-  // A verdict belongs to exactly what was checked; any edit removes it.
+-  useEffect(() => { setVerdict(null); }, [method, purpose, code, visit, why, name, birth, chart]);
++  // Invalidate in the input handler, not after render: a response may arrive
++  // during an edit, and a verdict belongs only to the submitted identifiers.
++  const checkTurn = useRef(0);
++  function invalidateCheck() { ++checkTurn.current; setVerdict(null); }
+ 
+-  // Only the answer for the date now shown may replace the list.
++  // Resolve the facility day and zone before any date-dependent actions.
+   const latest = useRef(0);
++  const clockTurn = useRef(0);
++  const callbacks = useRef({ onExpired, t });
++  callbacks.current = { onExpired, t };
++  const loadClock = useCallback(async () => {
++    const turn = ++clockTurn.current;
++    ++latest.current; ++checkTurn.current;
++    setFacility(null); setClockFailed(false); setVisitBoard(null); setListError(""); setVisit(""); setVerdict(null);
++    try {
++      const response = await fetch("/api/facility-clock", { cache: "no-store" });
++      if (turn !== clockTurn.current) return;
++      if (response.status === 401) { callbacks.current.onExpired(); return; }
++      if (!response.ok) throw new Error();
++      const data: unknown = await response.json();
++      if (turn !== clockTurn.current) return;
++      if (!isFacilityClock(data)) throw new Error();
++      setFacility(data);
++    } catch {
++      if (turn === clockTurn.current) setClockFailed(true);
++    }
++  }, []);
++  useEffect(() => { void loadClock(); return () => { ++clockTurn.current; }; }, [loadClock]);
++  useLiveReload(loadClock);
++
++  // Only the answer for the date and clock now shown may replace the list.
+   const load = useCallback(async () => {
+     const turn = ++latest.current;
+-    const response = await fetch(`/api/appointments?date=${date}`, { cache: "no-store" });
+-    if (turn !== latest.current) return;
+-    if (response.status === 401) { onExpired(); return; }
+-    if (!response.ok) { setError(t("Visits could not be loaded.")); return; }
+-    const rows = await response.json() as Appointment[];
+-    if (turn !== latest.current) return;
+-    setVisits(rows.filter((v) => v.status !== "cancelled" && v.status !== "no_show"));
+-  }, [date, onExpired, t]);
+-  useEffect(() => { void load(); }, [load]);
++    setVisitBoard(null);
++    setListError("");
++    if (!facility || !date) return;
++    try {
++      const response = await fetch(`/api/appointments?date=${encodeURIComponent(date)}`, { cache: "no-store" });
++      if (turn !== latest.current) return;
++      if (response.status === 401) { callbacks.current.onExpired(); return; }
++      if (!response.ok) throw new Error();
++      const rows = await response.json() as Appointment[];
++      if (turn !== latest.current) return;
++      setVisitBoard({ date, rows: rows.filter((v) => v.status !== "cancelled" && v.status !== "no_show") });
++    } catch {
++      if (turn === latest.current) setListError(callbacks.current.t("Visits could not be loaded."));
++    }
++  }, [date, facility]);
++  useEffect(() => { void load(); return () => { ++latest.current; }; }, [load]);
+ 
+-  // Only the band prints, and only while this class is on the page.
+-  function printBand() {
++  // Only the clicked label prints, even when several issued bands are on screen.
++  const printCleanup = useRef<(() => void) | null>(null);
++  useEffect(() => () => printCleanup.current?.(), []);
++  function printBand(button: HTMLButtonElement) {
++    const label = button.closest<HTMLElement>(".band-label");
++    if (!label) return;
++    printCleanup.current?.();
++    const cleanup = () => {
++      label.classList.remove("printing-band-label");
++      document.body.classList.remove("printing-band");
++      window.removeEventListener("afterprint", cleanup);
++      if (printCleanup.current === cleanup) printCleanup.current = null;
++    };
++    printCleanup.current = cleanup;
++    label.classList.add("printing-band-label");
+     document.body.classList.add("printing-band");
+-    window.addEventListener("afterprint", () => document.body.classList.remove("printing-band"), { once: true });
+-    window.print();
++    window.addEventListener("afterprint", cleanup, { once: true });
++    try { window.print(); }
++    catch { cleanup(); setError(t("The print dialog could not be opened.")); }
+   }
+   async function issue(v: Appointment) {
++    if (!facility || !visits?.some((row) => row.id === v.id)) return;
+     setError(""); setMessage("");
+     const needed = reason[v.id] ?? "";
+     const name = `issue-${v.id}-${needed}-${Object.keys(labels).length}`;
+@@ -67,28 +130,37 @@ export function Wristbands({ csrf, canWrite, onExpired }: { csrf: string; canWri
+   }
+   async function check(event: FormEvent) {
+     event.preventDefault(); setError(""); setVerdict(null);
++    // A manual check must refer to a visit in the current successful date list.
++    if (method === "manual" && !visits?.some((v) => String(v.id) === visit)) return;
++    const turn = ++checkTurn.current;
+     const identifiers = { fullName: name.trim(), birthDate: birth, chartCode: chart.trim() };
+     const body = method === "scan" ? { method, purpose, code: code.trim(), identifiers } : { method, purpose: "care", appointmentId: Number(visit), reason: why.trim(), identifiers };
+-    const response = await fetch("/api/wristbands/verify", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify(body) });
+-    if (response.status === 401) { onExpired(); return; }
+-    const data = await response.json().catch(() => ({}));
+-    if (data.outcome) setVerdict(data); else setError(data.error ?? t("The check could not be recorded."));
++    try {
++      const response = await fetch("/api/wristbands/verify", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify(body) });
++      if (response.status === 401) { onExpired(); return; }
++      const data = await response.json().catch(() => ({}));
++      if (turn !== checkTurn.current) return;
++      if (data.outcome) setVerdict(data); else setError(data.error ?? t("The check could not be recorded."));
++    } catch {
++      if (turn === checkTurn.current) setError(t("The check could not be recorded."));
++    }
+   }
+ 
+   return <section aria-labelledby="band-h">
+     <h2 id="band-h">{t("Wristbands")}</h2>
+     <p className="help">{t("A band holds only a random code. It never signs anyone in and never replaces checking two identifiers against the patient.")}</p>
+-    <div className="field"><label htmlFor="band-date">{t("Date")}</label><input id="band-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
++    <div className="field"><label htmlFor="band-date">{t("Date")}</label><input id="band-date" type="date" value={date} disabled={!facility} onChange={(e) => { ++latest.current; setSelectedDate(e.target.value); setVisitBoard(null); setListError(""); setVisit(""); invalidateCheck(); }} /></div>
++    {facility ? <p className="help">{t("Facility time zone")}: {facility.timeZone}</p> : clockFailed ? <div><p role="alert" className="error">{t("Facility date and time could not be loaded.")}</p><button type="button" className="secondary" onClick={() => void loadClock()}>{t("Retry facility clock")}</button></div> : <p role="status">{t("Loading facility date and time…")}</p>}
+     {error && <p role="alert" className="error">{error}</p>}
+     {message && <p role="status" className="help">{message}</p>}
+-    {visits === null ? <p role="status">{t("Loading")}…</p> : visits.length === 0 ? <p className="help">{t("No visits on this day.")}</p> :
++    {listError ? <div><p role="alert" className="error">{listError}</p><button type="button" className="secondary" onClick={() => void load()}>{t("Retry")}</button></div> : !date ? null : visits === null ? <p role="status">{t("Loading")}…</p> : visits.length === 0 ? <p className="help">{t("No visits on this day.")}</p> :
+       <ul className="request-list">{visits.map((v) => <li key={v.id}>
+         <strong>{clock(v.startsAt)} · {patientLabel(v)}</strong> · {t(services[v.service])}
+         {labels[v.id] && <div className="band-label" aria-label={t("Wristband label")}>
+           <p><strong>{labels[v.id].fullName ?? t("Name not recorded")}</strong></p>
+           <p>{t("Chart")} {labels[v.id].chartCode}{labels[v.id].birthDate ? ` · ${labels[v.id].birthDate}` : ""}{labels[v.id].temporary ? ` · ${t("temporary chart")}` : ""}</p>
+           <p className="band-code">{labels[v.id].code}</p>
+-          <button type="button" className="secondary" onClick={printBand}>{t("Print")}</button>
++          <button type="button" className="secondary" onClick={(event) => printBand(event.currentTarget)}>{t("Print")}</button>
+         </div>}
+         {canWrite && <div className="queue-filters">
+           <div className="field"><label htmlFor={`band-why-${v.id}`}>{t("Reason for a new band")}</label>
+@@ -102,22 +174,22 @@ export function Wristbands({ csrf, canWrite, onExpired }: { csrf: string; canWri
+     <h3>{t("Check a band on a patient")}</h3>
+     <form onSubmit={check}>
+       <div className="queue-filters">
+-        <div className="field"><label htmlFor="band-method">{t("How")}</label><select id="band-method" value={method} onChange={(e) => setMethod(e.target.value as "scan" | "manual")}><option value="scan">{t("Scan the band")}</option><option value="manual">{t("Scanner unavailable (manual)")}</option></select></div>
++        <div className="field"><label htmlFor="band-method">{t("How")}</label><select id="band-method" value={method} onChange={(e) => { invalidateCheck(); setMethod(e.target.value as "scan" | "manual"); }}><option value="scan">{t("Scan the band")}</option><option value="manual">{t("Scanner unavailable (manual)")}</option></select></div>
+         {method === "scan" ? <>
+-          <div className="field"><label htmlFor="band-code">{t("Band code")}</label><input id="band-code" value={code} onChange={(e) => setCode(e.target.value)} maxLength={32} autoComplete="off" required /></div>
+-          <div className="field"><label htmlFor="band-purpose">{t("Purpose")}</label><select id="band-purpose" value={purpose} onChange={(e) => setPurpose(e.target.value as "apply" | "care")}><option value="apply">{t("Putting the band on")}</option><option value="care">{t("Checking before care")}</option></select></div>
++          <div className="field"><label htmlFor="band-code">{t("Band code")}</label><input id="band-code" value={code} onChange={(e) => { invalidateCheck(); setCode(e.target.value); }} maxLength={32} autoComplete="off" required /></div>
++          <div className="field"><label htmlFor="band-purpose">{t("Purpose")}</label><select id="band-purpose" value={purpose} onChange={(e) => { invalidateCheck(); setPurpose(e.target.value as "apply" | "care"); }}><option value="apply">{t("Putting the band on")}</option><option value="care">{t("Checking before care")}</option></select></div>
+         </> : <>
+-          <div className="field"><label htmlFor="band-visit">{t("Visit")}</label><select id="band-visit" value={visit} onChange={(e) => setVisit(e.target.value)} required><option value="">{t("Choose a visit")}</option>{(visits ?? []).map((v) => <option key={v.id} value={v.id}>{clock(v.startsAt)} · {patientLabel(v)}</option>)}</select></div>
+-          <div className="field"><label htmlFor="band-reason">{t("Why a manual check")}</label><input id="band-reason" value={why} onChange={(e) => setWhy(e.target.value)} maxLength={200} required /></div>
++          <div className="field"><label htmlFor="band-visit">{t("Visit")}</label><select id="band-visit" disabled={!visits} value={visit} onChange={(e) => { invalidateCheck(); setVisit(e.target.value); }} required><option value="">{t("Choose a visit")}</option>{(visits ?? []).map((v) => <option key={v.id} value={v.id}>{clock(v.startsAt)} · {patientLabel(v)}</option>)}</select></div>
++          <div className="field"><label htmlFor="band-reason">{t("Why a manual check")}</label><input id="band-reason" value={why} onChange={(e) => { invalidateCheck(); setWhy(e.target.value); }} maxLength={200} required /></div>
+         </>}
+       </div>
+       <p className="help">{t("Enter at least two things read from the patient or chart, not from the band.")}</p>
+       <div className="queue-filters">
+-        <div className="field"><label htmlFor="band-name">{t("Full name")}</label><input id="band-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoComplete="off" /></div>
+-        <div className="field"><label htmlFor="band-birth">{t("Date of birth")}</label><input id="band-birth" type="date" value={birth} onChange={(e) => setBirth(e.target.value)} /></div>
+-        <div className="field"><label htmlFor="band-chart">{t("Chart code")}</label><input id="band-chart" value={chart} onChange={(e) => setChart(e.target.value)} maxLength={4} inputMode="numeric" autoComplete="off" /></div>
++        <div className="field"><label htmlFor="band-name">{t("Full name")}</label><input id="band-name" value={name} onChange={(e) => { invalidateCheck(); setName(e.target.value); }} maxLength={120} autoComplete="off" /></div>
++        <div className="field"><label htmlFor="band-birth">{t("Date of birth")}</label><input id="band-birth" type="date" value={birth} onChange={(e) => { invalidateCheck(); setBirth(e.target.value); }} /></div>
++        <div className="field"><label htmlFor="band-chart">{t("Chart code")}</label><input id="band-chart" value={chart} onChange={(e) => { invalidateCheck(); setChart(e.target.value); }} maxLength={4} inputMode="numeric" autoComplete="off" /></div>
+       </div>
+-      <button type="submit">{t("Check")}</button>
++      <button type="submit" disabled={method === "manual" && !visits?.some((v) => String(v.id) === visit)}>{t("Check")}</button>
+     </form>
+     {verdict && <p role={verdict.verified ? "status" : "alert"} className={verdict.verified ? "help" : "error"}>{verdict.verified ? t("Verified. Two identifiers match this band's patient.") : verdict.message}</p>}
+   </section>;
+diff --git a/web/app/style.css b/web/app/style.css
+index ff7aaebf07849bb98df42e83f4ae735717bdd4d7..fe0f14fa0292fbec1b8db44ccade026bffa25326 100644
+--- a/web/app/style.css
++++ b/web/app/style.css
+@@ -565,7 +565,13 @@ fieldset:not(.plain) > legend { padding: 0 6px; font-weight: 600; }
+ .band-label { border: 1px dashed var(--line); border-radius: var(--radius-control); padding: 10px 12px; display: grid; gap: 4px; max-width: 320px; }
+ .band-label p { margin: 0; }
+ .band-code { font-family: ui-monospace, monospace; font-size: 12px; letter-spacing: .04em; overflow-wrap: anywhere; }
+-@media print { body.printing-band * { visibility: hidden; } body.printing-band .band-label, body.printing-band .band-label * { visibility: visible; } body.printing-band .band-label { position: absolute; inset: 0 auto auto 0; border: 1px solid #000; } body.printing-band .band-label button { display: none; } }
++@media print {
++  body.printing-band * { visibility: hidden; }
++  body.printing-band .band-label.printing-band-label,
++  body.printing-band .band-label.printing-band-label * { visibility: visible; }
++  body.printing-band .band-label.printing-band-label { position: absolute; inset: 0 auto auto 0; border: 1px solid #000; }
++  body.printing-band .band-label button { display: none; }
++}
+ 
+ .queue-display { max-width: 72rem; margin: 0 auto; padding: clamp(1rem, 4vw, 3rem); }
+ .queue-display h1 { font-size: clamp(2rem, 5vw, 3.5rem); }
+diff --git a/web/e2e/first-run.mjs b/web/e2e/first-run.mjs
+index 71f6f9d71072818b341f1d50c858a923deae9ba8..2eaf257aeb3b41b07571cfd2e31c37d15a927d0a 100644
+--- a/web/e2e/first-run.mjs
++++ b/web/e2e/first-run.mjs
+@@ -459,6 +459,168 @@ test("a new install: set up, add staff, staff sign in with their own password",
+     await bands.getByRole("button", { name: "Check", exact: true }).click();
+     await bands.getByRole("status").filter({ hasText: "Verified" }).waitFor();
+ 
++    // Old successful verification must not appear after an identifier edit.
++    let releaseBandCheck, bandCheckStarted, bandCheckFinished;
++    const bandCheckGate = new Promise(resolve => { releaseBandCheck = resolve; });
++    const bandCheckRequest = new Promise(resolve => { bandCheckStarted = resolve; });
++    const bandCheckDelivered = new Promise(resolve => { bandCheckFinished = resolve; });
++    await page.route("**/api/wristbands/verify", async route => {
++      bandCheckStarted();
++      await bandCheckGate;
++      await route.fulfill({ json: { outcome: "verified", verified: true } });
++      bandCheckFinished();
++    });
++    await bands.getByRole("button", { name: "Check", exact: true }).click();
++    await bandCheckRequest;
++    await bands.getByLabel("Chart code").fill("0000");
++    releaseBandCheck();
++    await bandCheckDelivered;
++    await page.waitForTimeout(100);
++    assert.equal(await bands.getByRole("status").filter({ hasText: "Verified" }).count(), 0, "edited identifiers cannot inherit a prior verdict");
++    await page.unroute("**/api/wristbands/verify");
++
++    // A new date must hide the previous list and its manual check selection.
++    await bands.getByLabel("How").selectOption("manual");
++    const visitSelect = bands.getByLabel("Visit", { exact: true });
++    const selectedVisit = await visitSelect.locator("option").filter({ hasText: "Tanuja Bhowmick" }).getAttribute("value");
++    assert.ok(selectedVisit);
++    await visitSelect.selectOption(selectedVisit);
++    let releaseBandList, bandListStarted;
++    const bandListGate = new Promise(resolve => { releaseBandList = resolve; });
++    const bandListRequest = new Promise(resolve => { bandListStarted = resolve; });
++    const emptyDate = "2090-01-04";
++    await page.route("**/api/appointments?*", async route => {
++      if (new URL(route.request().url()).searchParams.get("date") !== emptyDate) return route.continue();
++      bandListStarted();
++      await bandListGate;
++      await route.fulfill({ status: 503 });
++    });
++    await bands.getByLabel("Date", { exact: true }).fill(emptyDate);
++    await bandListRequest;
++    assert.equal(await bands.getByRole("button", { name: "Issue band" }).count(), 0, "previous date's rows may not remain actionable");
++    assert.equal(await bands.getByLabel("Visit", { exact: true }).inputValue(), "");
++    assert.equal(await bands.getByRole("button", { name: "Check", exact: true }).isDisabled(), true);
++    releaseBandList();
++    await bands.getByRole("alert").filter({ hasText: "Visits could not be loaded." }).waitFor();
++    await page.unroute("**/api/appointments?*");
++    await page.route("**/api/appointments?*", route => route.fulfill({ json: [] }));
++    await bands.getByRole("button", { name: "Retry", exact: true }).click();
++    await bands.getByText("No visits on this day.").waitFor();
++    await page.unroute("**/api/appointments?*");
++
++    // Printing must expose only the selected band, even with two issued labels on screen.
++    // These two synthetic rows and their issuance responses are browser fixtures, not device tests.
++    const printDay = "2091-01-04";
++    const printVisits = [88001, 88002].map((id, index) => ({
++      id, instance: "synthetic-print", alias: `Patient 900${index + 1}`, fullName: `Synthetic print patient ${index + 1}`,
++      service: "general", startsAt: `${printDay}T0${4 + index}:30:00Z`, status: "scheduled",
++    }));
++    const printCodes = ["1".repeat(32), "2".repeat(32)];
++    const printList = "**/api/appointments?*";
++    const printIssue = "**/api/appointments/8800*/wristbands";
++    const mockPrintList = route => new URL(route.request().url()).searchParams.get("date") === printDay
++      ? route.fulfill({ json: printVisits }) : route.continue();
++    const mockPrintIssue = route => {
++      const visitId = Number(new URL(route.request().url()).pathname.split("/").at(-2));
++      const index = printVisits.findIndex(v => v.id === visitId);
++      if (index < 0) return route.abort();
++      return route.fulfill({ status: 201, json: {
++        id: visitId, code: printCodes[index], status: "issued", fullName: printVisits[index].fullName,
++        chartCode: `900${index + 1}`, temporary: false, visitStartsAt: printVisits[index].startsAt,
++      } });
++    };
++    await page.route(printList, mockPrintList);
++    await page.route(printIssue, mockPrintIssue);
++    await bands.getByLabel("Date", { exact: true }).fill(printDay);
++    const printRows = printVisits.map(v => bands.getByRole("listitem").filter({ hasText: v.fullName }));
++    for (const row of printRows) {
++      await row.getByRole("button", { name: "Issue band" }).click();
++      await row.getByLabel("Wristband label").waitFor();
++    }
++    await page.evaluate(() => {
++      window.__originalBandPrint = window.print;
++      window.__printedBandCodes = [];
++      window.print = () => {
++        window.__printedBandCodes.push([...document.querySelectorAll(".band-label .band-code")]
++          .filter(node => getComputedStyle(node).visibility === "visible")
++          .map(node => node.textContent.trim()));
++        window.dispatchEvent(new Event("afterprint"));
++      };
++    });
++    await page.emulateMedia({ media: "print" });
++    for (const row of printRows) {
++      await row.getByRole("button", { name: "Print", exact: true }).click();
++      assert.equal(await page.locator("body.printing-band, .printing-band-label").count(), 0, "afterprint clears selection");
++    }
++    assert.deepEqual(await page.evaluate(() => window.__printedBandCodes), [[printCodes[0]], [printCodes[1]]]);
++    await page.emulateMedia({ media: null });
++    await page.evaluate(() => {
++      window.print = window.__originalBandPrint;
++      delete window.__originalBandPrint;
++      delete window.__printedBandCodes;
++    });
++    await page.unroute(printList, mockPrintList);
++    await page.unroute(printIssue, mockPrintIssue);
++
++    // The facility day and local time, not a workstation's clock, govern dates and rows.
++    // A separate UTC browser context reuses the synthetic staff session without mutating it.
++    const clockContext = await browser.newContext({ timezoneId: "UTC", storageState: await page.context().storageState() });
++    try {
++      const clockPage = await clockContext.newPage();
++      clockPage.setDefaultTimeout(10_000);
++      const clockDay = "2090-01-02";
++      const clockVisit = { id: 99001, instance: "synthetic-clock", alias: "Patient 9901",
++        fullName: "Facility clock synthetic patient", service: "general", startsAt: clockDay + "T04:30:00Z", status: "scheduled" };
++      let clockState = "unavailable", facilityDayLoads = 0, prematureDateLoads = 0;
++      // Other mounted panels (Queue/Overview) use the scheduling-policy endpoint.
++      // With that independent clock unavailable, isolate the wristband date requests.
++      await clockPage.route("**/api/scheduling-policy", route => route.fulfill({ status: 503 }));
++      await clockPage.route("**/api/facility-clock", route =>
++        clockState === "unavailable" ? route.fulfill({ status: 503 }) :
++        route.fulfill({ json: { today: clockDay, timeZone: clockState === "invalid" ? "Unknown/Zone" : "Asia/Kolkata" } }));
++      await clockPage.route("**/api/appointments?*", route => {
++        if (clockState !== "ready") prematureDateLoads++;
++        if (new URL(route.request().url()).searchParams.get("date") !== clockDay) return route.fulfill({ json: [] });
++        facilityDayLoads++;
++        return route.fulfill({ json: [clockVisit] });
++      });
++      await clockPage.goto(`${baseURL}/staff/#wristbands`);
++      const clockBands = clockPage.getByRole("tabpanel", { name: "Wristbands", exact: true });
++      const dateInput = clockBands.getByLabel("Date", { exact: true });
++      const clockError = clockBands.getByRole("alert").filter({ hasText: "Facility date and time could not be loaded." });
++      const retryClock = clockBands.getByRole("button", { name: "Retry facility clock" });
++      await clockError.waitFor();
++      assert.equal(await dateInput.inputValue(), "");
++      assert.equal(await dateInput.isDisabled(), true);
++      assert.equal(await clockBands.getByRole("button", { name: "Issue band" }).count(), 0);
++      await clockBands.getByLabel("How").selectOption("manual");
++      assert.equal(await clockBands.getByLabel("Visit", { exact: true }).isDisabled(), true);
++      assert.equal(await clockBands.getByRole("button", { name: "Check", exact: true }).isDisabled(), true);
++      clockState = "invalid";
++      await Promise.all([clockPage.waitForResponse(r => r.url().endsWith("/api/facility-clock") && r.ok()), retryClock.click()]);
++      await clockError.waitFor();
++      assert.equal(await dateInput.isDisabled(), true);
++      assert.equal(prematureDateLoads, 0, "an unknown facility clock must not load any date-dependent wristband list");
++      assert.equal(facilityDayLoads, 0);
++      clockState = "ready";
++      await retryClock.click();
++      const clockRow = clockBands.getByRole("listitem").filter({ hasText: clockVisit.fullName });
++      await clockRow.waitFor();
++      assert.equal(await dateInput.inputValue(), clockDay);
++      assert.ok(facilityDayLoads > 0);
++      await clockBands.getByText("Facility time zone: Asia/Kolkata").waitFor();
++      assert.match(await clockRow.textContent(), /10:00/);
++      const option = clockBands.getByLabel("Visit", { exact: true }).locator("option").filter({ hasText: clockVisit.fullName });
++      assert.match(await option.textContent(), /10:00/);
++      assert.equal(await clockBands.getByLabel("Visit", { exact: true }).isEnabled(), true);
++      await dateInput.fill("");
++      assert.equal(await dateInput.isEnabled(), true, "clearing a date must not block choosing another date");
++      assert.equal(await clockBands.getByRole("button", { name: "Issue band" }).count(), 0);
++      assert.equal(await clockBands.getByRole("button", { name: "Check", exact: true }).isDisabled(), true);
++      await dateInput.fill(clockDay);
++      await clockRow.waitFor();
++    } finally { await clockContext.close(); }
++
+     // Book, check in and hand off at the front desk.
+     await page.goto(`${baseURL}/`);
+     await page.getByRole("heading", { name: "Front desk" }).waitFor();

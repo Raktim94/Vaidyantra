@@ -1,0 +1,1721 @@
+diff --git a/web/app/account/page.tsx b/web/app/account/page.tsx
+index 640d45639e3f96cebadc9fd7caf16904b741328c..8b97a209457769c97d71753b6b5db193ad354638 100644
+--- a/web/app/account/page.tsx
++++ b/web/app/account/page.tsx
+@@ -10,7 +10,7 @@ type Request = { id: number; for: string; department: string; preferredDate: str
+ type Service = { id: number; name: string };
+ 
+ const windowNames: Record<string, string> = { morning: "Morning", afternoon: "Afternoon", any: "Any time" };
+-const statusNames: Record<string, string> = { requested: "Waiting for the clinic", confirmed: "Confirmed", declined: "Declined", cancelled: "Cancelled" };
++const statusNames: Record<string, string> = { requested: "Waiting for the clinic", confirmed: "Request confirmed", declined: "Declined", cancelled: "Cancelled" };
+ const relationNames: Record<string, string> = { child: "Child", spouse: "Spouse or partner", parent: "Parent", other: "Other" };
+ 
+ async function call(method: string, path: string, body?: unknown) {
+@@ -22,7 +22,7 @@ async function call(method: string, path: string, body?: unknown) {
+ }
+ 
+ // Patient account for the single facility that has published its profile. Requests made here are
+-// answered by reception; nothing is booked until the clinic confirms it.
++// answered by reception; even a confirmed request does not create an appointment.
+ export default function Account() {
+   const { t } = useT();
+   const [me, setMe] = useState<Me | null | "loading" | "closed" | "error">("loading");
+@@ -34,6 +34,7 @@ export default function Account() {
+       setMe(status === 404 ? "closed" : status === 401 ? null : "error");
+     }
+   }, []);
++  const onOut = useCallback(() => setMe(null), []);
+   useEffect(() => { void load(); }, [load]);
+   return <div className="public-page">
+     <header className="public-top"><a className="brand" href="/find/"><img className="brand-mark" src="/logo.png" alt="" width={32} height={32} />Vaidyantra</a><ThemeToggle /></header>
+@@ -42,7 +43,7 @@ export default function Account() {
+       {me === "closed" && <section className="empty-state"><h1>{t("Accounts are not available")}</h1><p>{t("This facility has not opened online accounts.")}</p></section>}
+       {me === "error" && <section className="empty-state"><h1>{t("Account unavailable")}</h1><p role="alert">{t("We could not check your account. Please try again.")}</p><button type="button" onClick={() => void load()}>{t("Retry")}</button></section>}
+       {me === null && <SignIn onDone={load} />}
+-      {me && typeof me === "object" && <Signed me={me} onOut={() => setMe(null)} />}
++      {me && typeof me === "object" && <Signed me={me} onOut={onOut} />}
+     </main>
+     <footer className="public-foot">{t("In an emergency, call your local emergency number. Do not use this page for urgent problems.")}</footer>
+   </div>;
+@@ -75,27 +76,51 @@ function Signed({ me, onOut }: { me: Me; onOut: () => void }) {
+   const [deps, setDeps] = useState<Dependent[]>([]);
+   const [reqs, setReqs] = useState<Request[]>([]);
+   const [services, setServices] = useState<Service[]>([]);
++  const [serviceState, setServiceState] = useState<"loading" | "ready" | "error">("loading");
+   const [error, setError] = useState(""); const [note, setNote] = useState("");
++  const [listState, setListState] = useState<"loading" | "ready" | "error">("loading");
++  const [busy, setBusy] = useState(false);
+   const refresh = useCallback(async () => {
+-    try { const [d, r] = await Promise.all([call("GET", "/api/customer/dependents"), call("GET", "/api/customer/booking-requests")]); setDeps(d); setReqs(r); }
+-    catch (x) { setError((x as Error).message); }
++    setListState("loading");
++    try {
++      const [d, r] = await Promise.all([call("GET", "/api/customer/dependents"), call("GET", "/api/customer/booking-requests")]);
++      if (!Array.isArray(d) || !Array.isArray(r)) { setListState("error"); return; }
++      setDeps(d); setReqs(r); setListState("ready");
++    } catch (x) {
++      if ((x as { status?: number }).status === 401) onOut();
++      else setListState("error");
++    }
++  }, [onOut]);
++  const loadServices = useCallback(async () => {
++    setServiceState("loading");
++    try {
++      const data = await call("GET", "/api/public/facility");
++      if (!Array.isArray(data?.services)) { setServiceState("error"); return; }
++      setServices(data.services); setServiceState("ready");
++    } catch { setServiceState("error"); }
+   }, []);
+-  useEffect(() => { void refresh(); void fetch("/api/public/facility").then((r) => r.ok ? r.json() : null).then((v) => setServices((v?.services ?? []) as Service[])); }, [refresh]);
+-  // One change at a time, so a double click cannot send the same request twice.
++  useEffect(() => { void refresh(); void loadServices(); }, [refresh, loadServices]);
+   const working = useRef(false);
+   async function act(work: () => Promise<unknown>, done: string) {
+-    if (working.current) return false;
+-    working.current = true; setError(""); setNote("");
+-    try { await work(); setNote(done); await refresh(); return true; } catch (x) {
+-      // An ended session goes back to the sign-in form, not a page that cannot save.
+-      if ((x as { status?: number }).status === 401) onOut(); else setError((x as Error).message);
++    if (working.current || busy || listState !== "ready") return false;
++    working.current = true; setBusy(true); setError(""); setNote("");
++    try { await work(); await refresh(); setNote(done); return true; }
++    catch (x) {
++      const status = (x as { status?: number }).status;
++      if (status === 401) { onOut(); }
++      else if (status === undefined || status >= 500) {
++        setError(t("The result of this change is unknown. Check your refreshed requests and family members before trying again."));
++        await refresh();
++      } else { setError((x as Error).message); }
+       return false;
+     }
+-    finally { working.current = false; }
++    finally { working.current = false; setBusy(false); }
+   }
+   const [dep, setDep] = useState({ name: "", birthDate: "", relationship: "child" });
+   const [req, setReq] = useState({ who: "", departmentId: "", date: "", window: "any", reason: "", phone: "" });
+   const today = new Date().toLocaleDateString("en-CA");
++  const canChange = listState === "ready" && !busy;
++  const canRequest = canChange && serviceState === "ready";
+   return <>
+     <section className="public-card" aria-labelledby="me-h">
+       <h1 id="me-h">{t("Hello")}, {me.name}</h1>
+@@ -106,34 +131,41 @@ function Signed({ me, onOut }: { me: Me; onOut: () => void }) {
+     </section>
+     <section className="public-card" aria-labelledby="req-h">
+       <h2 id="req-h">{t("Request an appointment")}</h2>
+-      <p className="help">{t("The clinic replies with a confirmed time. Nothing is booked until then.")}</p>
+-      <form className="booking-form" onSubmit={(e) => { e.preventDefault(); void act(() => call("POST", "/api/customer/booking-requests", { dependentId: req.who ? Number(req.who) : null, departmentId: req.departmentId ? Number(req.departmentId) : null, date: req.date, window: req.window, reason: req.reason, phone: req.phone }), t("Request sent. The clinic will reply here.")).then((ok) => { if (ok) setReq({ ...req, reason: "" }); }); }}>
+-        <div className="field"><label htmlFor="r-who">{t("Who is it for?")}</label><select id="r-who" value={req.who} onChange={(e) => setReq({ ...req, who: e.target.value })}><option value="">{t("Me")}</option>{deps.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></div>
+-        <div className="field"><label htmlFor="r-dep">{t("Department")}</label><select id="r-dep" value={req.departmentId} onChange={(e) => setReq({ ...req, departmentId: e.target.value })}><option value="">{t("Any department")}</option>{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
+-        <div className="field"><label htmlFor="r-date">{t("Preferred date")}</label><input id="r-date" type="date" required min={today} value={req.date} onChange={(e) => setReq({ ...req, date: e.target.value })} /></div>
+-        <div className="field"><label htmlFor="r-win">{t("Time of day")}</label><select id="r-win" value={req.window} onChange={(e) => setReq({ ...req, window: e.target.value })}>{Object.entries(windowNames).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}</select></div>
+-        <div className="field"><label htmlFor="r-reason">{t("Reason for the visit")}</label><textarea id="r-reason" required minLength={3} maxLength={300} rows={3} value={req.reason} onChange={(e) => setReq({ ...req, reason: e.target.value })} /></div>
+-        <div className="field"><label htmlFor="r-phone">{t("Phone to reach you (optional)")}</label><input id="r-phone" type="tel" value={req.phone} onChange={(e) => setReq({ ...req, phone: e.target.value })} placeholder={me.phone} /></div>
+-        <button>{t("Send request")}</button>
++      <p className="help">{t("The clinic replies here. A request does not reserve a time or book a visit. Confirm the appointment separately with the clinic.")}</p>
++      <form className="booking-form" onSubmit={(e) => { e.preventDefault(); if (!canRequest) return; void act(() => call("POST", "/api/customer/booking-requests", { dependentId: req.who ? Number(req.who) : null, departmentId: req.departmentId ? Number(req.departmentId) : null, date: req.date, window: req.window, reason: req.reason, phone: req.phone }), t("Request sent. The clinic will reply here.")).then((ok) => { if (ok) setReq((value) => ({ ...value, reason: "" })); }); }}>
++        <div className="field"><label htmlFor="r-who">{t("Who is it for?")}</label><select id="r-who" disabled={!canChange} value={req.who} onChange={(e) => setReq({ ...req, who: e.target.value })}><option value="">{t(listState === "ready" ? "Me" : listState === "loading" ? "Loading family members…" : "Family members unavailable")}</option>{listState === "ready" && deps.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></div>
++        <div className="field"><label htmlFor="r-dep">{t("Department")}</label><select id="r-dep" disabled={!canRequest} value={req.departmentId} onChange={(e) => setReq({ ...req, departmentId: e.target.value })}><option value="">{t(serviceState === "ready" ? "Any department" : serviceState === "loading" ? "Loading departments…" : "Departments unavailable")}</option>{serviceState === "ready" && services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
++          {serviceState === "loading" && <p role="status">{t("Loading departments…")}</p>}
++          {serviceState === "error" && <><p role="alert" className="error">{t("Departments could not be loaded.")}</p><button type="button" className="secondary" disabled={busy} onClick={() => void loadServices()}>{t("Retry departments")}</button></>}
++        </div>
++        <div className="field"><label htmlFor="r-date">{t("Preferred date")}</label><input id="r-date" disabled={busy} type="date" required min={today} value={req.date} onChange={(e) => setReq({ ...req, date: e.target.value })} /></div>
++        <div className="field"><label htmlFor="r-win">{t("Time of day")}</label><select id="r-win" disabled={busy} value={req.window} onChange={(e) => setReq({ ...req, window: e.target.value })}>{Object.entries(windowNames).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}</select></div>
++        <div className="field"><label htmlFor="r-reason">{t("Reason for the visit")}</label><textarea id="r-reason" disabled={busy} required minLength={3} maxLength={300} rows={3} value={req.reason} onChange={(e) => setReq({ ...req, reason: e.target.value })} /></div>
++        <div className="field"><label htmlFor="r-phone">{t("Phone to reach you (optional)")}</label><input id="r-phone" disabled={busy} type="tel" value={req.phone} onChange={(e) => setReq({ ...req, phone: e.target.value })} placeholder={me.phone} /></div>
++        <button disabled={!canRequest}>{t("Send request")}</button>
+       </form>
+     </section>
+     <section className="public-card" aria-labelledby="my-h">
+       <h2 id="my-h">{t("Your requests")}</h2>
+-      {reqs.length === 0 ? <p className="help">{t("No requests yet.")}</p> : <ul className="request-list">{reqs.map((r) => <li key={r.id}>
++      {listState === "loading" ? <p role="status">{t("Loading requests and family members…")}</p> : listState === "error" ? <>
++        <p role="alert" className="error">{t("Requests and family members could not be loaded.")}</p>
++        <button type="button" className="secondary" disabled={busy} onClick={() => void refresh()}>{t("Retry")}</button>
++      </> : reqs.length === 0 ? <p className="help">{t("No requests yet.")}</p> : <ul className="request-list">{reqs.map((r) => <li key={r.id}>
+         <strong>{r.for}</strong> · {r.department} · {r.preferredDate} · {t(windowNames[r.window] ?? r.window)}
+         <p>{r.reason}</p>
+         <p><span>{t(statusNames[r.status] ?? r.status)}</span>{r.responseNote && <> — {r.responseNote}</>}</p>
+-        {r.status === "requested" && <button className="secondary" onClick={() => void act(() => call("POST", `/api/customer/booking-requests/${r.id}/cancel`), t("Request cancelled."))}>{t("Cancel request")}</button>}
++        {r.status === "confirmed" && <p className="help">{t("This confirms the request only, not an appointment. Check with the clinic before travelling.")}</p>}
++        {r.status === "requested" && <button className="secondary" disabled={!canChange} onClick={() => void act(() => call("POST", `/api/customer/booking-requests/${r.id}/cancel`), t("Request cancelled."))}>{t("Cancel request")}</button>}
+       </li>)}</ul>}
+     </section>
+     <section className="public-card" aria-labelledby="dep-h">
+       <h2 id="dep-h">{t("Family members")}</h2>
+-      {deps.length > 0 && <ul className="request-list">{deps.map((d) => <li key={d.id}>{d.name} · {t(relationNames[d.relationship])} · {d.birthDate} <button className="secondary" aria-label={`${t("Remove")} ${d.name}`} onClick={() => void act(() => call("DELETE", `/api/customer/dependents/${d.id}`), t("Removed."))}>{t("Remove")}</button></li>)}</ul>}
++      {listState === "ready" && deps.length > 0 && <ul className="request-list">{deps.map((d) => <li key={d.id}>{d.name} · {t(relationNames[d.relationship])} · {d.birthDate} <button className="secondary" disabled={!canChange} aria-label={`${t("Remove")} ${d.name}`} onClick={() => void act(() => call("DELETE", `/api/customer/dependents/${d.id}`), t("Removed."))}>{t("Remove")}</button></li>)}</ul>}
+       <form className="booking-form" onSubmit={(e) => { e.preventDefault(); void act(() => call("POST", "/api/customer/dependents", dep), t("Family member added.")).then((ok) => { if (ok) setDep({ name: "", birthDate: "", relationship: "child" }); }); }}>
+-        <div className="field"><label htmlFor="d-name">{t("Name")}</label><input id="d-name" required minLength={2} maxLength={80} value={dep.name} onChange={(e) => setDep({ ...dep, name: e.target.value })} /></div>
+-        <div className="field"><label htmlFor="d-birth">{t("Date of birth")}</label><input id="d-birth" type="date" required max={today} value={dep.birthDate} onChange={(e) => setDep({ ...dep, birthDate: e.target.value })} /></div>
+-        <div className="field"><label htmlFor="d-rel">{t("Relationship")}</label><select id="d-rel" value={dep.relationship} onChange={(e) => setDep({ ...dep, relationship: e.target.value })}>{Object.entries(relationNames).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}</select></div>
+-        <button>{t("Add family member")}</button>
++        <div className="field"><label htmlFor="d-name">{t("Name")}</label><input id="d-name" disabled={busy} required minLength={2} maxLength={80} value={dep.name} onChange={(e) => setDep({ ...dep, name: e.target.value })} /></div>
++        <div className="field"><label htmlFor="d-birth">{t("Date of birth")}</label><input id="d-birth" disabled={busy} type="date" required max={today} value={dep.birthDate} onChange={(e) => setDep({ ...dep, birthDate: e.target.value })} /></div>
++        <div className="field"><label htmlFor="d-rel">{t("Relationship")}</label><select id="d-rel" disabled={busy} value={dep.relationship} onChange={(e) => setDep({ ...dep, relationship: e.target.value })}>{Object.entries(relationNames).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}</select></div>
++        <button disabled={!canChange}>{t("Add family member")}</button>
+       </form>
+     </section>
+   </>;
+diff --git a/web/app/staff/beds.tsx b/web/app/staff/beds.tsx
+index 108a8cf55ebd428ffca58787ced676399b9751ca..53c232e75f81e898017c3a69d6690b132805fae4 100644
+--- a/web/app/staff/beds.tsx
++++ b/web/app/staff/beds.tsx
+@@ -13,12 +13,15 @@ type Overview = { wards: Ward[]; departments: { id: number; name: string }[]; ad
+ 
+ const stageNames: Record<string, string> = {
+   awaiting_bed: "Needs a bed", bed_reserved: "Bed reserved, waiting for the ward to accept", accepted: "Accepted by the ward, patient not yet in the bed",
+-  placed: "In the bed", discharged: "Discharged, bed to be cleaned", cancelled: "Cancelled",
++  placed: "In the bed", discharged: "Discharged", cancelled: "Cancelled",
+ };
+ const bedStatusNames: Record<string, string> = { ready: "Ready", reserved: "Reserved", occupied: "Occupied", cleaning: "Needs cleaning" };
++const canReserveBed = (bed: Bed, admission: Admission) =>
++  bed.id !== admission.bedId && bed.status === "ready" && bed.staffed && !bed.blockedReason &&
++  admission.requiredCapabilities.every(c => bed.capabilities.includes(c));
+ const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `b-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+ 
+-function RequirementEditor({ admission, capabilities, onSave }: { admission: Admission; capabilities: string[]; onSave: (body: unknown) => Promise<boolean> }) {
++function RequirementEditor({ admission, capabilities, busy, onSave }: { admission: Admission; capabilities: string[]; busy: boolean; onSave: (body: unknown) => Promise<boolean> }) {
+   const { t } = useT();
+   const [selected, setSelected] = useState(admission.requiredCapabilities);
+   const [reason, setReason] = useState("");
+@@ -27,7 +30,7 @@ function RequirementEditor({ admission, capabilities, onSave }: { admission: Adm
+     <p className="help">{t("The patient's current location stays unchanged. Updating requirements releases any reserved bed or pending transfer; the receiving ward must accept a new handoff.")}</p>
+     <fieldset><legend>{t("Updated capabilities")}</legend>{capabilities.map(c => <label className="check" key={c}><input type="checkbox" checked={selected.includes(c)} onChange={() => setSelected(selected.includes(c) ? selected.filter(x => x !== c) : [...selected, c])} /> {t(c.charAt(0).toUpperCase() + c.slice(1))} </label>)}</fieldset>
+     <label>{t("Reason for changing requirements")} <input value={reason} onChange={e => setReason(e.target.value)} maxLength={300} /></label>{" "}
+-    <button disabled={!changed || !reason.trim()} onClick={() => void onSave({ requiredCapabilities: selected, requirementsRevision: admission.requirementsRevision, reservationVersion: admission.reservationVersion, reason })}>{t("Save reviewed requirements")}</button>
++    <button disabled={busy || !changed || !reason.trim()} onClick={() => void onSave({ requiredCapabilities: selected, requirementsRevision: admission.requirementsRevision, reservationVersion: admission.reservationVersion, reason })}>{t("Save reviewed requirements")}</button>
+   </details>;
+ }
+ 
+@@ -36,6 +39,17 @@ function RequirementEditor({ admission, capabilities, onSave }: { admission: Adm
+ export function Beds({ csrf, manager, onExpired }: { csrf: string; manager: boolean; onExpired: () => void }) {
+   const { t } = useT();
+   const [data, setData] = useState<Overview | null>(null);
++  const [busy, setBusy] = useState(false);
++  const [loadError, setLoadError] = useState("");
++  const inFlight = useRef(false);
++  const active = useRef(false);
++  const reloadPending = useRef(false);
++  // Session refresh recreates callbacks without changing the selected assignment.
++  // Only an actual workspace context change (keyed by the parent) or unmount invalidates reads.
++  const latest = useRef({ onExpired, t });
++  latest.current = { onExpired, t };
++  const generation = useRef(0);
++  const available = useRef(false);
+   const [error, setError] = useState(""); const [message, setMessage] = useState("");
+   const [ward, setWard] = useState(""); const [bedWard, setBedWard] = useState(""); const [label, setLabel] = useState("");
+   const [reviewDepartments, setReviewDepartments] = useState<Record<number, string>>({});
+@@ -45,28 +59,101 @@ export function Beds({ csrf, manager, onExpired }: { csrf: string; manager: bool
+   const [need, setNeed] = useState<string[]>([]); const [pick, setPick] = useState<Record<number, string>>({});
+   const key = useRef<{ value: string; payload: string } | null>(null);
+ 
+-  const load = useCallback(async () => {
+-    const response = await fetch("/api/beds", { cache: "no-store" });
+-    if (response.status === 401) { onExpired(); return; }
+-    if (!response.ok) { setError((await response.json().catch(() => null))?.error ?? t("Beds could not be loaded.")); return; }
+-    setData(await response.json());
+-  }, [onExpired, t]);
+-  useEffect(() => { void load(); }, [load]);
++  const expire = useCallback(() => {
++    if (!active.current) return;
++    active.current = false;
++    generation.current++;
++    reloadPending.current = false;
++    available.current = false;
++    setData(null);
++    latest.current.onExpired();
++  }, []);
++
++  const load = useCallback(async (duringWrite = false) => {
++    if (!active.current) return;
++    if (inFlight.current && !duringWrite) {
++      reloadPending.current = true;
++      return;
++    }
++    // The post-write read satisfies any refresh requested before it started.
++    reloadPending.current = false;
++    const read = ++generation.current;
++    const isCurrent = () => active.current && generation.current === read;
++    try {
++      const response = await fetch("/api/beds", { cache: "no-store" });
++      if (!isCurrent()) return;
++      if (response.status === 401) { expire(); return; }
++      if (!response.ok) throw new Error(latest.current.t("Beds could not be loaded."));
++      const next: Overview = await response.json();
++      if (!isCurrent()) return;
++      if (!Array.isArray(next.wards) || !Array.isArray(next.admissions) || !Array.isArray(next.departments) ||
++          !Array.isArray(next.cleaning) || !Array.isArray(next.capabilities) ||
++          !next.wards.every(w => Array.isArray(w.beds)) ||
++          !next.admissions.every(a => Array.isArray(a.requiredCapabilities))) throw new Error(latest.current.t("Beds could not be loaded."));
++      available.current = true;
++      setLoadError("");
++      setData(next);
++      setPick(previous => {
++        const valid: Record<number, string> = {};
++        for (const admission of next.admissions) {
++          const selected = previous[admission.id];
++          if (selected && next.wards.some(w => w.beds.some(b => String(b.id) === selected && canReserveBed(b, admission)))) {
++            valid[admission.id] = selected;
++          }
++        }
++        return valid;
++      });
++    } catch {
++      if (!isCurrent()) return;
++      available.current = false;
++      setData(null);
++      setLoadError(latest.current.t("Beds could not be loaded. Refresh to see the latest bed status."));
++    }
++  }, [expire]);
++  useEffect(() => {
++    active.current = true;
++    void load();
++    return () => {
++      active.current = false;
++      generation.current++;
++      reloadPending.current = false;
++      available.current = false;
++    };
++  }, [load]);
+   useLiveReload(load, true);
+ 
+-  const inFlight = useRef(false);
+   async function send(path: string, method: string, body?: unknown, idempotency?: string): Promise<boolean> {
+-    if (inFlight.current) return false;
++    if (!active.current || inFlight.current || !available.current) return false;
+     inFlight.current = true;
+-    try { return await request(path, method, body, idempotency); }
+-    finally { inFlight.current = false; }
+-  }
+-  async function request(path: string, method: string, body?: unknown, idempotency?: string): Promise<boolean> {
+-    setError(""); setMessage("");
+-    const response = await fetch(path, { method, headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, ...(idempotency ? { "Idempotency-Key": idempotency } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+-    if (response.status === 401) { onExpired(); return false; }
+-    if (!response.ok) { setError((await response.json().catch(() => ({}))).error ?? t("That did not work.")); await load(); return false; }
+-    await load(); return true;
++    // Invalidate any GET that began before the write, even if its response arrives later.
++    generation.current++;
++    setBusy(true); setError(""); setMessage("");
++    try {
++      const response = await fetch(path, { method, headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, ...(idempotency ? { "Idempotency-Key": idempotency } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
++      if (!active.current) return false;
++      if (response.status === 401) { expire(); return false; }
++      if (!response.ok) {
++        const detail = (await response.json().catch(() => ({}))).error;
++        setError(response.status >= 500 ? t("The change could not be confirmed. Review the latest bed status before trying again.") : detail ?? t("That did not work."));
++        await load(true);
++        return false;
++      }
++      // A confirmed mutation remains confirmed if its follow-up board refresh fails.
++      // load() hides stale data and asks the user to refresh rather than retry the mutation.
++      await load(true);
++      return true;
++    } catch {
++      if (!active.current) return false;
++      setError(t("The change could not be confirmed. Review the latest bed status before trying again."));
++      await load(true);
++      return false;
++    } finally {
++      // A refresh received while the post-write read was in flight must not be lost.
++      // Keep mutation controls disabled until the queued read has reconciled the board.
++      while (active.current && reloadPending.current) await load(true);
++      inFlight.current = false;
++      if (active.current) setBusy(false);
++    }
+   }
+   const toggle = (list: string[], set: (v: string[]) => void, c: string) => set(list.includes(c) ? list.filter((x) => x !== c) : [...list, c]);
+   async function addWard(e: FormEvent) { e.preventDefault(); if (await send("/api/wards", "POST", { name: ward, departmentId: Number(wardDepartment) })) { setWard(""); setWardDepartment(""); setMessage(t("Ward added.")); } }
+@@ -88,7 +175,14 @@ export function Beds({ csrf, manager, onExpired }: { csrf: string; manager: bool
+     if (await send("/api/admissions", "POST", body, key.current.value)) { key.current = null; setFound([]); setQuery(""); setNeed([]); setMessage(`${patientLabel(p)} ${t("needs a bed.")}`); }
+   }
+ 
+-  const readyBeds = (data?.wards ?? []).flatMap((w) => w.beds.filter((b) => b.status === "ready").map((b) => ({ ...b, ward: w.name })));
++  const eligibleBeds = (a: Admission) => (data?.wards ?? []).flatMap(w => w.beds.filter(b => canReserveBed(b, a)).map(b => ({ ...b, ward: w.name })));
++  const selectedBed = (a: Admission) => eligibleBeds(a).some(b => String(b.id) === pick[a.id]) ? pick[a.id] : "";
++  // The nurse overview includes pending inbound transfers as well as the nurse's own ward.
++  // Its ward list is scoped to the selected assignment; only those beds have local actions.
++  const ownsBed = (id?: number) => id != null && (data?.wards ?? []).some(w => w.beds.some(b => b.id === id));
++  // Unplaced admissions are already scoped to the review department by the server.
++  const mayReview = (a: Admission) => !manager && (a.bedId == null || ownsBed(a.bedId));
++  const mayReceiveTransfer = (a: Admission) => !manager && ownsBed(a.transfer?.bedId);
+   const currentBedConflicts = (a: Admission) => {
+     const bed = data?.wards.flatMap(w => w.beds).find(b => b.id === a.bedId);
+     return a.status === "placed" && !!bed && a.requiredCapabilities.some(c => !bed.capabilities.includes(c));
+@@ -100,80 +194,82 @@ export function Beds({ csrf, manager, onExpired }: { csrf: string; manager: bool
+   return <section aria-labelledby="beds-h">
+     <h2 id="beds-h">{t("Beds")}</h2>
+     <p className="help">{t("A reserved bed is only a plan. The receiving ward accepts the handoff, then confirms the patient is physically in the bed. A bed is ready again only after its cleaning task is done.")}</p>
++    <button type="button" className="secondary" disabled={busy} onClick={() => void load()}>{t("Refresh beds")}</button>
++    {loadError && <p role="alert" className="error">{loadError}</p>}
+     {error && <p role="alert" className="error">{error}</p>}
+     {message && <p role="status" className="help">{message}</p>}
+-    {data === null ? (!error && <p role="status">{t("Loading")}…</p>) : <>
++    {data === null ? (!loadError && <p role="status">{t("Loading")}…</p>) : <>
+       {data.cleaning.length > 0 && <><h3>{t("Cleaning")}</h3><ul className="request-list">{data.cleaning.map((c) => <li key={c.id}>{c.wardName} · {c.bedLabel}{" "}
+-        {!manager && <button onClick={() => void send(`/api/cleaning/${c.id}/complete`, "POST")}>{t("Cleaning done")}</button>}</li>)}</ul></>}
++        {!manager && <button disabled={busy} onClick={() => void send(`/api/cleaning/${c.id}/complete`, "POST")}>{t("Cleaning done")}</button>}</li>)}</ul></>}
+       <h3>{t("Admissions")}</h3>
+       {data.admissions.length === 0 ? <p className="help">{t("No open admissions.")}</p> : <ul className="request-list">{data.admissions.map((a) => <li key={a.id}>
+-        <strong>{a.patientName}</strong>{a.patientAlias && a.patientAlias !== a.patientName ? ` · ${a.patientAlias}` : ""} · {t(stageNames[a.status] ?? a.status)}{a.bedLabel ? ` · ${a.wardName} ${a.bedLabel}` : ""}
++        <strong>{a.patientName}</strong>{a.patientAlias && a.patientAlias !== a.patientName ? ` · ${a.patientAlias}` : ""} · {t(stageNames[a.status] ?? a.status)}{a.bedLabel ? ` · ${a.status === "discharged" ? `${t("Last bed")}: ` : ""}${a.wardName} ${a.bedLabel}` : ""}
+         {a.requiredCapabilities.length > 0 && <> · {t("Needs")}: {a.requiredCapabilities.map(capLabel).join(", ")}</>}
+         {manager && a.status === "awaiting_bed" && <div className="queue-filters"><div className="field"><label htmlFor={`review-department-${a.id}`}>{t("Department to review requirements")}</label>
+           <select id={`review-department-${a.id}`} value={reviewDepartments[a.id] ?? String(a.reviewDepartmentId ?? "")} onChange={e => setReviewDepartments({ ...reviewDepartments, [a.id]: e.target.value })}>
+             <option value="">{t("Choose an inpatient department")}</option>{data.departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+-          </select></div><button disabled={!(reviewDepartments[a.id] ?? String(a.reviewDepartmentId ?? ""))} onClick={() => void (async () => { if (await send(`/api/admissions/${a.id}/review-department`, "POST", { departmentId: Number(reviewDepartments[a.id] ?? a.reviewDepartmentId), reservationVersion: a.reservationVersion })) setReviewDepartments(prev => { const next = { ...prev }; delete next[a.id]; return next; }); })()}>{t("Assign review department")}</button></div>}
++          </select></div><button disabled={busy || !(reviewDepartments[a.id] ?? String(a.reviewDepartmentId ?? ""))} onClick={() => void (async () => { if (await send(`/api/admissions/${a.id}/review-department`, "POST", { departmentId: Number(reviewDepartments[a.id] ?? a.reviewDepartmentId), reservationVersion: a.reservationVersion })) setReviewDepartments(prev => { const next = { ...prev }; delete next[a.id]; return next; }); })()}>{t("Assign review department")}</button></div>}
+         {currentBedConflicts(a) && <p role="alert" className="error">{t("The current bed does not meet the reviewed requirements. Escalate to the bed manager; the recorded location has not changed.")}</p>}
+         {!a.requirementsVerified && !["cancelled", "discharged"].includes(a.status) && <p className="help">{t("Bed requirements awaiting inpatient nurse review")}: {a.requiredCapabilities.length ? a.requiredCapabilities.map(capLabel).join(", ") : t("No special capabilities listed")}.</p>}
+-        {!manager && !a.requirementsVerified && !["cancelled", "discharged"].includes(a.status) && <p className="help">{t("Review these requirements before confirming. Update them if they are incorrect.")}</p>}
+-        {!manager && !a.requirementsVerified && !["cancelled", "discharged"].includes(a.status) && <button onClick={() => void send(`/api/admissions/${a.id}/verify-requirements`, "POST", { requiredCapabilities: a.requiredCapabilities, requirementsRevision: a.requirementsRevision, reservationVersion: a.reservationVersion })}>{t("I reviewed these bed requirements")}</button>}
+-        {!manager && !["cancelled", "discharged"].includes(a.status) && <RequirementEditor key={`${a.id}-${a.requirementsRevision}`} admission={a} capabilities={data.capabilities} onSave={body => send(`/api/admissions/${a.id}/revise-requirements`, "POST", body)} />}
++        {mayReview(a) && !a.requirementsVerified && !["cancelled", "discharged"].includes(a.status) && <p className="help">{t("Review these requirements before confirming. Update them if they are incorrect.")}</p>}
++        {mayReview(a) && !a.requirementsVerified && !["cancelled", "discharged"].includes(a.status) && <button disabled={busy} onClick={() => void send(`/api/admissions/${a.id}/verify-requirements`, "POST", { requiredCapabilities: a.requiredCapabilities, requirementsRevision: a.requirementsRevision, reservationVersion: a.reservationVersion })}>{t("I reviewed these bed requirements")}</button>}
++        {mayReview(a) && !["cancelled", "discharged"].includes(a.status) && <RequirementEditor key={`${a.id}-${a.requirementsRevision}-${a.reservationVersion}-${a.status}-${a.bedId ?? ""}-${a.transfer?.id ?? ""}-${a.transfer?.status ?? ""}`} admission={a} capabilities={data.capabilities} busy={busy} onSave={body => send(`/api/admissions/${a.id}/revise-requirements`, "POST", body)} />}
+         {a.status === "placed" && <p className="help">{a.handoffAcknowledged ? t("The receiving ward acknowledged responsibility for this arrival.") : t("Clinical handoff acknowledgement is still needed for this arrival. This records acknowledgement only; it does not transfer a clinical record.")}</p>}
+-        {!manager && a.status === "placed" && !a.handoffAcknowledged && <button onClick={() => void send(`/api/admissions/${a.id}/acknowledge-handoff`, "POST", { bedId: a.bedId, placedAt: a.placedAt })}>{t("Acknowledge clinical handoff")}</button>}
++        {!manager && ownsBed(a.bedId) && a.status === "placed" && !a.handoffAcknowledged && <button disabled={busy} onClick={() => void send(`/api/admissions/${a.id}/acknowledge-handoff`, "POST", { bedId: a.bedId, placedAt: a.placedAt })}>{t("Acknowledge clinical handoff")}</button>}
+         {a.transfer?.bedId && <p className="help">{t("Transfer destination")}: {a.transfer?.wardName} · {a.transfer?.bedLabel} — {a.transfer?.status === "accepted" ? t("Accepted, awaiting physical arrival") : t("Reserved, awaiting receiving ward acceptance")}. {t("The patient remains in the current bed until arrival is confirmed.")}</p>}
+         {manager && a.status === "placed" && !a.transfer?.bedId && <div className="queue-filters">
+           <div className="field"><label htmlFor={`transfer-pick-${a.id}`}>{t("Transfer destination")}</label>
+-            <select id={`transfer-pick-${a.id}`} value={pick[a.id] ?? ""} onChange={(e) => setPick({ ...pick, [a.id]: e.target.value })}>
+-              <option value="">{t("Choose a ready bed")}</option>
+-              {readyBeds.map((b) => <option key={b.id} value={b.id}>{b.ward} · {b.label}{b.staffed ? "" : ` · ${t("not staffed")}`}</option>)}
++            <select id={`transfer-pick-${a.id}`} value={selectedBed(a)} onChange={(e) => setPick({ ...pick, [a.id]: e.target.value })}>
++              <option value="">{eligibleBeds(a).length ? t("Choose a ready bed") : t("No eligible beds available")}</option>
++              {eligibleBeds(a).map((b) => <option key={b.id} value={b.id}>{b.ward} · {b.label}</option>)}
+             </select></div>
+-          <button disabled={!pick[a.id] || !a.requirementsVerified} onClick={() => void send(`/api/admissions/${a.id}/transfers`, "POST", { bedId: Number(pick[a.id]), reservationVersion: a.reservationVersion })}>{t("Reserve transfer bed")}</button>
++          <button disabled={busy || !selectedBed(a) || !a.requirementsVerified} onClick={() => void send(`/api/admissions/${a.id}/transfers`, "POST", { bedId: Number(selectedBed(a)), reservationVersion: a.reservationVersion })}>{t("Reserve transfer bed")}</button>
+         </div>}
+-        {manager && a.transfer?.bedId && <button className="secondary" onClick={() => void send(`/api/admissions/${a.id}/transfers/${a.transfer?.id}/cancel`, "POST")}>{t("Cancel transfer")}</button>}
+-        {!manager && a.transfer?.status === "reserved" && <button onClick={() => void send(`/api/admissions/${a.id}/transfers/${a.transfer?.id}/accept`, "POST")}>{t("Accept transfer")}</button>}
+-        {!manager && a.transfer?.status === "accepted" && <button onClick={() => void send(`/api/admissions/${a.id}/transfers/${a.transfer?.id}/place`, "POST")}>{t("Confirm arrival in transfer bed")}</button>}
++        {manager && a.transfer?.bedId && <button disabled={busy} className="secondary" onClick={() => void send(`/api/admissions/${a.id}/transfers/${a.transfer?.id}/cancel`, "POST")}>{t("Cancel transfer")}</button>}
++        {mayReceiveTransfer(a) && a.transfer?.status === "reserved" && <button disabled={busy} onClick={() => void send(`/api/admissions/${a.id}/transfers/${a.transfer?.id}/accept`, "POST")}>{t("Accept transfer")}</button>}
++        {mayReceiveTransfer(a) && a.transfer?.status === "accepted" && <button disabled={busy} onClick={() => void send(`/api/admissions/${a.id}/transfers/${a.transfer?.id}/place`, "POST")}>{t("Confirm arrival in transfer bed")}</button>}
+         {manager && ["awaiting_bed", "bed_reserved", "accepted"].includes(a.status) && <div className="queue-filters">
+           <div className="field"><label htmlFor={`bed-pick-${a.id}`}>{a.bedId ? t("Move to another bed") : t("Bed")}</label>
+-            <select id={`bed-pick-${a.id}`} value={pick[a.id] ?? ""} onChange={(e) => setPick({ ...pick, [a.id]: e.target.value })}>
+-              <option value="">{t("Choose a ready bed")}</option>
+-              {readyBeds.map((b) => <option key={b.id} value={b.id}>{b.ward} · {b.label}{b.capabilities.length ? ` (${b.capabilities.map(capLabel).join(", ")})` : ""}{b.staffed ? "" : ` · ${t("not staffed")}`}</option>)}
++            <select id={`bed-pick-${a.id}`} value={selectedBed(a)} onChange={(e) => setPick({ ...pick, [a.id]: e.target.value })}>
++              <option value="">{eligibleBeds(a).length ? t("Choose a ready bed") : t("No eligible beds available")}</option>
++              {eligibleBeds(a).map((b) => <option key={b.id} value={b.id}>{b.ward} · {b.label}{b.capabilities.length ? ` (${b.capabilities.map(capLabel).join(", ")})` : ""}</option>)}
+             </select></div>
+-          <button disabled={!pick[a.id] || !a.requirementsVerified} onClick={() => void send(`/api/admissions/${a.id}/reserve`, "POST", { bedId: Number(pick[a.id]), reservationVersion: a.reservationVersion })}>{t("Reserve bed")}</button>
+-          <button className="secondary" onClick={() => { if (window.confirm(`${t("Cancel the admission for")} ${a.patientName}?`)) void send(`/api/admissions/${a.id}/cancel`, "POST", { reservationVersion: a.reservationVersion }); }}>{t("Cancel admission")}</button>
++          <button disabled={busy || !selectedBed(a) || !a.requirementsVerified} onClick={() => void send(`/api/admissions/${a.id}/reserve`, "POST", { bedId: Number(selectedBed(a)), reservationVersion: a.reservationVersion })}>{t("Reserve bed")}</button>
++          <button disabled={busy} className="secondary" onClick={() => { if (window.confirm(`${t("Cancel the admission for")} ${a.patientName}?`)) void send(`/api/admissions/${a.id}/cancel`, "POST", { reservationVersion: a.reservationVersion }); }}>{t("Cancel admission")}</button>
+         </div>}
+-        {!manager && a.status === "bed_reserved" && <button onClick={() => void send(`/api/admissions/${a.id}/accept`, "POST", { reservationVersion: a.reservationVersion })}>{t("Accept patient")}</button>}
+-        {!manager && a.status === "accepted" && <button onClick={() => void send(`/api/admissions/${a.id}/place`, "POST", { reservationVersion: a.reservationVersion })}>{t("Patient is in the bed")}</button>}
+-        {!manager && a.status === "placed" && !a.transfer?.bedId && <button className="secondary" onClick={() => { if (window.confirm(`${t("Confirm that the patient has left the bed:")} ${a.patientName}?`)) void send(`/api/admissions/${a.id}/discharge`, "POST", { reservationVersion: a.reservationVersion }); }}>{t("Patient has left the bed")}</button>}
++        {!manager && ownsBed(a.bedId) && a.status === "bed_reserved" && <button disabled={busy} onClick={() => void send(`/api/admissions/${a.id}/accept`, "POST", { reservationVersion: a.reservationVersion })}>{t("Accept patient")}</button>}
++        {!manager && ownsBed(a.bedId) && a.status === "accepted" && <button disabled={busy} onClick={() => void send(`/api/admissions/${a.id}/place`, "POST", { reservationVersion: a.reservationVersion })}>{t("Patient is in the bed")}</button>}
++        {!manager && ownsBed(a.bedId) && a.status === "placed" && !a.transfer?.bedId && <button disabled={busy} className="secondary" onClick={() => { if (window.confirm(`${t("Confirm that the patient has left the bed:")} ${a.patientName}?`)) void send(`/api/admissions/${a.id}/discharge`, "POST", { reservationVersion: a.reservationVersion }); }}>{t("Patient has left the bed")}</button>}
+       </li>)}</ul>}
+       <h3>{t("Wards and beds")}</h3>
+       {data.wards.length === 0 ? <p className="help">{t("No wards yet.")}</p> : data.wards.map((w) => <fieldset key={w.id}><legend>{w.name}</legend>
+         {manager && <div className="queue-filters"><div className="field"><label htmlFor={`ward-department-${w.id}`}>{t("Ward department")}</label>
+           <select id={`ward-department-${w.id}`} value={wardDepartments[w.id] ?? String(w.departmentId ?? "")} onChange={(e) => setWardDepartments({ ...wardDepartments, [w.id]: e.target.value })}>
+             <option value="">{t("Choose an inpatient department")}</option>{(data.departments ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+-          </select></div><button disabled={!(wardDepartments[w.id] ?? String(w.departmentId ?? ""))} onClick={() => void (async () => { if (await send(`/api/wards/${w.id}`, "PATCH", { version: w.version, departmentId: Number(wardDepartments[w.id] ?? w.departmentId) })) setWardDepartments((prev) => { const next = { ...prev }; delete next[w.id]; return next; }); })()}>{t("Save ward department")}</button></div>}
++          </select></div><button disabled={busy || !(wardDepartments[w.id] ?? String(w.departmentId ?? ""))} onClick={() => void (async () => { if (await send(`/api/wards/${w.id}`, "PATCH", { version: w.version, departmentId: Number(wardDepartments[w.id] ?? w.departmentId) })) setWardDepartments((prev) => { const next = { ...prev }; delete next[w.id]; return next; }); })()}>{t("Save ward department")}</button></div>}
+         {w.beds.length === 0 ? <p className="help">{t("No beds in this ward.")}</p> : <ul className="request-list">{w.beds.map((b) => <li key={b.id}>
+           <strong>{b.label}</strong> · {t(bedStatusNames[b.status] ?? b.status)}{b.staffed ? "" : ` · ${t("Not staffed")}`}{b.blockedReason ? ` · ${t("Restricted")}: ${b.blockedReason}` : ""}
+           {b.capabilities.length > 0 && <> · {b.capabilities.map(capLabel).join(", ")}</>}
+-          {manager && (b.status === "ready" || b.status === "cleaning") && <button className="secondary" onClick={() => void send(`/api/beds/${b.id}`, "PATCH", { version: b.version, staffed: !b.staffed })}>{b.staffed ? t("Mark not staffed") : t("Mark staffed")}</button>}
++          {manager && (b.status === "ready" || b.status === "cleaning") && <button disabled={busy} className="secondary" onClick={() => void send(`/api/beds/${b.id}`, "PATCH", { version: b.version, staffed: !b.staffed })}>{b.staffed ? t("Mark not staffed") : t("Mark staffed")}</button>}
+         </li>)}</ul>}</fieldset>)}
+       {manager && <>
+         <h3>{t("Admit a patient")}</h3>
+         <form onSubmit={search} className="queue-filters">
+           <div className="field"><label htmlFor="bed-q">{t("Name or four-digit chart code")}</label><input id="bed-q" value={query} onChange={(e) => setQuery(e.target.value)} maxLength={120} /></div>
+           <fieldset><legend>{t("Bed must have")}</legend>{checks(need, setNeed, "n")}</fieldset>
+-          <button type="submit" className="secondary">{t("Find patient")}</button>
++          <button disabled={busy} type="submit" className="secondary">{t("Find patient")}</button>
+         </form>
+-        {found.length > 0 && <ul className="request-list">{found.map((p) => <li key={p.id}>{patientLabel(p)} <button onClick={() => void admit(p)}>{t("Admit")}</button></li>)}</ul>}
++        {found.length > 0 && <ul className="request-list">{found.map((p) => <li key={p.id}>{patientLabel(p)} <button disabled={busy} onClick={() => void admit(p)}>{t("Admit")}</button></li>)}</ul>}
+         <h3>{t("Add a ward")}</h3>
+         {data.departments && data.departments.length === 0 && <p className="help">{t("A ward needs a department of kind Inpatient. Add one under Organization first.")} <a href="#organization">{t("Open Organization")}</a></p>}
+-        <form onSubmit={addWard} className="queue-filters"><div className="field"><label htmlFor="bed-ward">{t("Ward name")}</label><input id="bed-ward" value={ward} onChange={(e) => setWard(e.target.value)} maxLength={40} required /></div><div className="field"><label htmlFor="new-ward-department">{t("Inpatient department")}</label><select id="new-ward-department" value={wardDepartment} onChange={(e) => setWardDepartment(e.target.value)} required><option value="">{t("Choose an inpatient department")}</option>{(data.departments ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></div><button type="submit">{t("Add ward")}</button></form>
++        <form onSubmit={addWard} className="queue-filters"><div className="field"><label htmlFor="bed-ward">{t("Ward name")}</label><input id="bed-ward" value={ward} onChange={(e) => setWard(e.target.value)} maxLength={40} required /></div><div className="field"><label htmlFor="new-ward-department">{t("Inpatient department")}</label><select id="new-ward-department" value={wardDepartment} onChange={(e) => setWardDepartment(e.target.value)} required><option value="">{t("Choose an inpatient department")}</option>{(data.departments ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></div><button disabled={busy} type="submit">{t("Add ward")}</button></form>
+         <h3>{t("Add a bed")}</h3>
+         <form onSubmit={addBed} className="queue-filters">
+           <div className="field"><label htmlFor="bed-in-ward">{t("Ward")}</label><select id="bed-in-ward" value={bedWard} onChange={(e) => setBedWard(e.target.value)} required><option value="">{t("Choose a ward")}</option>{data.wards.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></div>
+           <div className="field"><label htmlFor="bed-label">{t("Bed label")}</label><input id="bed-label" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={40} required /></div>
+           <fieldset><legend>{t("Capabilities")}</legend>{checks(caps, setCaps, "c")}</fieldset>
+           <label className="check"><input type="checkbox" checked={staffed} onChange={(e) => setStaffed(e.target.checked)} /> {t("Staffed")}</label>
+-          <button type="submit">{t("Add bed")}</button>
++          <button disabled={busy} type="submit">{t("Add bed")}</button>
+         </form>
+       </>}
+     </>}
+diff --git a/web/app/staff/booking-requests.tsx b/web/app/staff/booking-requests.tsx
+index 8c4ba92d501b2c914292e1ec45c17a804fdd9394..de7a6a85e9754b5260000dfbfbeeb21f70416e13 100644
+--- a/web/app/staff/booking-requests.tsx
++++ b/web/app/staff/booking-requests.tsx
+@@ -13,39 +13,51 @@ export function BookingRequests({ csrf, canWrite, onExpired }: { csrf: string; c
+   const [items, setItems] = useState<Item[] | null>(null);
+   const [notes, setNotes] = useState<Record<number, string>>({});
+   const [error, setError] = useState(""); const [done, setDone] = useState("");
++  const [loadFailed, setLoadFailed] = useState(false);
++  const [busy, setBusy] = useState(false);
+   const load = useCallback(async () => {
+-    const response = await fetch("/api/booking-requests", { cache: "no-store" });
+-    if (response.status === 401) { onExpired(); return; }
+-    if (!response.ok) { setError(t("Online requests could not be loaded.")); return; }
+-    setItems(await response.json());
+-  }, [onExpired, t]);
++    setLoadFailed(false); setItems(null);
++    try {
++      const response = await fetch("/api/booking-requests", { cache: "no-store" });
++      if (response.status === 401) { onExpired(); return; }
++      if (!response.ok) { setLoadFailed(true); return; }
++      const data = await response.json();
++      if (!Array.isArray(data)) { setLoadFailed(true); return; }
++      setItems(data);
++    } catch { setLoadFailed(true); }
++  }, [onExpired]);
+   useEffect(() => { void load(); }, [load]);
+   const inFlight = useRef(false);
+   async function decide(item: Item, action: "confirm" | "decline") {
+-    if (inFlight.current) return;
++    if (inFlight.current || busy) return;
+     inFlight.current = true;
+-    try { await reply(item, action); } finally { inFlight.current = false; }
+-  }
+-  async function reply(item: Item, action: "confirm" | "decline") {
+-    setError(""); setDone("");
+-    const response = await fetch(`/api/booking-requests/${item.id}/decision`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify({ action, note: (notes[item.id] ?? "").trim(), version: item.version }) });
+-    if (response.status === 401) { onExpired(); return; }
+-    if (!response.ok) { setError((await response.json().catch(() => ({}))).error ?? t("The reply could not be saved.")); await load(); return; }
+-    setDone(action === "confirm" ? t("Confirmed. The patient can see your reply.") : t("Declined. The patient can see your reply."));
+-    await load();
++    setBusy(true); setError(""); setDone("");
++    try {
++      const response = await fetch(`/api/booking-requests/${item.id}/decision`, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify({ action, note: (notes[item.id] ?? "").trim(), version: item.version }) });
++      if (response.status === 401) { onExpired(); return; }
++      if (!response.ok) { setError(response.status >= 500 ? t("The reply result is unknown. Check the refreshed list before trying again.") : (await response.json().catch(() => ({}))).error ?? t("The reply could not be saved.")); await load(); return; }
++      setDone(action === "confirm" ? t("Request confirmed. The patient can see your reply. Book the appointment separately in the Queue tab.") : t("Declined. The patient can see your reply."));
++      await load();
++    } catch {
++      setError(t("The reply result is unknown. Check the refreshed list before trying again."));
++      await load();
++    } finally { inFlight.current = false; setBusy(false); }
+   }
+   return <section aria-labelledby="online-h">
+     <h2 id="online-h">{t("Online requests")}</h2>
+-    <p className="help">{t("Patients ask for a visit from the public page. Reply with the confirmed time or a reason, then book the visit on the")} <a href="/">{t("front desk")}</a>.</p>
++    <p className="help">{t("Patients ask for a visit from the public page. Reply with a proposed time or a reason. Confirming a request does not book a visit or reserve a time; book the visit separately in the Queue tab.")}</p>
+     {error && <p role="alert" className="error">{error}</p>}
+     {done && <p role="status" className="help">{done}</p>}
+-    {items === null ? <p role="status">{t("Loading")}…</p> : items.length === 0 ? <p className="help">{t("No requests are waiting.")}</p> :
++    {loadFailed ? <>
++      <p role="alert" className="error">{t("Online requests could not be loaded.")}</p>
++      <button type="button" className="secondary" disabled={busy} onClick={() => void load()}>{t("Retry")}</button>
++    </> : items === null ? <p role="status">{t("Loading")}…</p> : items.length === 0 ? <p className="help">{t("No requests are waiting.")}</p> :
+       <ul className="request-list">{items.map((i) => <li key={i.id}>
+         <strong>{i.for}</strong>{i.for !== i.requester && <> ({t("requested by")} {i.requester})</>} · {i.department} · {i.preferredDate} · {t(windowNames[i.window] ?? i.window)}
+         <p>{i.reason}</p>
+         <p className="help">{i.email}{i.phone ? ` · ${i.phone}` : ""}{i.birthDate ? ` · ${t("born")} ${i.birthDate}` : ""}</p>
+-        {canWrite && <div className="field"><label htmlFor={`note-${i.id}`}>{t("Reply to the patient")}</label><input id={`note-${i.id}`} maxLength={300} value={notes[i.id] ?? ""} onChange={(e) => setNotes({ ...notes, [i.id]: e.target.value })} placeholder={t("For example: Tomorrow 10:30, bring your card")} /></div>}
+-        {canWrite && <div><button onClick={() => void decide(i, "confirm")}>{t("Confirm")}</button> <button className="secondary" onClick={() => void decide(i, "decline")}>{t("Decline")}</button></div>}
++        {canWrite && <div className="field"><label htmlFor={`note-${i.id}`}>{t("Reply to the patient")}</label><input id={`note-${i.id}`} disabled={busy} maxLength={300} value={notes[i.id] ?? ""} onChange={(e) => setNotes({ ...notes, [i.id]: e.target.value })} placeholder={t("For example: Tomorrow 10:30, bring your card")} /></div>}
++        {canWrite && <div><button disabled={busy} onClick={() => void decide(i, "confirm")}>{t("Confirm request")}</button> <button className="secondary" disabled={busy} onClick={() => void decide(i, "decline")}>{t("Decline")}</button></div>}
+       </li>)}</ul>}
+   </section>;
+ }
+diff --git a/web/app/staff/equipment.tsx b/web/app/staff/equipment.tsx
+index 239090c496bdd0cc119e57c9ee168a6e9a04f079..109413ff5c501ab248e39066c62850c3dce64d29 100644
+--- a/web/app/staff/equipment.tsx
++++ b/web/app/staff/equipment.tsx
+@@ -1,6 +1,6 @@
+ "use client";
+ 
+-import { useEffect, useState, type FormEvent } from "react";
++import { useEffect, useRef, useState, type FormEvent } from "react";
+ import { useT } from "../i18n";
+ import { EmptyState, Feedback, WorklistSection } from "./worklist-ui";
+ import { useLiveReload } from "./tabs";
+@@ -14,6 +14,35 @@ type Outage = RecordRef & { utility: keyof typeof utilities; startedAt: string;
+ type Board = { equipment: Asset[]; outages: Outage[] };
+ type Props = { manager: boolean; instance: string; csrf: string; onExpired: () => void };
+ 
++function isRecordRef(value: unknown): value is RecordRef & Record<string, unknown> {
++  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
++  const row = value as Record<string, unknown>;
++  return typeof row.id === "number" && Number.isSafeInteger(row.id) && row.id > 0 &&
++    typeof row.revision === "number" && Number.isSafeInteger(row.revision) && row.revision > 0 &&
++    typeof row.location === "string";
++}
++
++function isAsset(value: unknown): value is Asset {
++  return isRecordRef(value) && typeof value.assetTag === "string" &&
++    typeof value.name === "string" && typeof value.state === "string" &&
++    Object.prototype.hasOwnProperty.call(states, value.state) &&
++    typeof value.needsOtherChecker === "boolean";
++}
++
++function isOutage(value: unknown): value is Outage {
++  return isRecordRef(value) && typeof value.utility === "string" &&
++    Object.prototype.hasOwnProperty.call(utilities, value.utility) &&
++    typeof value.impact === "string" && typeof value.startedAt === "string" &&
++    Number.isFinite(Date.parse(value.startedAt));
++}
++
++function isBoard(value: unknown): value is Board {
++  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
++  const board = value as Record<string, unknown>;
++  return Array.isArray(board.equipment) && board.equipment.every(isAsset) &&
++    Array.isArray(board.outages) && board.outages.every(isOutage);
++}
++
+ export function Equipment({ manager, instance, csrf, onExpired }: Props) {
+   const { demo } = useSite();
+   const { t } = useT();
+@@ -24,29 +53,33 @@ export function Equipment({ manager, instance, csrf, onExpired }: Props) {
+ 
+   async function load() {
+     const response = await fetch("/api/equipment", { cache: "no-store" });
+-    if (response.status === 401) { onExpired(); return; }
++    if (response.status === 401) { setBoard(null); onExpired(); return; }
+     if (!response.ok) throw new Error(t("Could not load equipment and outages."));
+     const data: unknown = await response.json();
+-    if (!data || typeof data !== "object" || Array.isArray(data) ||
+-        !Array.isArray((data as Board).equipment) || !Array.isArray((data as Board).outages)) {
+-      throw new Error(t("Could not load equipment and outages."));
+-    }
+-    setBoard(data as Board);
++    if (!isBoard(data)) throw new Error(t("Could not load equipment and outages."));
++    setBoard(data);
+   }
+ 
++  const inFlight = useRef(false);
+   async function refresh() {
+-    setBusy(true);
++    if (inFlight.current) return;
++    inFlight.current = true; setBusy(true);
+     setError("");
+     setMessage("");
+     try { await load(); }
+-    catch { setError(t("Could not load equipment and outages.")); }
+-    finally { setBusy(false); }
++    catch {
++      setBoard(null);
++      setError(t("Could not load equipment and outages."));
++    }
++    finally { inFlight.current = false; setBusy(false); }
+   }
+   useEffect(() => { void refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+-  useLiveReload(load, true);
++  useLiveReload(refresh, true);
+ 
+   async function submit(event: FormEvent<HTMLFormElement>, path: string, revision?: number) {
+     event.preventDefault();
++    if (inFlight.current || busy) return;
++    inFlight.current = true;
+     const form = event.currentTarget;
+     const body = JSON.stringify({ ...Object.fromEntries(new FormData(form)), expectedRevision: revision });
+     const headers: Record<string, string> = { "Content-Type": "application/json", "Demo-Instance": instance, "X-CSRF-Token": csrf };
+@@ -64,6 +97,7 @@ export function Equipment({ manager, instance, csrf, onExpired }: Props) {
+         const data: unknown = await response.json().catch(() => null);
+         const detail = data && typeof data === "object" && "error" in data && typeof data.error === "string"
+           ? data.error : "Could not save. Refresh and try again.";
++        if (response.status >= 500 || (revision && response.status === 409)) setBoard(null);
+         setError(t(detail));
+         return;
+       }
+@@ -71,9 +105,15 @@ export function Equipment({ manager, instance, csrf, onExpired }: Props) {
+       form.reset();
+       setMessage(t("Saved."));
+       try { await load(); }
+-      catch { setError(t("Saved. Refresh to load the latest records.")); }
+-    } catch { setError(t("Could not confirm the save. Retry or refresh.")); }
+-    finally { setBusy(false); }
++      catch {
++        setBoard(null);
++        setError(t("Saved. Refresh to load the latest records."));
++      }
++    } catch {
++      setBoard(null);
++      setError(t("Could not confirm the save. Retry or refresh."));
++    }
++    finally { inFlight.current = false; setBusy(false); }
+   }
+ 
+   return <WorklistSection>
+diff --git a/web/app/staff/incidents.tsx b/web/app/staff/incidents.tsx
+index be4229faf1996063ff50e00dc84c67e21621bfbc..cf571b011915b3fcb5bc9a0ccecead85fd589272 100644
+--- a/web/app/staff/incidents.tsx
++++ b/web/app/staff/incidents.tsx
+@@ -9,6 +9,8 @@ import { useSite } from "../site";
+ 
+ const kinds: Record<string, string> = { incident: "Incident", complaint: "Complaint", waste: "Waste", sharps: "Sharps" };
+ type Incident = { createdBy: string; containerRef?: string; location?: string; exposure?: boolean; id: number; kind: string; summary: string; severity: string; state: string; revision: number; assignedTo: string; dueDate: string; doneNote: string; doneBy: string };
++type ActionDraft = { assignee: string; dueDate: string; note: string };
++const emptyDraft: ActionDraft = { assignee: "", dueDate: "", note: "" };
+ const states: Record<string, string> = { reported: "Reported", under_review: "Under review", action_assigned: "Action assigned", action_done: "Action done", verified: "Verified", closed: "Closed" };
+ export function Incidents({ role, actor, instance, csrf, onExpired }: { role: string; actor: string; instance: string; csrf: string; onExpired: () => void }) {
+   const { demo } = useSite();
+@@ -20,16 +22,28 @@ export function Incidents({ role, actor, instance, csrf, onExpired }: { role: st
+   const [exposure, setExposure] = useState(false);
+   const hasContainer = kind === "waste" || kind === "sharps";
+   const forceHigh = kind === "sharps" && exposure;
+-  const [drafts, setDrafts] = useState<Record<number, { assignee?: string; dueDate?: string; note?: string }>>({});
++  const [drafts, setDrafts] = useState<Record<number, ActionDraft>>({});
++  function updateDraft(id: number, field: keyof ActionDraft, value: string) {
++    setDrafts(previous => ({ ...previous, [id]: { ...emptyDraft, ...previous[id], [field]: value } }));
++  }
++  function clearDraft(id: number) {
++    setDrafts(previous => {
++      const next = { ...previous };
++      delete next[id];
++      return next;
++    });
++  }
+   const [items, setItems] = useState<Incident[] | null>(null); const [error, setError] = useState(""); const [busy, setBusy] = useState(false); const key = useRef<string | null>(null);
+   async function load() { const response = await fetch("/api/incidents", { cache: "no-store" }); if (response.status === 401) { onExpired(); return; } if (!response.ok) throw new Error(t("Could not load reports.")); setItems(await response.json()); }
+   useEffect(() => { void load().catch(() => setError(t("Could not load reports."))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+   useLiveReload(load, true);
+-  async function send(path: string, body: object, creating = false) {
++  async function send(path: string, body: object, creating = false, incidentId?: number) {
+     setBusy(true); setError(""); setMessage(""); if (creating && !key.current) key.current = crypto.randomUUID();
+     try { const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": instance, ...(creating ? { "Idempotency-Key": key.current! } : {}) }, body: JSON.stringify(body) });
+       if (response.status === 401) { onExpired(); return; } if (!response.ok) { if (creating && response.status < 500) key.current = null; throw new Error((await response.json().catch(() => null))?.error ?? t("Could not save the report.")); }
+-      if (creating) { key.current = null; setSummary(""); setContainerRef(""); setLocation(""); setExposure(false); } await load(); setMessage(t("Report saved."));
++      if (creating) { key.current = null; setSummary(""); setContainerRef(""); setLocation(""); setExposure(false); }
++      if (incidentId !== undefined) clearDraft(incidentId);
++      await load(); setMessage(t("Report saved."));
+     } catch (e) { setError(e instanceof Error ? e.message : t("Could not save the report.")); } finally { setBusy(false); }
+   }
+   function create(e: FormEvent) {
+@@ -57,6 +71,7 @@ export function Incidents({ role, actor, instance, csrf, onExpired }: { role: st
+     <button disabled={busy} type="submit">{t("Report")}</button></form>
+     <Feedback error={error} message={message} />{items && items.length === 0 && <EmptyState>{t("Report an incident or complaint to start the list.")}</EmptyState>}
+     {items && Object.keys(states).filter(state => items.some(item => item.state === state)).map(state => <section key={state}><h3>{t(states[state])}</h3><ul>{items.filter(item => item.state === state).map(item => {
++      const { assignee, dueDate, note } = drafts[item.id] ?? emptyDraft;
+       const admin = role === "facility_admin"; const canDone = state === "action_assigned" && item.assignedTo === actor;
+       let target = ""; let label = "";
+       if (admin && state === "reported") { target = "under_review"; label = "Start review"; }
+@@ -64,19 +79,17 @@ export function Incidents({ role, actor, instance, csrf, onExpired }: { role: st
+       if (canDone) { target = "action_done"; label = "Mark action done"; }
+       if (admin && state === "action_done" && actor !== item.doneBy && actor !== item.assignedTo) { target = "verified"; label = "Verify action"; }
+       if (admin && state === "verified") { target = "closed"; label = "Close report"; }
+-      const { assignee = "", dueDate = "", note = "" } = drafts[item.id] ?? {};
+-      const edit = (change: { assignee?: string; dueDate?: string; note?: string }) => setDrafts((current) => ({ ...current, [item.id]: { ...current[item.id], ...change } }));
+       return <li key={item.id}><p>{item.summary} · {t(kinds[item.kind])} · {t(item.severity === "high" ? "High" : item.severity === "medium" ? "Medium" : "Low")}</p>
+         {item.exposure && <p>{t("Exposure involving a person")}</p>}
+         {item.containerRef && <p>{t("Container reference")}: {item.containerRef}</p>}
+         {item.location && <p>{t("Location")}: {item.location}</p>}
+         {item.assignedTo && <p>{t("Assigned to")}: {nameOf(item.assignedTo)} · {t("Due date")}: {item.dueDate}</p>}{item.doneNote && <p>{item.doneNote}</p>}
+-        {target === "action_assigned" && <><label>{t("Assign to")} <select value={assignee} onChange={e => edit({ assignee: e.target.value })}><option value="">{t("Choose a colleague")}</option>{people.filter(person =>
++        {target === "action_assigned" && <><label>{t("Assign to")} <select disabled={busy} value={assignee} onChange={e => updateDraft(item.id, "assignee", e.target.value)}><option value="">{t("Choose a colleague")}</option>{people.filter(person =>
+           (item.kind !== "waste" && item.kind !== "sharps") || person.staffId === item.createdBy ||
+           person.role === "facility_admin" || (item.exposure && person.role === "doctor")
+-        ).map(person => <option key={person.staffId} value={person.staffId}>{person.displayName}</option>)}</select></label><label>{t("Due date")} <input type="date" value={dueDate} onChange={e => edit({ dueDate: e.target.value })} /></label></>}
+-        {canDone && <label>{t("Completion note")} <input maxLength={200} value={note} onChange={e => edit({ note: e.target.value })} /></label>}
+-        {target && <button disabled={busy || (target === "action_assigned" && (!assignee || !dueDate)) || (canDone && !note.trim())} onClick={() => void send(`/api/incidents/${item.id}/actions`, { state: target, expectedRevision: item.revision, assignedTo: assignee, dueDate, doneNote: note })}>{t(label)}</button>}
++        ).map(person => <option key={person.staffId} value={person.staffId}>{person.displayName}</option>)}</select></label><label>{t("Due date")} <input disabled={busy} type="date" value={dueDate} onChange={e => updateDraft(item.id, "dueDate", e.target.value)} /></label></>}
++        {canDone && <label>{t("Completion note")} <input disabled={busy} maxLength={200} value={note} onChange={e => updateDraft(item.id, "note", e.target.value)} /></label>}
++        {target && <button disabled={busy || (target === "action_assigned" && (!assignee || !dueDate)) || (canDone && !note.trim())} onClick={() => void send(`/api/incidents/${item.id}/actions`, { state: target, expectedRevision: item.revision, assignedTo: assignee, dueDate, doneNote: note }, false, item.id)}>{t(label)}</button>}
+       </li>;
+     })}</ul></section>)}
+   </WorklistSection>;
+diff --git a/web/app/staff/lab-sendouts.tsx b/web/app/staff/lab-sendouts.tsx
+index c51f8fcb2bce27ec3e1099844cad24f6815f516e..fb05ff7067ceeeb7a89587673f5515bebea74d35 100644
+--- a/web/app/staff/lab-sendouts.tsx
++++ b/web/app/staff/lab-sendouts.tsx
+@@ -1,67 +1,119 @@
+ "use client";
+ 
+-import { useEffect, useId, useState } from "react";
++import { useEffect, useId, useRef, useState } from "react";
+ import { useT } from "../i18n";
+ import { EmptyState, InlineError, WorklistSection } from "./worklist-ui";
+ 
+ type Sendout = { id: number; labOrderId: number; externalLabName: string; trackingRef: string; state: string; expectedBy: string; revision: number; overdue: boolean };
+ type Ack = { id: number; labOrderId: number; recordedBy: string; acknowledgedAt: string | null; overdue: boolean };
++type OrderInfo = { orderId: number; patient: string; testCode: string; result: string; resultedBy: string };
++type Board = { sendouts: Sendout[]; criticalAcks: Ack[]; orders: OrderInfo[] };
++
++function isRecord(value: unknown): value is Record<string, unknown> {
++  return !!value && typeof value === "object" && !Array.isArray(value);
++}
++function positiveInteger(value: unknown): value is number {
++  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
++}
++function isSendout(value: unknown): value is Sendout {
++  return isRecord(value) && positiveInteger(value.id) && positiveInteger(value.labOrderId) &&
++    positiveInteger(value.revision) && typeof value.externalLabName === "string" &&
++    typeof value.trackingRef === "string" && typeof value.expectedBy === "string" &&
++    (value.state === "pending_dispatch" || value.state === "dispatched" || value.state === "result_received") &&
++    typeof value.overdue === "boolean";
++}
++function isAck(value: unknown): value is Ack {
++  return isRecord(value) && positiveInteger(value.id) && positiveInteger(value.labOrderId) &&
++    typeof value.recordedBy === "string" && value.recordedBy.length > 0 &&
++    (value.acknowledgedAt === null || (typeof value.acknowledgedAt === "string" && !Number.isNaN(Date.parse(value.acknowledgedAt)))) &&
++    typeof value.overdue === "boolean";
++}
++
++function isOrderInfo(value: unknown): value is OrderInfo {
++  return isRecord(value) && positiveInteger(value.orderId) && typeof value.patient === "string" &&
++    typeof value.testCode === "string" && typeof value.result === "string" && typeof value.resultedBy === "string";
++}
++
+ type Props = { orders: { id: number; patient: string; testCode: string; status: string }[]; doctor: boolean; instance: string; csrf: string; onExpired: () => void };
+ 
+ export function LabSendouts({ orders, doctor, instance, csrf, onExpired }: Props) {
+   const heading = useId();
+   const { t } = useT();
+-  const [items, setItems] = useState<Sendout[]>([]);
+-  const [acks, setAcks] = useState<Ack[]>([]);
+-  const [known, setKnown] = useState<{ orderId: number; patient: string; testCode: string; result: string; resultedBy: string }[]>([]);
+-  const about = (id: number) => known.find((item) => item.orderId === id);
++  const [board, setBoard] = useState<Board | null>(null);
++  const about = (id: number) => board?.orders.find(item => item.orderId === id);
+   const [order, setOrder] = useState("");
+   const [lab, setLab] = useState("");
+   const [tracking, setTracking] = useState("");
+   const [date, setDate] = useState("");
+   const [message, setMessage] = useState("");
+-  const [busy, setBusy] = useState(false);
++  const [busy, setBusy] = useState(true);
++  const inFlight = useRef(false);
+   async function load() {
++    setBoard(null);
+     try {
+       const response = await fetch("/api/lab/sendouts", { cache: "no-store" });
+-      if (response.status === 401) { onExpired(); return; }
++      if (response.status === 401) { onExpired(); return false; }
+       if (!response.ok) throw new Error();
+-      const data = await response.json(); setItems(data.sendouts ?? []); setAcks(data.criticalAcks ?? []); setKnown(data.orders ?? []);
+-    } catch { setMessage(t("Send-outs could not be loaded.")); }
++      const data: unknown = await response.json();
++      if (!isRecord(data) || !Array.isArray(data.sendouts) || !data.sendouts.every(isSendout) ||
++          !Array.isArray(data.criticalAcks) || !data.criticalAcks.every(isAck) ||
++          !Array.isArray(data.orders) || !data.orders.every(isOrderInfo)) throw new Error();
++      const context = new Map(data.orders.map(item => [item.orderId, item]));
++      if (data.sendouts.some(item => !context.has(item.labOrderId)) ||
++          data.criticalAcks.some(item => {
++            const order = context.get(item.labOrderId);
++            return !order || !order.patient.trim() || !order.testCode.trim() || !order.result.trim();
++          })) throw new Error();
++      setBoard({ sendouts: data.sendouts, criticalAcks: data.criticalAcks, orders: data.orders });
++      return true;
++    } catch { setMessage(t("Send-outs and critical results could not be loaded.")); return false; }
++  }
++  async function refresh() {
++    if (inFlight.current) return;
++    inFlight.current = true; setBusy(true);
++    setMessage("");
++    try { await load(); }
++    finally { inFlight.current = false; setBusy(false); }
+   }
+-  // A new critical result must appear without the doctor reloading the page.
++  // Retain the current periodic critical-result refresh, serialized with writes.
+   useEffect(() => {
+-    void load();
+-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 30_000);
++    void refresh();
++    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 30_000);
+     return () => window.clearInterval(timer);
+-  }, []);
++  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+   async function send(path: string, body: object) {
+-    setBusy(true); setMessage("");
++    if (inFlight.current || busy || !board) return;
++    inFlight.current = true; setBusy(true); setMessage("");
+     try {
+       const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, "Demo-Instance": instance, "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(body) });
+-      if (response.status === 401) { onExpired(); return; }
+-      if (response.status === 409) { await load(); setMessage(t("This item changed. The list has been refreshed.")); return; }
++      if (response.status === 401) { setBoard(null); onExpired(); return; }
++      if (response.status === 409) {
++        if (await load()) setMessage(t("This item changed. The list has been refreshed."));
++        return;
++      }
+       if (!response.ok) throw new Error();
+       if (path === "/api/lab/sendouts") { setOrder(""); setLab(""); setTracking(""); setDate(""); }
+       await load();
+-    } catch { setMessage(t("The send-out action could not be completed.")); }
+-    finally { setBusy(false); }
++    } catch { setBoard(null); setMessage(t("The send-out action could not be completed. Refresh to check the latest records.")); }
++    finally { inFlight.current = false; setBusy(false); }
+   }
+-  const pendingAcks = acks.filter((item) => !item.acknowledgedAt).sort((a, b) => Number(b.overdue) - Number(a.overdue));
++  const pendingAcks = board?.criticalAcks.filter((item) => !item.acknowledgedAt).sort((a, b) => Number(b.overdue) - Number(a.overdue)) ?? [];
+   return <WorklistSection labelledBy={heading}>
+     <h3 id={heading}>{t(doctor ? "Critical results" : "Lab send-outs")}</h3>
++    <button type="button" disabled={busy} onClick={() => void refresh()}>{t(doctor ? "Refresh critical results" : "Refresh lab send-outs")}</button>
+     {message && <InlineError>{message}</InlineError>}
+-    {doctor ? (pendingAcks.length ? <ul>{pendingAcks.map((item) => <li key={item.id}><p>{about(item.labOrderId) && <><strong>{about(item.labOrderId)!.patient}</strong> · {about(item.labOrderId)!.testCode} · {about(item.labOrderId)!.result} · </>}{t("Lab order")} {item.labOrderId} · {t("Recorded by")} {about(item.labOrderId)?.resultedBy || item.recordedBy}</p>{item.overdue && <p>{t("Overdue after 30 minutes")}</p>}<button disabled={busy} onClick={() => void send(`/api/lab/critical-acks/${item.id}/acknowledge`, {})}>{t("Acknowledge")}</button></li>)}</ul> : <EmptyState>{t("No unacknowledged critical results.")}</EmptyState>) : <>
++    {!board && busy && <p role="status">{t("Loading send-outs and critical results…")}</p>}
++    {doctor ? (board && (pendingAcks.length ? <ul>{pendingAcks.map((item) => <li key={item.id}><p>{about(item.labOrderId) && <><strong>{about(item.labOrderId)!.patient}</strong> · {about(item.labOrderId)!.testCode} · {about(item.labOrderId)!.result} · </>}{t("Lab order")} {item.labOrderId} · {t("Recorded by")} {about(item.labOrderId)?.resultedBy || item.recordedBy}</p>{item.overdue && <p>{t("Overdue after 30 minutes")}</p>}<button disabled={busy} onClick={() => void send(`/api/lab/critical-acks/${item.id}/acknowledge`, {})}>{t("Acknowledge")}</button></li>)}</ul> : <EmptyState>{t("No unacknowledged critical results.")}</EmptyState>)) : <>
+       <form onSubmit={(event) => { event.preventDefault(); void send("/api/lab/sendouts", { labOrderId: Number(order), externalLabName: lab, trackingRef: tracking, expectedBy: date }); }}>
+-        <label>{t("Lab order")}<select required value={order} onChange={(event) => setOrder(event.target.value)}><option value="">{t("Select an order")}</option>{orders.filter((item) => item.status !== "resulted").map((item) => <option key={item.id} value={item.id}>{item.patient} · {item.testCode} · #{item.id}</option>)}</select></label>
+-        <label>{t("External lab name")}<input required maxLength={100} value={lab} onChange={(event) => setLab(event.target.value)} /></label>
+-        <label>{t("Tracking reference")}<input maxLength={60} value={tracking} onChange={(event) => setTracking(event.target.value)} /></label>
+-        <label>{t("Expected by")}<input required type="date" min={new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })} value={date} onChange={(event) => setDate(event.target.value)} /></label>
+-        <button disabled={busy || !order}>{t("Create send-out")}</button>
++        <label>{t("Lab order")}<select disabled={busy} required value={order} onChange={(event) => setOrder(event.target.value)}><option value="">{t("Select an order")}</option>{orders.filter((item) => item.status !== "resulted").map((item) => <option key={item.id} value={item.id}>{item.patient} · {item.testCode} · #{item.id}</option>)}</select></label>
++        <label>{t("External lab name")}<input disabled={busy} required maxLength={100} value={lab} onChange={(event) => setLab(event.target.value)} /></label>
++        <label>{t("Tracking reference")}<input disabled={busy} maxLength={60} value={tracking} onChange={(event) => setTracking(event.target.value)} /></label>
++        <label>{t("Expected by")}<input disabled={busy} required type="date" min={new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })} value={date} onChange={(event) => setDate(event.target.value)} /></label>
++        <button disabled={busy || !board || !order}>{t("Create send-out")}</button>
+       </form>
+-      {items.length === 0 && <EmptyState>{t("No send-outs yet.")}</EmptyState>}
+-      {([ ["pending_dispatch", "Pending dispatch"], ["dispatched", "Dispatched"], ["result_received", "Result received"] ] as const).map(([state, label]) => {
+-        const group = items.filter((item) => item.state === state).sort((a, b) => Number(b.overdue) - Number(a.overdue));
++      {board && board.sendouts.length === 0 && <EmptyState>{t("No send-outs yet.")}</EmptyState>}
++      {board && ([ ["pending_dispatch", "Pending dispatch"], ["dispatched", "Dispatched"], ["result_received", "Result received"] ] as const).map(([state, label]) => {
++        const group = board.sendouts.filter((item) => item.state === state).sort((a, b) => Number(b.overdue) - Number(a.overdue));
+         return group.length ? <div key={state}><h4>{t(label)}</h4><ul>{group.map((item) => <li key={item.id}><p>{about(item.labOrderId) && <><strong>{about(item.labOrderId)!.patient}</strong> · </>}{t("Lab order")} {item.labOrderId} · {item.externalLabName} · {item.trackingRef}</p><p>{item.overdue ? t("Overdue since") : t("Expected by")} {item.expectedBy}</p>{state !== "result_received" && <button type="button" disabled={busy} onClick={() => void send(`/api/lab/sendouts/${item.id}/${state === "pending_dispatch" ? "dispatch" : "receive"}`, { expectedRevision: item.revision })}>{t(state === "pending_dispatch" ? "Mark dispatched" : "Record result received")}</button>}</li>)}</ul></div> : null;
+       })}
+     </>}
+diff --git a/web/app/staff/page.tsx b/web/app/staff/page.tsx
+index 5917eab2f56a1927012a695a97c14f67f2fb9b27..a2eced15c149b9345246af3a12cc975aed229b51 100644
+--- a/web/app/staff/page.tsx
++++ b/web/app/staff/page.tsx
+@@ -174,7 +174,7 @@ export default function StaffWorkspace() {
+     {session && overviewWorkspace && <TabPanel id="overview" active={active}><Overview role={uiRole} csrf={session.csrfToken} reviews={reviews} active={active === "overview"} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Sign in again."); }} onOpen={select} /></TabPanel>}
+     {session && receptionWorkspace && session.role !== "reception_viewer" && <TabPanel id="intake" active={active}><IntakeAssistant csrf={session.csrfToken} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Sign in again."); }} onOpen={select} /></TabPanel>}
+     {session?.role === "facility_admin" && !session.mustChangePassword && <TabPanel id="departments" active={active}><DepartmentDashboard onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Sign in again."); }} /></TabPanel>}
+-    {session && bedStaff && <TabPanel id="beds" active={active}><Beds csrf={session.csrfToken} manager={session.role === "facility_admin" || session.role === "bed_manager"} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Sign in again."); }} /></TabPanel>}
++    {session && bedStaff && <TabPanel id="beds" active={active}><Beds key={JSON.stringify([session.instance, session.staffId, session.assignmentId, session.role])} csrf={session.csrfToken} manager={session.role === "facility_admin" || session.role === "bed_manager"} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Sign in again."); }} /></TabPanel>}
+     {session?.role === "housekeeping" && <TabPanel id="cleaning" active={active}><CleaningWorklist csrf={session.csrfToken} onExpired={() => { setSession(null); setError("Your staff session expired. Sign in again."); }} /></TabPanel>}
+     {session && onlineRequests && <TabPanel id="waitlist" active={active}><Waitlist csrf={session.csrfToken} canWrite={session.role === "receptionist" || session.role === "facility_admin"} onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Sign in again."); }} /></TabPanel>}
+     {session && onlineRequests && bandStaff && <TabPanel id="wristbands" active={active}><Wristbands csrf={session.csrfToken} canWrite onExpired={() => { setSession(null); setReviews([]); setError("Your staff session expired. Sign in again."); }} /></TabPanel>}
+diff --git a/web/app/staff/waitlist.tsx b/web/app/staff/waitlist.tsx
+index f961a4a24baf861e2ab1b43fab7ad0e2a4c5ec67..b621cac1d1019cf564fddb3b820f495feb7c2160 100644
+--- a/web/app/staff/waitlist.tsx
++++ b/web/app/staff/waitlist.tsx
+@@ -7,6 +7,20 @@ import { patientLabel, patientSearch, services, type Patient, type Service } fro
+ type Offer = { id: number; status: string; startsAt: string; expiresAt: string; deliveredAt?: string; appointmentId?: number };
+ type Entry = { id: number; patientId: number; alias: string; fullName?: string; service: Service; date: string; status: "waiting" | "offered"; position: number; offer?: Offer };
+ 
++const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
++const positiveInt = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
++const timestamp = (value: unknown): value is string => typeof value === "string" && Number.isFinite(Date.parse(value));
++function isEntry(value: unknown, date: string): value is Entry {
++  if (!isRecord(value) || !positiveInt(value.id) || !positiveInt(value.patientId) || !positiveInt(value.position) ||
++      typeof value.alias !== "string" || typeof value.service !== "string" ||
++      !Object.prototype.hasOwnProperty.call(services, value.service) || value.date !== date ||
++      (value.fullName != null && typeof value.fullName !== "string")) return false;
++  if (value.status === "waiting") return value.offer == null;
++  const offer = value.offer;
++  return value.status === "offered" && isRecord(offer) && positiveInt(offer.id) && offer.status === "offered" &&
++    timestamp(offer.startsAt) && timestamp(offer.expiresAt) && (offer.deliveredAt == null || timestamp(offer.deliveredAt));
++}
++
+ const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+ const today = () => new Date().toLocaleDateString("en-CA");
+ const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+@@ -21,8 +35,13 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
+   const [entries, setEntries] = useState<Entry[] | null>(null);
+   const [loadFailed, setLoadFailed] = useState(false);
+   const [released, setReleased] = useState<string[]>([]);
++  const [releasedFailed, setReleasedFailed] = useState(false);
+   const [query, setQuery] = useState("");
+   const [found, setFound] = useState<Patient[]>([]);
++  const [searchState, setSearchState] = useState<"idle" | "loading" | "done">("idle");
++  const [searchError, setSearchError] = useState("");
++  const searchVersion = useRef(0);
++  const searchSession = useRef<string | null>(null);
+   const [time, setTime] = useState("10:00");
+   const [minutes, setMinutes] = useState("30");
+   const [message, setMessage] = useState("");
+@@ -38,30 +57,39 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
+ 
+   const load = useCallback(async () => {
+     const version = ++loadVersion.current;
+-    setEntries(null); setReleased([]); setLoadFailed(false);
++    setEntries(null); setReleased([]); setLoadFailed(false); setReleasedFailed(false);
+     let rowsLoaded = false;
+     try {
+       const response = await fetch(`/api/waitlist?date=${date}`, { cache: "no-store" });
+       if (version !== loadVersion.current) return;
+       if (response.status === 401) { callbacks.current.onExpired(); return; }
+       if (!response.ok) throw new Error();
+-      const rows = await response.json();
++      const rows: unknown = await response.json();
+       if (version !== loadVersion.current) return;
++      if (!Array.isArray(rows) || !rows.every((row): row is Entry => isEntry(row, date))) throw new Error();
+       setEntries(rows);
+       rowsLoaded = true;
+       // Cancelled times are advisory; the offer rechecks capacity.
+       const free = await fetch(`/api/waitlist/released?date=${date}&service=${service}`, { cache: "no-store" });
+       if (version !== loadVersion.current) return;
+       if (free.status === 401) { callbacks.current.onExpired(); return; }
+-      const times = free.ok ? await free.json() : [];
+-      if (version === loadVersion.current) setReleased(times);
++      if (!free.ok) throw new Error();
++      const times: unknown = await free.json();
++      if (version !== loadVersion.current) return;
++      if (!Array.isArray(times) || !times.every(at => typeof at === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(at))) throw new Error();
++      setReleased(times);
+     } catch {
+-      if (version === loadVersion.current) { if (!rowsLoaded) setLoadFailed(true); setError(callbacks.current.t("The waitlist could not be loaded.")); }
++      if (version === loadVersion.current) { if (!rowsLoaded) setLoadFailed(true); else setReleasedFailed(true); }
+     }
+   }, [date, service]);
+   useEffect(() => { void load(); return () => { loadVersion.current++; }; }, [load, refresh]);
++  useEffect(() => {
++    searchSession.current = csrf;
++    return () => { searchSession.current = null; searchVersion.current++; };
++  }, [csrf]);
+   function clearFilterResults() {
+-    filterVersion.current++; loadVersion.current++; setEntries(null); setReleased([]); setError(""); setMessage("");
++    filterVersion.current++; loadVersion.current++; setEntries(null); setReleased([]); setLoadFailed(false); setReleasedFailed(false); setError(""); setMessage("");
++    clearSearch(); // The typed query is retained, but adding a patient requires a fresh search for the new target.
+   }
+ 
+   async function send(path: string, body: unknown, context: number, key?: string): Promise<Response | null> {
+@@ -76,22 +104,44 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
+     }
+     return response;
+   }
++  function clearSearch() {
++    searchVersion.current++; setFound([]); setSearchState("idle"); setSearchError("");
++  }
+   async function search(event: FormEvent) {
+-    event.preventDefault(); setError(""); setMessage(""); 
+-    const request = patientSearch(query.trim());
+-    const response = await fetch(`/api/${request.path}`, request.query === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify({ query: request.query }) });
+-    if (response.status === 401) { onExpired(); return; }
+-    if (!response.ok) { setFound([]); setError((await response.json().catch(() => ({}))).error ?? t("Patients could not be searched.")); return; }
+-    const matches = await response.json();
+-    setFound(matches);
+-    if (!matches.length) setError(t("No matching patient found. Check the name or chart code."));
++    event.preventDefault(); setError(""); setMessage("");
++    const version = ++searchVersion.current;
++    setFound([]); setSearchState("loading"); setSearchError("");
++    try {
++      const request = patientSearch(query.trim());
++      const response = await fetch(`/api/${request.path}`, request.query === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify({ query: request.query }) });
++      // Session expiry is independent of query freshness, but never sign out a replacement session.
++      if (response.status === 401) {
++        if (searchSession.current === csrf) { clearSearch(); callbacks.current.onExpired(); }
++        return;
++      }
++      if (version !== searchVersion.current) return;
++      if (!response.ok) {
++        const detail = (await response.json().catch(() => ({}))).error ?? callbacks.current.t("Patients could not be searched.");
++        if (version === searchVersion.current) { setSearchState("idle"); setSearchError(detail); }
++        return;
++      }
++      const matches: Patient[] = await response.json();
++      if (!Array.isArray(matches)) throw new Error();
++      if (version === searchVersion.current) { setFound(matches); setSearchState("done"); }
++    } catch {
++      if (version === searchVersion.current) { setSearchState("idle"); setSearchError(callbacks.current.t("Patients could not be searched.")); }
++    }
+   }
+   async function join(patient: Patient) {
+     const context = filterVersion.current;
++    const searchContext = searchVersion.current;
+     const name = `join-${patient.id}-${service}-${date}`;
+     if (await send("/api/waitlist", { patientId: patient.id, service, date }, context, keyFor(name))) {
+       keys.current.delete(name);
+-      if (context === filterVersion.current) { setMessage(`${patientLabel(patient)} ${t("was added to the waitlist.")}`); setFound([]); setQuery(""); }
++      if (context === filterVersion.current) {
++        setMessage(`${patientLabel(patient)} ${t("was added to the waitlist.")}`);
++        if (searchContext === searchVersion.current) { clearSearch(); setQuery(""); }
++      }
+       setRefresh((value) => value + 1);
+     }
+   }
+@@ -123,6 +173,7 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
+       <div className="field"><label htmlFor="wl-date">{t("Date")}</label><input id="wl-date" type="date" value={date} min={today()} onChange={(e) => { clearFilterResults(); setDate(e.target.value); }} /></div>
+       <div className="field"><label htmlFor="wl-service">{t("Service")}</label><select id="wl-service" value={service} onChange={(e) => { clearFilterResults(); setService(e.target.value as Service); }}>{Object.entries(services).map(([id, name]) => <option key={id} value={id}>{t(name)}</option>)}</select></div>
+     </div>
++    {(loadFailed || releasedFailed) && <><p role="alert" className="error">{t(loadFailed ? "The waitlist could not be loaded." : "Released times could not be loaded.")}</p><button type="button" className="secondary" onClick={() => setRefresh(value => value + 1)}>{t("Retry waitlist")}</button></>}
+     {error && <p role="alert" className="error">{error}</p>}
+     {message && <p role="status" className="help">{message}</p>}
+     {entries === null ? !loadFailed && <p role="status">{t("Loading")}…</p> : (() => {
+@@ -150,9 +201,12 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
+       </form>
+       <h3>{t("Add a patient")}</h3>
+       <form onSubmit={search} className="queue-filters">
+-        <div className="field"><label htmlFor="wl-q">{t("Name or four-digit chart code")}</label><input id="wl-q" value={query} onChange={(e) => setQuery(e.target.value)} maxLength={120} /></div>
++        <div className="field"><label htmlFor="wl-q">{t("Name or four-digit chart code")}</label><input id="wl-q" value={query} onChange={(e) => { clearSearch(); setQuery(e.target.value); }} maxLength={120} /></div>
+         <button type="submit" className="secondary">{t("Find patient")}</button>
+       </form>
++      {searchError && <p role="alert" className="error">{searchError}</p>}
++      {searchState === "loading" && <p role="status">{t("Loading")}…</p>}
++      {searchState === "done" && found.length === 0 && <p role="status">{t("No matching patient records. Check the search and try again.")}</p>}
+       {found.length > 0 && <ul className="request-list">{found.map((p) => <li key={p.id}>{patientLabel(p)} <button onClick={() => void join(p)}>{t("Add to waitlist")}</button></li>)}</ul>}
+     </>}
+   </section>;
+diff --git a/web/e2e/first-run.mjs b/web/e2e/first-run.mjs
+index 71f6f9d71072818b341f1d50c858a923deae9ba8..460544a7a427855b0474c3be150c2216e63e65b9 100644
+--- a/web/e2e/first-run.mjs
++++ b/web/e2e/first-run.mjs
+@@ -143,8 +143,24 @@ test("a new install: set up, add staff, staff sign in with their own password",
+     await patientPage.getByLabel("Your name").fill("Nila Roy");
+     await patientPage.getByLabel("Email").fill("nila@example.test");
+     await patientPage.getByLabel("Password", { exact: true }).fill("a long patient password");
++    const patientListUrl = "**/api/customer/booking-requests";
++    const failPatientList = route => route.fulfill({ status: 503, json: { error: "Synthetic outage" } });
++    await patientPage.route(patientListUrl, failPatientList);
++    const facilityListUrl = "**/api/public/facility";
++    const failFacilityList = route => route.abort("failed");
++    await patientPage.route(facilityListUrl, failFacilityList);
+     await patientPage.getByRole("button", { name: "Create account" }).click();
+     await patientPage.getByRole("heading", { name: /Hello, Nila Roy/ }).waitFor();
++    await patientPage.getByRole("alert").filter({ hasText: "Requests and family members could not be loaded." }).waitFor();
++    assert.equal(await patientPage.getByText("No requests yet.", { exact: true }).count(), 0, "a failed list is not an empty list");
++    await patientPage.unroute(patientListUrl, failPatientList);
++    await patientPage.getByRole("button", { name: "Retry", exact: true }).click();
++    await patientPage.getByText("No requests yet.", { exact: true }).waitFor();
++    await patientPage.getByRole("alert").filter({ hasText: "Departments could not be loaded." }).waitFor();
++    assert.equal(await patientPage.getByRole("button", { name: "Send request" }).isDisabled(), true, "a failed department list cannot be used for a request");
++    await patientPage.unroute(facilityListUrl, failFacilityList);
++    await patientPage.getByRole("button", { name: "Retry departments" }).click();
++    await patientPage.locator("#r-dep:enabled").waitFor();
+     await patientPage.getByLabel("Name", { exact: true }).fill("Tiya Roy");
+     await patientPage.getByLabel("Date of birth").fill("2019-03-04");
+     await patientPage.getByRole("button", { name: "Add family member" }).click();
+@@ -152,18 +168,46 @@ test("a new install: set up, add staff, staff sign in with their own password",
+     await patientPage.getByLabel("Who is it for?").selectOption({ label: "Tiya Roy" });
+     await patientPage.getByLabel("Preferred date").fill(new Date(Date.now() + 86400000).toLocaleDateString("en-CA"));
+     await patientPage.getByLabel("Reason for the visit").fill("Fever since yesterday");
++    // The server commits the request, but the browser loses the reply; the refreshed list must
++    // show it without sending another request.
++    const loseRequestReply = async route => {
++      if (route.request().method() !== "POST") { await route.continue(); return; }
++      const response = await route.fetch();
++      await route.abort("failed");
++      assert.equal(response.status(), 201, "the request was recorded before its reply was lost");
++    };
++    await patientPage.route(patientListUrl, loseRequestReply);
+     await patientPage.getByRole("button", { name: "Send request" }).click();
++    await patientPage.getByRole("alert").filter({ hasText: "The result of this change is unknown." }).waitFor();
+     await patientPage.getByText("Waiting for the clinic").waitFor();
++    assert.equal(await patientPage.getByText("Waiting for the clinic", { exact: true }).count(), 1);
++    await patientPage.unroute(patientListUrl, loseRequestReply);
++    const staffListUrl = "**/api/booking-requests";
++    const failStaffList = route => route.abort("failed");
++    await page.route(staffListUrl, failStaffList);
+     await page.getByRole("tab", { name: "Online requests", exact: true }).click();
+     const online = page.getByRole("tabpanel", { name: "Online requests", exact: true });
++    await online.getByRole("alert").filter({ hasText: "Online requests could not be loaded." }).waitFor();
++    assert.equal(await online.getByText("No requests are waiting.", { exact: true }).count(), 0, "a failed staff list is not an empty list");
++    await page.unroute(staffListUrl, failStaffList);
++    await online.getByRole("button", { name: "Retry", exact: true }).click();
+     await online.getByText("Fever since yesterday").waitFor();
+     await online.getByLabel("Reply to the patient").fill("Tomorrow 10:30, bring the vaccination card");
+-    await online.getByRole("button", { name: "Confirm", exact: true }).click();
++    await online.getByRole("button", { name: "Confirm request", exact: true }).click();
++    await online.getByRole("status").filter({ hasText: "Book the appointment separately in the Queue tab." }).waitFor();
+     await online.getByText("No requests are waiting.").waitFor();
+     await patientPage.reload();
+-    await patientPage.getByText("Confirmed", { exact: true }).waitFor();
++    await patientPage.getByText("Request confirmed", { exact: true }).waitFor();
++    await patientPage.getByText("This confirms the request only, not an appointment. Check with the clinic before travelling.", { exact: true }).waitFor();
+     await patientPage.getByText(/bring the vaccination card/).waitFor();
+     assert.equal((await patientPage.request.get(new URL("/api/booking-requests", page.url()).href)).status(), 401, "a patient session cannot read the reception list");
++    // A session can expire after /me succeeded but before the signed-in list finishes loading.
++    const expiredList = route => route.fulfill({ status: 401, json: { error: "Sign in to continue." } });
++    await patientPage.route(patientListUrl, expiredList);
++    await patientPage.reload();
++    await patientPage.getByRole("heading", { name: "Sign in", exact: true }).waitFor();
++    assert.equal(await patientPage.getByText("No requests yet.", { exact: true }).count(), 0);
++    await patientPage.unroute(patientListUrl, expiredList);
+     await patientContext.close();
+     await page.getByRole("tab", { name: "Overview", exact: true }).click();
+ 
+@@ -410,10 +454,74 @@ test("a new install: set up, add staff, staff sign in with their own password",
+     await waitlist.getByRole("alert").filter({ hasText: "The waitlist could not be loaded." }).waitFor();
+     assert.equal(await waitlist.getByText("Nobody is waiting for this day and service.").count(), 0, "a failed load is not an empty waitlist");
+     await page.unroute("**/api/waitlist?*");
++    await page.route("**/api/waitlist?*", route => route.fulfill({ json: [null] }));
++    const malformedWaitlist = page.waitForResponse(response => response.url().includes("/api/waitlist?date=2090-01-03"));
++    await waitlist.getByRole("button", { name: "Retry waitlist" }).click();
++    await (await malformedWaitlist).finished();
++    await waitlist.getByRole("alert").filter({ hasText: "The waitlist could not be loaded." }).waitFor();
++    assert.equal(await waitlist.getByText("Nobody is waiting for this day and service.").count(), 0);
++    assert.equal(await waitlist.getByRole("button", { name: "Remove from waitlist" }).count(), 0);
++    await page.unroute("**/api/waitlist?*");
+     await waitlist.getByLabel("Date", { exact: true }).fill(new Date(Date.now() + 2 * 86400000).toLocaleDateString("en-CA"));
+     await waitlist.getByText("Nobody is waiting for this day and service.").waitFor();
+     await waitlist.getByRole("button", { name: "Invite next person" }).click();
+     await waitlist.getByRole("alert").filter({ hasText: "Nobody waiting" }).waitFor();
++    // A slow search and an edited query must never expose an old patient's Add button.
++    const searchInput = waitlist.getByLabel("Name or four-digit chart code");
++    const findPatient = waitlist.getByRole("button", { name: "Find patient" });
++    let releaseOldSearch, oldSearchStarted, oldSearchFinished;
++    const oldSearchGate = new Promise(resolve => { releaseOldSearch = resolve; });
++    const oldSearchRequest = new Promise(resolve => { oldSearchStarted = resolve; });
++    const oldSearchDelivered = new Promise(resolve => { oldSearchFinished = resolve; });
++    await page.route("**/api/patients/search", async route => {
++      const { query } = route.request().postDataJSON();
++      if (query === "Old synthetic") {
++        oldSearchStarted();
++        await oldSearchGate;
++        await route.fulfill({ json: [{ id: 9901, alias: "9901", fullName: "Old synthetic result", instance: "synthetic" }] });
++        oldSearchFinished();
++      } else if (query === "Current synthetic") {
++        await route.fulfill({ json: [{ id: 9902, alias: "9902", fullName: "Current synthetic result", instance: "synthetic" }] });
++      } else if (query === "No synthetic match") {
++        await route.fulfill({ json: [] });
++      } else {
++        await route.abort();
++      }
++    });
++    try {
++      await searchInput.fill("Old synthetic");
++      await findPatient.click();
++      await oldSearchRequest;
++      await searchInput.fill("Current synthetic");
++      await findPatient.click();
++      await waitlist.getByText("Current synthetic result", { exact: false }).waitFor();
++      const delayedResponse = page.waitForResponse(response => response.url().endsWith("/api/patients/search") && response.request().postDataJSON().query === "Old synthetic");
++      releaseOldSearch();
++      await oldSearchDelivered;
++      await (await delayedResponse).finished();
++      // Drain the completed response and allow the browser's queued rendering work to run.
++      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
++      assert.equal(await waitlist.getByText("Old synthetic result", { exact: false }).count(), 0);
++      assert.equal(await waitlist.getByRole("button", { name: "Add to waitlist" }).count(), 1);
++      const serviceFilter = waitlist.getByLabel("Service", { exact: true });
++      await serviceFilter.selectOption("follow-up");
++      assert.equal(await waitlist.getByRole("button", { name: "Add to waitlist" }).count(), 0, "changing the target service invalidates search results");
++      assert.equal(await searchInput.inputValue(), "Current synthetic");
++      await serviceFilter.selectOption("general");
++      await findPatient.click();
++      await waitlist.getByText("Current synthetic result", { exact: false }).waitFor();
++      await searchInput.fill("No synthetic match");
++      assert.equal(await waitlist.getByRole("button", { name: "Add to waitlist" }).count(), 0, "editing a query invalidates the previous result");
++      await findPatient.click();
++      await waitlist.getByRole("status").filter({ hasText: "No matching patient records." }).waitFor();
++      await searchInput.fill("Failed synthetic");
++      await findPatient.click();
++      await waitlist.getByRole("alert").filter({ hasText: "Patients could not be searched." }).waitFor();
++      assert.equal(await waitlist.getByRole("button", { name: "Add to waitlist" }).count(), 0);
++    } finally {
++      releaseOldSearch();
++      await page.unroute("**/api/patients/search");
++    }
+     await waitlist.getByLabel("Name or four-digit chart code").fill("Tanuja");
+     await waitlist.getByRole("button", { name: "Find patient" }).click();
+     await waitlist.getByRole("button", { name: "Add to waitlist" }).first().click(); // newest match first: the patient just registered
+@@ -516,13 +624,103 @@ test("a new install: set up, add staff, staff sign in with their own password",
+     ]);
+     assert.equal(wardUpdate.postDataJSON().version, 0);
+     const bedRow = beds.getByRole('listitem').filter({ hasText: 'A1' });
+-    const [bedUpdate] = await Promise.all([
+-      page.waitForRequest((request) => /\/api\/beds\/\d+$/.test(new URL(request.url()).pathname) && request.method() === 'PATCH'),
+-      bedRow.getByRole('button', { name: 'Mark not staffed' }).click(),
+-    ]);
+-    assert.equal(bedUpdate.postDataJSON().version, 0);
+-    await bedRow.getByRole('button', { name: 'Mark staffed' }).click();
+-    await bedRow.getByRole('button', { name: 'Mark not staffed' }).waitFor();
++    // Keep a real pre-write synthetic overview response pending while the staffing
++    // change and its own refresh complete. The late response must not restore old controls.
++    let releaseOldBeds, oldBedsCaptured, oldBedsDelivered;
++    const bedGate = new Promise(resolve => { releaseOldBeds = resolve; });
++    const bedCaptured = new Promise(resolve => { oldBedsCaptured = resolve; });
++    const bedDelivered = new Promise(resolve => { oldBedsDelivered = resolve; });
++    let holdFirstBeds = true;
++    const holdBedRead = async route => {
++      if (!holdFirstBeds || route.request().method() !== 'GET') return route.continue();
++      holdFirstBeds = false;
++      const response = await route.fetch();
++      assert.equal(response.status(), 200);
++      oldBedsCaptured();
++      await bedGate;
++      try { await route.fulfill({ response, headers: { ...response.headers(), "x-synthetic-old-bed-overview": "1" } }); }
++      finally { oldBedsDelivered(); }
++    };
++    await page.route('**/api/beds', holdBedRead);
++    try {
++      await beds.getByRole('button', { name: 'Refresh beds' }).click();
++      await bedCaptured;
++      const [bedUpdate] = await Promise.all([
++        page.waitForRequest((request) => /\/api\/beds\/\d+$/.test(new URL(request.url()).pathname) && request.method() === 'PATCH'),
++        bedRow.getByRole('button', { name: 'Mark not staffed' }).click(),
++      ]);
++      assert.equal(bedUpdate.postDataJSON().version, 0);
++      await bedRow.getByRole('button', { name: 'Mark staffed', exact: true }).waitFor();
++      const lateRead = page.waitForResponse(response => response.url().endsWith('/api/beds') && response.headers()['x-synthetic-old-bed-overview'] === '1');
++      releaseOldBeds();
++      await (await lateRead).finished();
++      await bedDelivered;
++      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
++      assert.equal(await bedRow.getByRole('button', { name: 'Mark staffed', exact: true }).count(), 1, 'older overview cannot undo the visible staffing change');
++    } finally {
++      releaseOldBeds();
++      await page.unroute('**/api/beds', holdBedRead);
++    }
++    const failedBedRead = route => route.request().method() === 'GET' ? route.fulfill({ status: 503 }) : route.continue();
++    await page.route('**/api/beds', failedBedRead);
++    try {
++      await beds.getByRole('button', { name: 'Refresh beds' }).click();
++      await beds.getByRole('alert').filter({ hasText: 'Refresh to see the latest bed status' }).waitFor();
++      assert.equal(await bedRow.count(), 0, 'unavailable overview must not offer obsolete staffing actions');
++    } finally {
++      await page.unroute('**/api/beds', failedBedRead);
++    }
++    await beds.getByRole('button', { name: 'Refresh beds' }).click();
++    await bedRow.getByRole('button', { name: 'Mark staffed', exact: true }).waitFor();
++    // A successful write's follow-up GET must survive a real workspace refresh.
++    // Gate the first overview after the PATCH commits, not a timer or an arbitrary GET.
++    let releasePostWrite, capturedPostWrite;
++    const postWriteGate = new Promise(resolve => { releasePostWrite = resolve; });
++    const postWriteCaptured = new Promise(resolve => { capturedPostWrite = resolve; });
++    let staffingWrites = 0, holdPostWrite = false, reconciledReads = 0;
++    const observeStaffing = async route => {
++      if (route.request().method() !== 'PATCH') return route.continue();
++      const response = await route.fetch();
++      assert.equal(response.status(), 204);
++      if (++staffingWrites === 1) holdPostWrite = true;
++      return route.fulfill({ response });
++    };
++    const observePostWrite = async route => {
++      if (route.request().method() !== 'GET' || staffingWrites === 0) return route.continue();
++      const response = await route.fetch();
++      assert.equal(response.status(), 200);
++      if (!holdPostWrite) {
++        reconciledReads++;
++        return route.fulfill({ response });
++      }
++      holdPostWrite = false;
++      capturedPostWrite();
++      await postWriteGate;
++      return route.fulfill({ response });
++    };
++    await page.route('**/api/beds/*', observeStaffing);
++    await page.route('**/api/beds', observePostWrite);
++    try {
++      await bedRow.getByRole('button', { name: 'Mark staffed', exact: true }).click();
++      await postWriteCaptured;
++      const sessionReply = page.waitForResponse(response => response.url().endsWith('/api/staff/session'));
++      await page.getByRole('button', { name: 'Refresh workspace', exact: true }).click();
++      assert.equal((await sessionReply).status(), 200);
++      await page.locator('button:not([disabled])').filter({ hasText: 'Refresh workspace' }).waitFor();
++      assert.equal(await bedRow.getByRole('button', { name: 'Mark staffed', exact: true }).isDisabled(), true);
++      releasePostWrite();
++      await bedRow.locator('button:not([disabled])').filter({ hasText: 'Mark not staffed' }).waitFor();
++      assert.ok(reconciledReads > 0, 'workspace refresh must reconcile the post-write board before another mutation');
++      await bedRow.getByRole('button', { name: 'Mark not staffed', exact: true }).click();
++      await bedRow.getByRole('button', { name: 'Mark staffed', exact: true }).waitFor();
++      assert.equal(staffingWrites, 2, 'subsequent permitted change sends exactly once');
++      await bedRow.getByRole('button', { name: 'Mark staffed', exact: true }).click();
++      await bedRow.getByRole('button', { name: 'Mark not staffed', exact: true }).waitFor();
++    } finally {
++      releasePostWrite();
++      await page.unroute('**/api/beds', observePostWrite);
++      await page.unroute('**/api/beds/*', observeStaffing);
++    }
+     await beds.getByLabel("Name or four-digit chart code").fill("Tanuja");
+     await beds.getByRole("group", { name: "Bed must have" }).getByLabel("Oxygen").check();
+     await beds.getByRole("button", { name: "Find patient" }).click();
+@@ -568,10 +766,21 @@ test("a new install: set up, add staff, staff sign in with their own password",
+     await page.getByLabel("Password").fill("a long enough password");
+     await page.getByRole("button", { name: "Sign in", exact: true }).click();
+     await page.getByRole("tab", { name: "Beds", exact: true }).click();
+-    await stay.getByLabel("Bed", { exact: true }).selectOption({ label: "Ward A · A1" });
+-    await stay.getByRole("button", { name: "Reserve bed" }).click();
+-    await beds.getByRole("alert").filter({ hasText: "lacks a required capability" }).waitFor();
+-    await stay.getByLabel("Bed", { exact: true }).selectOption({ index: 2 });
++    const bedPicker = stay.getByLabel("Bed", { exact: true });
++    const reserveButton = stay.getByRole("button", { name: "Reserve bed" });
++    await bedPicker.locator("option").filter({ hasText: "Ward A · A2" }).waitFor({ state: "attached" });
++    assert.equal(await bedPicker.locator("option").filter({ hasText: "Ward A · A1" }).count(), 0);
++    await bedPicker.selectOption({ label: "Ward A · A2 (Oxygen)" });
++    assert.equal(await reserveButton.isEnabled(), true);
++    const oxygenBed = beds.getByRole("listitem").filter({ hasText: "A2" });
++    await oxygenBed.getByRole("button", { name: "Mark not staffed" }).click();
++    await bedPicker.locator("option").filter({ hasText: "Ward A · A2" }).waitFor({ state: "detached" });
++    assert.equal(await reserveButton.isDisabled(), true);
++    assert.equal(await bedPicker.locator("option").filter({ hasText: "No eligible beds available" }).count(), 1);
++    await oxygenBed.getByRole("button", { name: "Mark staffed", exact: true }).click();
++    await bedPicker.locator("option").filter({ hasText: "Ward A · A2" }).waitFor({ state: "attached" });
++    assert.equal(await bedPicker.inputValue(), "");
++    await bedPicker.selectOption({ label: "Ward A · A2 (Oxygen)" });
+     const [reservationRequest] = await Promise.all([
+       page.waitForRequest((request) => request.url().endsWith('/reserve') && request.method() === 'POST'),
+       stay.getByRole("button", { name: "Reserve bed" }).click(),
+@@ -587,8 +796,14 @@ test("a new install: set up, add staff, staff sign in with their own password",
+     assert.ok(admission);
+     assert.ok(admission.reservationVersion > 0);
+     let transferAction = '';
++    const dischargeTaskId = Math.max(0, ...bedFixture.cleaning.map(task => task.id)) + 1;
++    let scopedWardId = null;
+     await page.route('**/api/beds', async (route) => {
+-      if (route.request().method() === 'GET') return route.fulfill({ json: bedFixture });
++      if (route.request().method() === 'GET') {
++        // Emulate the server's ward-scoped nurse overview while retaining the shared admission.
++        const wards = scopedWardId === null ? bedFixture.wards : bedFixture.wards.filter(ward => ward.id === scopedWardId);
++        return route.fulfill({ json: { ...bedFixture, wards } });
++      }
+       return route.continue();
+     });
+     await page.route(`**/api/admissions/${admission.id}/cancel`, async (route) => {
+@@ -605,6 +820,23 @@ test("a new install: set up, add staff, staff sign in with their own password",
+       const action = new URL(route.request().url()).pathname.split('/').pop();
+       admission.status = action === 'accept' ? 'accepted' : action === 'discharge' ? 'discharged' : 'placed';
+       if (action === 'place') { admission.placedAt = '2031-03-03T10:00:00Z'; admission.handoffAcknowledged = false; }
++      if (action === 'discharge') {
++        const bed = bedFixture.wards.flatMap(ward => ward.beds).find(bed => bed.id === admission.bedId);
++        assert.ok(bed);
++        bed.status = 'cleaning';
++        bed.admissionId = null;
++        bedFixture.cleaning.push({ id: dischargeTaskId, bedId: bed.id, bedLabel: admission.bedLabel, wardName: admission.wardName, createdAt: '2031-03-03T12:00:00Z' });
++      }
++      return route.fulfill({ status: 204 });
++    });
++    await page.route(`**/api/cleaning/${dischargeTaskId}/complete`, async route => {
++      assert.equal(route.request().method(), 'POST');
++      const task = bedFixture.cleaning.find(task => task.id === dischargeTaskId);
++      assert.ok(task);
++      const bed = bedFixture.wards.flatMap(ward => ward.beds).find(bed => bed.id === task.bedId);
++      assert.ok(bed);
++      bed.status = 'ready';
++      bedFixture.cleaning = bedFixture.cleaning.filter(task => task.id !== dischargeTaskId);
+       return route.fulfill({ status: 204 });
+     });
+     const session = await page.evaluate(async () => (await fetch('/api/staff/session')).json());
+@@ -625,6 +857,12 @@ test("a new install: set up, add staff, staff sign in with their own password",
+     await current.getByText(/acknowledged responsibility/).waitFor();
+     await page.unroute('**/api/staff/session');
+     for (const ward of bedFixture.wards) for (const bed of ward.beds) bed.status = bed.id === admission.bedId ? 'occupied' : 'ready';
++    const sourceWard = bedFixture.wards.find(ward => ward.beds.some(bed => bed.id === admission.bedId));
++    assert.ok(sourceWard);
++    const sourceBed = sourceWard.beds.find(bed => bed.id === admission.bedId);
++    const destinationBed = { ...sourceBed, id: Math.max(...bedFixture.wards.flatMap(ward => ward.beds.map(bed => bed.id))) + 1, label: 'B1', status: 'ready', admissionId: null };
++    const destinationWard = { ...sourceWard, id: Math.max(...bedFixture.wards.map(ward => ward.id)) + 1, departmentId: Math.max(...bedFixture.departments.map(dept => dept.id)) + 1, name: 'Transfer Ward B', beds: [destinationBed, { ...destinationBed, id: destinationBed.id + 1, label: 'Synthetic restricted', blockedReason: 'Synthetic restriction' }] };
++    bedFixture.wards.push(destinationWard);
+     await page.route(`**/api/admissions/${admission.id}/transfer**`, async (route) => {
+       const request = route.request();
+       const action = new URL(request.url()).pathname.split('/').pop();
+@@ -637,6 +875,8 @@ test("a new install: set up, add staff, staff sign in with their own password",
+         admission.transfer = { id: 101, bedId: target.id, bedLabel: target.label, wardName: target.wardName, status: 'reserved' };
+       } else if (action === 'accept') admission.transfer.status = 'accepted';
+       else if (action === 'place') {
++        destinationBed.status = 'occupied';
++        destinationBed.admissionId = admission.id;
+         admission.bedId = admission.transfer.bedId;
+         admission.bedLabel = admission.transfer.bedLabel;
+         admission.wardName = admission.transfer.wardName;
+@@ -649,25 +889,100 @@ test("a new install: set up, add staff, staff sign in with their own password",
+     });
+     await page.reload();
+     await page.getByRole('tab', { name: 'Beds', exact: true }).click();
+-    await current.getByLabel('Transfer destination').selectOption({ index: 1 });
++    const transferPicker = current.getByLabel('Transfer destination');
++    await transferPicker.locator(`option[value="${destinationBed.id}"]`).waitFor({ state: 'attached' });
++    assert.equal(await transferPicker.locator('option').filter({ hasText: 'Synthetic restricted' }).count(), 0);
++    await transferPicker.selectOption({ value: String(destinationBed.id) });
+     await current.getByRole('button', { name: 'Reserve transfer bed' }).click();
+     await current.getByText(/Reserved, awaiting receiving ward acceptance/).waitFor();
+     assert.equal(transferAction, 'transfers');
+     assert.match(await current.innerText(), /patient remains in the current bed/i);
+ 
+     await page.route('**/api/staff/session', (route) => route.fulfill({ json: { ...session, role: 'nurse' } }));
++    scopedWardId = sourceWard.id;
++    await page.reload();
++    await page.getByRole('tab', { name: 'Beds', exact: true }).click();
++    await current.getByText(/Reserved, awaiting receiving ward acceptance/).waitFor();
++    assert.equal(await current.getByRole('button', { name: 'Accept transfer' }).count(), 0, 'the sending ward cannot accept');
++    assert.equal(await current.getByText('Update bed requirements', { exact: true }).count(), 1, 'the sending ward can review current requirements');
++
++    // A newer reservation version invalidates an open clinical draft even when the
++    // requirements revision, current bed and visible transfer state are unchanged.
++    const reviewedRevision = admission.requirementsRevision;
++    const priorReservationVersion = admission.reservationVersion;
++    const revisions = [];
++    const observeRevision = route => {
++      revisions.push(route.request().postDataJSON());
++      // The fixture checks form scope and payload, not the server's revision policy.
++      // Keep the transfer active for the receiving-ward scenarios below.
++      return route.fulfill({ status: 409, json: { error: 'Synthetic requirements conflict' } });
++    };
++    await page.route(`**/api/admissions/${admission.id}/revise-requirements`, observeRevision);
++    try {
++      await current.getByText('Update bed requirements', { exact: true }).click();
++      const capability = current.getByRole('group', { name: 'Updated capabilities' }).getByLabel('Monitored');
++      const reason = current.getByLabel('Reason for changing requirements');
++      const save = current.getByRole('button', { name: 'Save reviewed requirements' });
++      await capability.check();
++      await reason.fill('Older synthetic requirements draft');
++      assert.equal(await save.isEnabled(), true);
++      admission.reservationVersion = priorReservationVersion + 2;
++      const updatedBoard = page.waitForResponse(response => response.url().endsWith('/api/beds') && response.status() === 200);
++      await page.evaluate(() => window.dispatchEvent(new Event('vaidyantra:refresh')));
++      await (await updatedBoard).finished();
++      await current.locator('details:not([open])').waitFor();
++      assert.equal(revisions.length, 0, 'refresh must not submit a clinical requirement change');
++      await current.getByText('Update bed requirements', { exact: true }).click();
++      assert.equal(await capability.isChecked(), false);
++      assert.equal(await reason.inputValue(), '');
++      assert.equal(await save.isDisabled(), true);
++      await capability.check();
++      await reason.fill('New explicit synthetic requirement review');
++      await save.click();
++      await beds.getByRole('alert').filter({ hasText: 'Synthetic requirements conflict' }).waitFor();
++      assert.equal(revisions.length, 1);
++      assert.equal(revisions[0].requirementsRevision, reviewedRevision);
++      assert.equal(revisions[0].reservationVersion, admission.reservationVersion);
++      assert.equal(revisions[0].reason, 'New explicit synthetic requirement review');
++    } finally {
++      await page.unroute(`**/api/admissions/${admission.id}/revise-requirements`, observeRevision);
++    }
++
++    scopedWardId = destinationWard.id;
+     await page.reload();
+     await page.getByRole('tab', { name: 'Beds', exact: true }).click();
++    await current.getByText(/Reserved, awaiting receiving ward acceptance/).waitFor();
++    assert.equal(await current.getByText('Update bed requirements', { exact: true }).count(), 0, 'the destination ward does not own the current bed');
+     await current.getByRole('button', { name: 'Accept transfer' }).click();
+     await current.getByText(/Accepted, awaiting physical arrival/).waitFor();
+     assert.equal(transferAction, 'accept');
++
++    scopedWardId = sourceWard.id;
++    await page.reload();
++    await page.getByRole('tab', { name: 'Beds', exact: true }).click();
++    await current.getByText(/Accepted, awaiting physical arrival/).waitFor();
++    assert.equal(await current.getByRole('button', { name: 'Confirm arrival in transfer bed' }).count(), 0, 'the sending ward cannot confirm arrival');
++
++    scopedWardId = destinationWard.id;
++    await page.reload();
++    await page.getByRole('tab', { name: 'Beds', exact: true }).click();
+     await current.getByRole('button', { name: 'Confirm arrival in transfer bed' }).click();
+     await current.getByText(/Transfer destination:/).waitFor({ state: 'hidden' });
+     assert.equal(transferAction, 'place');
+     assert.equal(await current.getByText(/Transfer destination:/).count(), 0);
++    assert.equal(await current.getByText('Update bed requirements', { exact: true }).count(), 1, 'arrival transfers current-bed controls');
++    assert.equal(await current.getByRole('button', { name: 'Acknowledge clinical handoff' }).count(), 1);
+     page.once('dialog', (dialog) => dialog.accept());
+     await current.getByRole('button', { name: 'Patient has left the bed' }).click();
+-    await current.getByText(/Discharged, bed to be cleaned/).waitFor();
++    await current.getByText(/Discharged · Last bed: Transfer Ward B B1/).waitFor();
++    const dischargedBed = beds.getByRole('group', { name: 'Transfer Ward B', exact: true }).getByRole('listitem').filter({ hasText: 'B1' });
++    await dischargedBed.getByText(/Needs cleaning/).waitFor();
++    const dischargeCleaning = beds.getByRole('listitem').filter({ hasText: 'Transfer Ward B · B1', has: page.getByRole('button', { name: 'Cleaning done' }) });
++    await dischargeCleaning.getByRole('button', { name: 'Cleaning done' }).click();
++    await dischargeCleaning.waitFor({ state: 'detached' });
++    await dischargedBed.getByText(/Ready/).waitFor();
++    await current.getByText(/Discharged · Last bed: Transfer Ward B B1/).waitFor();
++    assert.doesNotMatch(await current.innerText(), /bed to be cleaned|Needs cleaning/i);
+ 
+     await page.unroute('**/api/staff/session');
+ 
+diff --git a/web/e2e/staff-workspace.mjs b/web/e2e/staff-workspace.mjs
+index 7a96dc7ffd3e4ea7d4572514f8145702259cb320..493d572a86dc11c93802845fa3307c2a3d01af82 100644
+--- a/web/e2e/staff-workspace.mjs
++++ b/web/e2e/staff-workspace.mjs
+@@ -1678,7 +1678,7 @@ test("send-out technician creates, dispatches and receives", { timeout: 60_000 }
+     await page.route(/\/api\/lab\/orders(?:\?.*)?$/, route => route.fulfill({ json: [{ id: 900, appointmentId: 1, patient: "Synthetic patient", testCode: "cbc", status: "collected", orderedAt: new Date().toISOString() }] }));
+     await page.route("**/api/lab/sendouts**", async route => {
+       const request = route.request();
+-      if (request.method() === "GET") return route.fulfill({ json: { sendouts: items, criticalAcks: [] } });
++      if (request.method() === "GET") return route.fulfill({ json: { sendouts: items, criticalAcks: [], orders: items.length ? [{ orderId: 900, patient: "Synthetic patient", testCode: "cbc", result: "", resultedBy: "" }] : [] } });
+       assert(request.headers()["idempotency-key"]);
+       const body = request.postDataJSON();
+       if (request.url().endsWith("/sendouts")) items = [{ id: 1, ...body, state: "pending_dispatch", revision: 1, overdue: false }];
+@@ -1705,7 +1705,7 @@ test("send-out doctor acknowledges a critical result", { timeout: 60_000 }, asyn
+     const page = await browser.newPage();
+     let acknowledged = false;
+     await page.route(/\/api\/appointments\?date=/, route => route.fulfill({ json: [{ id: 1, instance: "x", alias: "Demo Patient 1001", service: "general", startsAt: new Date().toISOString(), status: "handed_off" }] }));
+-    await page.route("**/api/lab/sendouts", route => route.fulfill({ json: { sendouts: [], criticalAcks: acknowledged ? [] : [{ id: 1, labOrderId: 900, recordedBy: "synthetic-staff", acknowledgedAt: null, overdue: true }] } }));
++    await page.route("**/api/lab/sendouts", route => route.fulfill({ json: { sendouts: [], criticalAcks: acknowledged ? [] : [{ id: 1, labOrderId: 900, recordedBy: "synthetic-staff", acknowledgedAt: null, overdue: true }], orders: acknowledged ? [] : [{ orderId: 900, patient: "Synthetic patient", testCode: "cbc", result: "Synthetic result", resultedBy: "synthetic-staff" }] } }));
+     await page.route("**/api/lab/critical-acks/1/acknowledge", route => { assert(route.request().headers()["idempotency-key"]); acknowledged = true; return route.fulfill({ json: {} }); });
+     await signIn(page, "Demo doctor", "Doctor view");
+     await page.getByRole("button", { name: "Visit note", exact: true }).click();
+@@ -1717,6 +1717,73 @@ test("send-out doctor acknowledges a critical result", { timeout: 60_000 }, asyn
+   } finally { await browser.close(); }
+ });
+ 
++test("critical results never imply an empty worklist after a failed load", { timeout: 60_000 }, async () => {
++  const browser = await chromium.launch();
++  let releaseInitialLoad;
++  const initialLoad = new Promise(resolve => { releaseInitialLoad = resolve; });
++  try {
++    const page = await browser.newPage();
++    let mode = "blocked";
++    const ack = { id: 1, labOrderId: 900, recordedBy: "synthetic-staff", acknowledgedAt: null, overdue: true };
++    const order = { orderId: 900, patient: "Synthetic patient", testCode: "cbc", result: "Synthetic result", resultedBy: "synthetic-staff" };
++    await page.route(/\/api\/appointments\?date=/, route => route.fulfill({ json: [{ id: 1, instance: "x", alias: "Demo Patient 1001", service: "general", startsAt: new Date().toISOString(), status: "handed_off" }] }));
++    await page.route("**/api/lab/sendouts", async route => {
++      if (mode === "blocked") await initialLoad;
++      if (mode === "failed") return route.fulfill({ status: 500, json: { error: "Synthetic failure" } });
++      if (mode === "malformed") return route.fulfill({ json: { sendouts: [] } });
++      if (mode === "invalid-row") return route.fulfill({ json: { sendouts: [], criticalAcks: [{ ...ack, acknowledgedAt: false }], orders: [order] } });
++      return route.fulfill({ json: { sendouts: [], criticalAcks: mode === "acknowledged" ? [] : [ack], orders: mode === "missing-context" || mode === "acknowledged" ? [] : [order] } });
++    });
++    await page.route("**/api/lab/critical-acks/1/acknowledge", route => {
++      if (mode === "conflict") {
++        mode = "failed";
++        return route.fulfill({ status: 409, json: { error: "Synthetic conflict" } });
++      }
++      mode = "acknowledged";
++      return route.fulfill({ json: {} });
++    });
++    await signIn(page, "Demo doctor", "Doctor view");
++    await page.getByRole("button", { name: "Visit note", exact: true }).click();
++    const panel = page.getByRole("region", { name: "Critical results" });
++    const refresh = panel.getByRole("button", { name: "Refresh critical results" });
++    const empty = panel.getByText("No unacknowledged critical results.");
++    const acknowledge = panel.getByRole("button", { name: "Acknowledge" });
++    const loadError = panel.getByRole("alert").filter({ hasText: "Send-outs and critical results could not be loaded." });
++    await panel.getByRole("status").waitFor();
++    assert.equal(await empty.count(), 0);
++    mode = "failed";
++    releaseInitialLoad();
++    await loadError.waitFor();
++    assert.equal(await empty.count(), 0);
++    assert.equal(await acknowledge.count(), 0);
++    for (const invalid of ["malformed", "invalid-row", "missing-context"]) {
++      mode = invalid;
++      const response = page.waitForResponse(response => response.url().endsWith("/api/lab/sendouts") && response.request().method() === "GET");
++      await refresh.click();
++      await response;
++      await loadError.waitFor();
++      assert.equal(await empty.count(), 0);
++      assert.equal(await acknowledge.count(), 0);
++    }
++    mode = "conflict";
++    await refresh.click();
++    await panel.getByText("Overdue after 30 minutes").waitFor();
++    await panel.getByText("Synthetic result", { exact: false }).waitFor();
++    await acknowledge.click();
++    await loadError.waitFor();
++    assert.equal(await panel.getByText("This item changed. The list has been refreshed.").count(), 0);
++    assert.equal(await empty.count(), 0);
++    assert.equal(await acknowledge.count(), 0);
++    mode = "valid";
++    await refresh.click();
++    await acknowledge.click();
++    await empty.waitFor();
++  } finally {
++    releaseInitialLoad();
++    await browser.close();
++  }
++});
++
+ test("stock write-off needs a second manager", { timeout: 60_000 }, async () => {
+   const browser = await chromium.launch();
+   try {
+@@ -1789,9 +1856,14 @@ test("Equipment shows a reported outage and records a check", { timeout: 30_000
+   const browser = await chromium.launch();
+   try {
+     const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
+-    const asset = { id: 9, name: "Demo pump", assetTag: "EQ-53", location: "Ward Q", state: "needs_check", revision: 3 };
++    const asset = { id: 9, name: "Demo pump", assetTag: "EQ-53", location: "Ward Q", state: "needs_check", revision: 3, needsOtherChecker: false };
+     const outages = [];
+-    await page.route("**/api/equipment", route => route.fulfill({ json: { equipment: [asset], outages } }));
++    let boardMode = "valid";
++    await page.route("**/api/equipment", route => {
++      if (boardMode === "unavailable") return route.fulfill({ status: 503, json: { error: "Unavailable" } });
++      if (boardMode === "malformed") return route.fulfill({ json: { equipment: [asset, null], outages } });
++      return route.fulfill({ json: { equipment: [asset], outages } });
++    });
+     await page.route("**/api/utility-outages", route => {
+       const request = route.request();
+       assert.ok(request.headers()["idempotency-key"]);
+@@ -1802,6 +1874,7 @@ test("Equipment shows a reported outage and records a check", { timeout: 30_000
+       assert.deepEqual(route.request().postDataJSON(), { action: "check_passed", expectedRevision: 3, note: "" });
+       asset.state = "ready";
+       asset.revision++;
++      boardMode = "unavailable";
+       return route.fulfill({ json: { revision: 4 } });
+     });
+     await signIn(page, "Demo nurse", "Equipment");
+@@ -1813,8 +1886,22 @@ test("Equipment shows a reported outage and records a check", { timeout: 30_000
+     await panel.getByRole("button", { name: "Report outage" }).click();
+     await panel.getByText("Sink unavailable").waitFor();
+     await panel.getByText(/Water · Ward Q since/).waitFor();
++    const refresh = panel.getByRole("button", { name: "Refresh equipment and outages" });
++    boardMode = "malformed";
++    await refresh.click();
++    await panel.getByText("Could not load equipment and outages.").waitFor();
++    assert.equal(await panel.getByRole("button", { name: "Record action" }).count(), 0);
++    assert.equal(await panel.getByText("No equipment registered.").count(), 0);
++    boardMode = "valid";
++    await refresh.click();
++    await panel.getByText(/Demo pump · Ward Q · Needs check/).waitFor();
+     await panel.getByLabel("Equipment action").selectOption("check_passed");
+     await panel.getByRole("button", { name: "Record action" }).click();
++    await panel.getByText("Saved. Refresh to load the latest records.").waitFor();
++    assert.equal(await panel.getByRole("button", { name: "Record action" }).count(), 0);
++    assert.equal(await panel.getByText(/Demo pump · Ward Q · Needs check/).count(), 0);
++    boardMode = "valid";
++    await refresh.click();
+     await panel.getByText(/Demo pump · Ward Q · Ready/).waitFor();
+     assert.equal(await panel.getByRole("button", { name: "Resolve outage" }).count(), 0);
+   } finally { await browser.close(); }
+@@ -1861,3 +1948,68 @@ test("incident form records sharps exposure and locks high severity", { timeout:
+     assert.equal(await exposure.isChecked(), false);
+   } finally { await browser.close(); }
+ });
++
++test("incident assignment and completion drafts belong to one report", { timeout: 30_000 }, async () => {
++  const browser = await chromium.launch();
++  try {
++    const page = await browser.newPage();
++    page.setDefaultTimeout(8_000);
++    const staff = { staffId: "staff-1", displayName: "Synthetic administrator", role: "facility_admin" };
++    const fixture = { kind: "sharps", severity: "high", createdBy: "staff-1", exposure: true, revision: 2 };
++    let items = [
++      { ...fixture, id: 1, summary: "Synthetic sharps report A", state: "under_review" },
++      { ...fixture, id: 2, summary: "Synthetic sharps report B", state: "under_review" },
++      { ...fixture, id: 3, summary: "Synthetic sharps report C", state: "action_assigned", assignedTo: staff.staffId, dueDate: "2031-01-01" },
++    ];
++    const actions = [];
++    await page.route("**/api/**", route => route.fulfill({ status: 503 }));
++    await page.route("**/api/cancellation-reviews", route => route.fulfill({ json: [] }));
++    await page.route("**/api/setup/status", route => route.fulfill({ json: { demo: true } }));
++    await page.route("**/api/staff/directory", route => route.fulfill({ json: [staff] }));
++    await page.route("**/api/incidents**", async route => {
++      const request = route.request();
++      if (request.method() === "GET") return route.fulfill({ json: items });
++      const id = Number(new URL(request.url()).pathname.split("/").at(-2));
++      const body = request.postDataJSON();
++      actions.push({ id, body });
++      items = items.map(item => item.id === id ? {
++        ...item, state: body.state, revision: item.revision + 1,
++        ...(body.state === "action_assigned" && { assignedTo: body.assignedTo, dueDate: body.dueDate }),
++        ...(body.state === "action_done" && { doneNote: body.doneNote, doneBy: staff.staffId }),
++      } : item);
++      return route.fulfill({ json: items.find(item => item.id === id) });
++    });
++    let signedIn = false;
++    await page.route("**/api/staff/session", route => signedIn
++      ? route.fulfill({ json: { staffId: staff.staffId, role: staff.role, instance: "instance-1", csrfToken: "csrf", mustChangePassword: false } })
++      : route.fulfill({ status: 401 }));
++    await page.route("**/api/staff/demo-accounts", route => route.fulfill({ json: [{ subject: "admin", label: "Demo administrator", role: staff.role }] }));
++    await page.route("**/api/staff/demo-login", route => { signedIn = true; return route.fulfill({ json: {} }); });
++    await signIn(page, "Demo administrator", "Incidents");
++
++    const a = page.getByRole("listitem").filter({ hasText: "Synthetic sharps report A" });
++    const b = page.getByRole("listitem").filter({ hasText: "Synthetic sharps report B" });
++    const c = page.getByRole("listitem").filter({ hasText: "Synthetic sharps report C" });
++    await a.getByLabel("Assign to").selectOption(staff.staffId);
++    await a.getByLabel("Due date").fill("2031-01-02");
++    assert.equal(await b.getByLabel("Assign to").inputValue(), "");
++    assert.equal(await b.getByLabel("Due date").inputValue(), "");
++    assert.ok(await b.getByRole("button", { name: "Assign action" }).isDisabled());
++    await a.getByRole("button", { name: "Assign action" }).click();
++    await a.getByLabel("Completion note").waitFor();
++    assert.equal(actions[0].id, 1);
++    assert.equal(actions[0].body.assignedTo, staff.staffId);
++    assert.equal(actions[0].body.dueDate, "2031-01-02");
++    assert.ok(await b.getByRole("button", { name: "Assign action" }).isDisabled());
++
++    await a.getByLabel("Completion note").fill("Synthetic corrective action for A");
++    assert.equal(await c.getByLabel("Completion note").inputValue(), "");
++    assert.ok(await c.getByRole("button", { name: "Mark action done" }).isDisabled());
++    await a.getByRole("button", { name: "Mark action done" }).click();
++    await a.getByText("Synthetic corrective action for A").waitFor();
++    assert.equal(actions[1].id, 1);
++    assert.equal(actions[1].body.doneNote, "Synthetic corrective action for A");
++    assert.equal(await c.getByLabel("Completion note").inputValue(), "");
++    assert.ok(await c.getByRole("button", { name: "Mark action done" }).isDisabled());
++  } finally { await browser.close(); }
++});

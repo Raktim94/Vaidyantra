@@ -1,0 +1,85 @@
+diff --git a/README.md b/README.md
+index 3dcb70a5028fa7c650ed247461c4ce96a4e7b1eb..18db3d56691a333e8a5f199c789818e08068de39 100644
+--- a/README.md
++++ b/README.md
+@@ -36,6 +36,8 @@ Register patients, book appointments, manage arrivals and hand patients off, wit
+   <img src="docs/assets/install-animated.svg" alt="Terminal animation: run the one-line installer, open the address, paste the setup token" width="100%">
+ </p>
+ 
++**Local-only evaluation:** use the [manual source Compose setup](#docker-by-hand) with its default loopback bind. The one-command installer publishes the application port on all host interfaces by default; a localhost address in its output is not evidence that access is limited to this machine. Use synthetic data only.
++
+ ```bash
+ curl -fsSL https://raw.githubusercontent.com/Raktim94/Vaidyantra/main/install.sh | bash
+ ```
+@@ -417,11 +419,13 @@ Vaidyantra installs as a real application: an empty database, a one-time setup t
+ 
+ ### One command (Docker)
+ 
++**Local-only evaluation:** use the [manual source Compose setup](#docker-by-hand) with its default loopback bind. The one-command installer publishes the application port on all host interfaces by default; a localhost address in its output is not evidence that access is limited to this machine. Use synthetic data only.
++
+ ```bash
+ curl -fsSL https://raw.githubusercontent.com/Raktim94/Vaidyantra/main/install.sh | bash
+ ```
+ 
+-It needs Docker with Compose, creates a `vaidyantra` folder with a random database password, starts the app and PostgreSQL, waits until it is healthy and prints the address and the one-time setup token. Re-running it is safe. From a clone, `./install.sh` builds the image from source instead. This pulls the published multi-architecture image `ghcr.io/raktim94/vaidyantra:0.3.1`. The [One-command installer workflow](https://github.com/Raktim94/Vaidyantra/actions/workflows/installer.yml) runs it on a clean GitHub runner and checks that first-run setup is offered; it has not been run on other operating systems.
++It needs Docker with Compose, creates a `vaidyantra` folder with a random database password, starts the app and PostgreSQL, waits until it is healthy and prints the address and the one-time setup token. Re-running it is safe. From a clone, `./install.sh` builds the image from source instead. This pulls the published multi-architecture image `ghcr.io/raktim94/vaidyantra:0.3.1`. The [One-command installer workflow](https://github.com/Raktim94/Vaidyantra/actions/workflows/installer.yml) is configured to check startup, setup status, staff HTML and health on a clean GitHub runner. This is not a browser test of completing setup or staff sign-in. In release mode the installer fetches a Compose manifest from mutable `main` and pulls an image tag; a release qualification should record the manifest commit and resolved image digest and demonstrate setup and sign-in using a fresh synthetic database.
+ 
+ ### Docker, by hand
+ 
+@@ -515,13 +519,13 @@ Use a fresh database and the [evaluation demo](#evaluation-demo-synthetic-data)
+ - **Application.** A Go service serves the frontend and implements registration, booking and status changes.
+ - **Data.** PostgreSQL is the authoritative store for patients, appointments and status events. State changes and their events are written in one transaction, and capacity, overlap and ownership are enforced in the database.
+ - **AI providers.** Intake runs on deterministic rules alone, or adds an optional Amazon Bedrock or Anthropic API suggestion. Only the typed reason text leaves the server, and the output is advisory.
+-- **Packaging.** Docker Compose provides a loopback-only setup. Windows and shared mobile clients remain planned.
++- **Packaging.** Manual source Compose binds to loopback (127.0.0.1) by default. The one-command installer generates a host binding of 0.0.0.0, and the published-image Compose manifest has that same default; this publishes the host port on available network interfaces. A network-reachable port does not establish successful remote sign-in, release qualification or production readiness. Windows and shared mobile clients remain planned.
+ 
+ See the [architecture notes](docs/ARCHITECTURE.md) for the wider design, and the [reception API](docs/RECEPTION_API.md) for requests, conflicts, retry keys and event history.
+ 
+ ## Project status
+ 
+-Vaidyantra is an outpatient reception and appointment management system in active development, not yet a complete hospital management system. The latest merged batch is PR #158 (merge `ff8f315`, 13 December 2026). Its code was verified with `scripts/check.sh` on a fresh PostgreSQL 18 database and hosted CI passed on the PR head `822d3a5`. Details and limits are in [docs/SUBMISSION_EVIDENCE.md](docs/SUBMISSION_EVIDENCE.md). It is not a running public service, and the history was later rewritten, so CI for the current `main` commit should be checked on its own SHA.
++Vaidyantra is an outpatient reception and appointment management system in active development, not yet a complete hospital management system. The historical submission evidence for PR #158 (merge `ff8f315`, 13 December 2026) records verification on a fresh PostgreSQL 18 database and hosted CI for its PR head `822d3a5`. Details and limits are in [docs/SUBMISSION_EVIDENCE.md](docs/SUBMISSION_EVIDENCE.md). A later main snapshot, [`2f0dbb2`](https://github.com/Raktim94/Vaidyantra/commit/2f0dbb2c5f6f33060971486c30b1ceff18eb49eb), passed [hosted source CI](https://github.com/Raktim94/Vaidyantra/actions/runs/51757320870). These checks are specific to their commits; they do not establish current public-demo uptime, release-image browser verification or clinical readiness.
+ 
+ ### Built and complete (for the synthetic demo)
+ 
+@@ -550,7 +554,7 @@ Not complete: real staff sign-in, a live AWS deployment, a live Bedrock call, cl
+ | Hosting | Local and Docker setups documented; AWS configuration written | No live AWS deployment has been verified. The public demo runs on a self-hosted Docker host (`deploy/demo/`), not on AWS. |
+ | Security and readiness | Demo sessions and server-side permission checks | Real identity provider, privacy and operational review, backups and pilot validation. |
+ 
+-Billing, clinical orders beyond the laboratory workflow, coded diagnoses, prescriptions, a patient portal, live notifications and multi-facility operation are not implemented. Cancellation review can record an internal notification intent but sends nothing; message drafts and contact attempts do not imply delivery. The [backlog](BACKLOG.md) tracks remaining work and the [roadmap](ROADMAP.md) covers broader hospital features. There is no reliable completion percentage or date, because several items depend on owner decisions or real-world validation.
++Billing, clinical orders beyond the laboratory workflow, coded diagnoses, prescriptions, a full clinical patient portal, live notifications and multi-facility operation are not implemented. The limited patient account and appointment-request flow described under Features is not a clinical record portal. Cancellation review can record an internal notification intent but sends nothing; message drafts and contact attempts do not imply delivery. The [backlog](BACKLOG.md) tracks remaining work and the [roadmap](ROADMAP.md) covers broader hospital features. There is no reliable completion percentage or date, because several items depend on owner decisions or real-world validation.
+ 
+ ## Testing
+ 
+diff --git a/TUTORIAL.md b/TUTORIAL.md
+index d8672ee809a758d3401046ab4799852fa8c1f85f..e5d5c06a61aba9894f5e0d3745fe1f1157b9e7cc 100644
+--- a/TUTORIAL.md
++++ b/TUTORIAL.md
+@@ -4,7 +4,11 @@ This walkthrough uses synthetic data in the loopback demo. Vaidyantra is a proto
+ 
+ ## Start the demo
+ 
+-Follow the prerequisites and startup commands in [Quick start](README.md#quick-start). Open `http://localhost:8080` on the same machine. The default demo has one synthetic facility in India Standard Time and no browser sign-in.
++For the local walkthrough, follow the prerequisites in [From source](README.md#from-source), use a **fresh, disposable synthetic database**, and start the server with the flags in [Evaluation demo (synthetic data)](README.md#evaluation-demo-synthetic-data) instead of the ordinary first-run command. Open `http://127.0.0.1:8080/staff/`, choose the demo receptionist, and use the Front desk link or command to open the reception view. All appointment dates follow the single demo facility's India Standard Time.
++
++The [Docker and one-command installation](README.md#quick-start) is a different flow: its default address is `http://127.0.0.1:18080`, and a fresh installation opens the setup wizard and has no demo accounts. For a local-only Docker evaluation, use the manual source Compose setup with its default loopback bind. The one-command installer publishes its host port on all interfaces by default. Follow the printed address and setup token if you want to evaluate first-run setup on a separate empty synthetic database. The [documented public demo](README.md) is an optional alternative if available; this guide does not establish its current uptime.
++
++The screenshots below are historical synthetic captures. Buttons, navigation and role-specific screens may differ from the current build; use the current [guided walkthrough](README.md#guided-walkthrough) when following the end-to-end staff demo.
+ 
+ ![Desktop reception workspace with patient lookup, booking and a synthetic appointment queue](docs/assets/reception-desktop.png)
+ 
+@@ -48,7 +52,7 @@ The same reception workspace adapts to mobile and tablet widths. A dark color sc
+ 
+ ## Staff workspace and follow-up
+ 
+-The staff workspace at `/staff/` requires a valid staff session and role in staff mode. The repository does not yet provide browser sign-in or a real identity provider; the browser tests use synthetic session fixtures. These are integration-demo workflows, not a deployment guide for real staff accounts. See the [staff session decision](docs/decisions/STAFF_SESSION_FOUNDATION.md) and [reception API](docs/RECEPTION_API.md).
++The staff workspace at `/staff/` requires a valid staff session and role in staff mode. A fresh installation supports administrator setup and staff username/password sign-in; the evaluation server offers one-click synthetic accounts only when demo sign-in is enabled. Neither the demo accounts nor the application-local sign-in establish real clinical identity or credentials. These are integration-demo workflows, not a deployment guide for real staff accounts. See the [staff session decision](docs/decisions/STAFF_SESSION_FOUNDATION.md) and [reception API](docs/RECEPTION_API.md).
+ 
+ The screenshots in this section come from LOQ browser tests with **mocked synthetic staff sessions and API responses**. They illustrate the interface and do not demonstrate live authentication or delivery.
+ 
+@@ -116,4 +120,4 @@ These captures show the final visible states of the LOQ browser scenarios on 10
+ 
+ ## What is not yet available
+ 
+-The demo does not provide a real identity provider, patient portal, clinical order cancellation, a notification sender or provider, or a production deployment. See the [roadmap](ROADMAP.md) for the broader hospital-management scope and [verification notes](VERIFICATION.md) for test limits.
++The demo does not provide a real identity provider, a full clinical patient portal, clinical order cancellation, a notification sender or provider, or verified production readiness. A limited patient account and appointment-request flow exists at `/account/` when the administrator publishes the public profile; a request is not a booked appointment, and this flow does not expose clinical records. See the [roadmap](ROADMAP.md) for the broader hospital-management scope and [verification notes](VERIFICATION.md) for test limits.

@@ -1,0 +1,148 @@
+diff --git a/web/app/staff/waitlist.tsx b/web/app/staff/waitlist.tsx
+index f961a4a24baf861e2ab1b43fab7ad0e2a4c5ec67..b898ff97a0dd1f145d3c3fea13103b6ead3ae49f 100644
+--- a/web/app/staff/waitlist.tsx
++++ b/web/app/staff/waitlist.tsx
+@@ -2,21 +2,57 @@
+ 
+ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+ import { useT } from "../i18n";
+-import { patientLabel, patientSearch, services, type Patient, type Service } from "../front-desk/model";
++import { facilityClock, patientLabel, patientSearch, services, type Patient, type Service } from "../front-desk/model";
+ 
+ type Offer = { id: number; status: string; startsAt: string; expiresAt: string; deliveredAt?: string; appointmentId?: number };
+ type Entry = { id: number; patientId: number; alias: string; fullName?: string; service: Service; date: string; status: "waiting" | "offered"; position: number; offer?: Offer };
+ 
+ const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+-const today = () => new Date().toLocaleDateString("en-CA");
+-const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
++type WaitlistProps = { csrf: string; canWrite: boolean; onExpired: () => void };
++type FacilityTime = { today: string; format: ReturnType<typeof facilityClock> };
++
++export function Waitlist(props: WaitlistProps) {
++  const { t } = useT();
++  const [clock, setClock] = useState<FacilityTime | null>(null);
++  const [failed, setFailed] = useState(false);
++  const [attempt, setAttempt] = useState(0);
++  const onExpired = useRef(props.onExpired);
++  onExpired.current = props.onExpired;
++  useEffect(() => {
++    let current = true;
++    setFailed(false);
++    async function loadClock() {
++      try {
++        const response = await fetch("/api/facility-clock", { cache: "no-store" });
++        if (!current) return;
++        if (response.status === 401) { onExpired.current(); return; }
++        if (!response.ok) throw new Error();
++        const value = await response.json();
++        if (!current) return;
++        if (typeof value?.today !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value.today) ||
++            typeof value?.timeZone !== "string" || !value.timeZone.trim()) throw new Error();
++        const day = new Date(value.today + "T00:00:00Z");
++        if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== value.today) throw new Error();
++        setClock({ today: value.today, format: facilityClock(value.timeZone) });
++      } catch { if (current) setFailed(true); }
++    }
++    void loadClock();
++    return () => { current = false; };
++  }, [attempt]);
++  // Do not mount the board or its write controls using a workstation-local date fallback.
++  if (!clock) return <section aria-labelledby="waitlist-h">
++    <h2 id="waitlist-h">{t("Waitlist")}</h2>
++    {failed ? <><p role="alert" className="error">{t("Facility date and time could not be loaded.")}</p><button type="button" className="secondary" onClick={() => { setFailed(false); setAttempt(value => value + 1); }}>{t("Retry facility time")}</button></> : <p role="status">{t("Loading")}…</p>}
++  </section>;
++  return <WaitlistBoard {...props} clock={clock} />;
++}
+ 
+ // People waiting for a day that is full. When a place is released, reception offers one exact
+ // time to the next person. An invitation holds nothing: accepting it books through the same
+ // capacity check as any other booking, and an expired one cannot take a place.
+-export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite: boolean; onExpired: () => void }) {
++function WaitlistBoard({ csrf, canWrite, onExpired, clock }: WaitlistProps & { clock: FacilityTime }) {
+   const { t } = useT();
+-  const [date, setDate] = useState(today());
++  const [date, setDate] = useState(clock.today);
+   const [service, setService] = useState<Service>("general");
+   const [entries, setEntries] = useState<Entry[] | null>(null);
+   const [loadFailed, setLoadFailed] = useState(false);
+@@ -119,8 +155,9 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
+   return <section aria-labelledby="waitlist-h">
+     <h2 id="waitlist-h">{t("Waitlist")}</h2>
+     <p className="help">{t("People waiting for a full day, in arrival order. Offer a released time to the next person; an invitation holds nothing and ends when it expires.")}</p>
++    <p className="help">{t("facility time")}: {clock.format.name}</p>
+     <div className="queue-filters">
+-      <div className="field"><label htmlFor="wl-date">{t("Date")}</label><input id="wl-date" type="date" value={date} min={today()} onChange={(e) => { clearFilterResults(); setDate(e.target.value); }} /></div>
++      <div className="field"><label htmlFor="wl-date">{t("Date")}</label><input id="wl-date" type="date" value={date} min={clock.today} onChange={(e) => { clearFilterResults(); setDate(e.target.value); }} /></div>
+       <div className="field"><label htmlFor="wl-service">{t("Service")}</label><select id="wl-service" value={service} onChange={(e) => { clearFilterResults(); setService(e.target.value as Service); }}>{Object.entries(services).map(([id, name]) => <option key={id} value={id}>{t(name)}</option>)}</select></div>
+     </div>
+     {error && <p role="alert" className="error">{error}</p>}
+@@ -130,7 +167,7 @@ export function Waitlist({ csrf, canWrite, onExpired }: { csrf: string; canWrite
+       return mine.length === 0 ? <p className="help">{t("Nobody is waiting for this day and service.")}</p> :
+         <ol className="request-list">{mine.map((e) => <li key={e.id}>
+           <strong>{e.position}. {patientLabel(e)}</strong>
+-          {e.offer ? <p>{t("Invited for")} {clock(e.offer.startsAt)} · {t("answer by")} {clock(e.offer.expiresAt)} · {e.offer.deliveredAt ? t("patient told") : t("patient not yet told")}</p> : <p className="help">{t("Waiting")}</p>}
++          {e.offer ? <p>{t("Invited for")} {clock.format.time(new Date(e.offer.startsAt))} · {t("answer by")} {clock.format.event(new Date(e.offer.expiresAt))} · {e.offer.deliveredAt ? t("patient told") : t("patient not yet told")}</p> : <p className="help">{t("Waiting")}</p>}
+           {canWrite && <div>
+             {e.offer && !e.offer.deliveredAt && <button onClick={() => void act(e, "delivered")}>{t("Patient told")}</button>}{" "}
+             {e.offer && <button onClick={() => void act(e, "accept")}>{t("Patient accepts")}</button>}{" "}
+diff --git a/web/e2e/first-run.mjs b/web/e2e/first-run.mjs
+index 71f6f9d71072818b341f1d50c858a923deae9ba8..681bd5ff2050372985919297fdf26f7657ede1f7 100644
+--- a/web/e2e/first-run.mjs
++++ b/web/e2e/first-run.mjs
+@@ -436,6 +436,56 @@ test("a new install: set up, add staff, staff sign in with their own password",
+     await waitlist.getByText("Booked from the waitlist.").waitFor();
+     await waitlist.getByText("Nobody is waiting for this day and service.").waitFor();
+ 
++    // A workstation in another time zone must still use the facility's date,
++    // appointment instant and full invitation-expiry date. Never fall back to local
++    // time when the facility clock fails. All waitlist responses here are mocked.
++    const clockPage = await browser.newPage({ timezoneId: "UTC", storageState: await page.context().storageState() });
++    try {
++      let clockAvailable = false, clockReads = 0, releasedReads = 0;
++      let invitedBody;
++      const startsAt = "2090-01-03T04:30:00Z", expiresAt = "2090-01-02T09:00:00Z";
++      await clockPage.route("**/api/facility-clock", route => clockAvailable
++        ? route.fulfill({ json: { today: "2090-01-02", timeZone: "Asia/Kolkata" } })
++        : route.fulfill({ status: 503 }));
++      await clockPage.route("**/api/waitlist?*", route => {
++        clockReads++;
++        const date = new URL(route.request().url()).searchParams.get("date");
++        return route.fulfill({ json: date === "2090-01-03" ? [{ id: 990, patientId: 991, alias: "Clock-only synthetic patient", date, service: "general", status: "offered", position: 1, offer: { id: 992, status: "offered", startsAt, expiresAt } }] : [] });
++      });
++      await clockPage.route("**/api/waitlist/released?*", route => {
++        releasedReads++;
++        return route.fulfill({ json: ["11:00"] });
++      });
++      await clockPage.route("**/api/waitlist/offers", route => {
++        invitedBody = route.request().postDataJSON();
++        return route.fulfill({ json: {} });
++      });
++      await clockPage.goto(baseURL + "/staff/#waitlist");
++      const clockPanel = clockPage.getByRole("tabpanel", { name: "Waitlist", exact: true });
++      await clockPanel.getByRole("alert").filter({ hasText: "Facility date and time could not be loaded." }).waitFor();
++      assert.equal(clockReads, 0);
++      assert.equal(releasedReads, 0);
++      assert.equal(await clockPanel.getByLabel("Date", { exact: true }).count(), 0);
++      assert.equal(await clockPanel.getByRole("button", { name: "Invite next person" }).count(), 0);
++      clockAvailable = true;
++      await clockPanel.getByRole("button", { name: "Retry facility time" }).click();
++      const clockDate = clockPanel.getByLabel("Date", { exact: true });
++      await clockDate.waitFor();
++      assert.equal(await clockDate.inputValue(), "2090-01-02");
++      assert.equal(await clockDate.getAttribute("min"), "2090-01-02");
++      await clockDate.fill("2090-01-03");
++      const clockRow = clockPanel.getByRole("listitem").filter({ hasText: "Clock-only synthetic patient" });
++      await clockRow.waitFor();
++      const shown = await clockRow.innerText();
++      const appointment = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" }).format(new Date(startsAt));
++      const expiry = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "long" }).format(new Date(expiresAt));
++      assert.ok(shown.includes(appointment), "the invitation shows 10:00 in facility time");
++      assert.ok(shown.includes(expiry), "the deadline shows Jan 2 and facility time, not the workstation time");
++      await clockPanel.getByRole("button", { name: "Invite for 11:00" }).click();
++      await clockPanel.getByText("The next person in line was invited.", { exact: false }).waitFor();
++      assert.deepEqual(invitedBody, { service: "general", localTime: "2090-01-03T11:00", minutes: 30 });
++    } finally { await clockPage.close(); }
++
+     // Wristband: issue for the visit just booked, then check it with two identifiers.
+     await page.getByRole("tab", { name: "Wristbands", exact: true }).click();
+     const bands = page.getByRole("tabpanel", { name: "Wristbands", exact: true });

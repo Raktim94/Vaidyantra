@@ -1,0 +1,180 @@
+diff --git a/.github/workflows/check.yml b/.github/workflows/check.yml
+index cbc241f9f0d18d4b98f0b88f8f7dd628fbd7c54a..e4cae84c509635b031b033f6ae209c74dea88b88 100644
+--- a/.github/workflows/check.yml
++++ b/.github/workflows/check.yml
+@@ -92,7 +92,7 @@ jobs:
+             SELECT 'Synthetic restart ward',id FROM facility_departments WHERE name='Synthetic restart inpatient';
+           INSERT INTO beds(ward_id,label,staffed,status)
+             SELECT id, labels.label, true, labels.status
+-            FROM wards CROSS JOIN (VALUES ('Restart occupied','occupied'),('Restart destination','reserved'),('Restart cleaning','cleaning')) AS labels(label,status)
++            FROM wards CROSS JOIN (VALUES ('Restart occupied','occupied'),('Restart destination','ready'),('Restart cleaning','cleaning')) AS labels(label,status)
+             WHERE name='Synthetic restart ward';
+           INSERT INTO patients(alias,full_name) VALUES ('Demo Patient 9871','Synthetic Restart One'),('Demo Patient 9872','Synthetic Restart Two');
+           INSERT INTO admissions(patient_id,status,bed_id,request_key,requested_capabilities,accepted_at,placed_at)
+@@ -101,8 +101,6 @@ jobs:
+           INSERT INTO admissions(patient_id,status,bed_id,request_key,requested_capabilities,discharged_at)
+             SELECT p.id,'discharged',b.id,'restart-discharged',ARRAY[]::text[],clock_timestamp()
+             FROM patients p, beds b WHERE p.alias='Demo Patient 9872' AND b.label='Restart cleaning';
+-          INSERT INTO bed_transfers(admission_id,destination_bed_id,status)
+-            SELECT a.id,b.id,'reserved' FROM admissions a, beds b WHERE a.request_key='restart-placed' AND b.label='Restart destination';
+           INSERT INTO cleaning_tasks(admission_id,bed_id)
+             SELECT a.id,b.id FROM admissions a, beds b WHERE a.request_key='restart-discharged' AND b.label='Restart cleaning';
+           INSERT INTO bed_events(admission_id,bed_id,kind)
+@@ -119,18 +117,68 @@ jobs:
+             'transfers', (SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id) FROM bed_transfers t JOIN admissions a ON a.id=t.admission_id WHERE a.request_key='restart-placed'),
+             'claims', (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.bed_id) FROM bed_claims c JOIN admissions a ON a.id=c.admission_id WHERE a.request_key='restart-placed'),
+             'cleaning', (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.id) FROM cleaning_tasks c JOIN admissions a ON a.id=c.admission_id WHERE a.request_key='restart-discharged'),
++            'reviews', (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.revision) FROM bed_requirement_reviews r JOIN admissions a ON a.id=r.admission_id WHERE a.request_key='restart-placed'),
+             'history', (SELECT jsonb_agg(to_jsonb(e) ORDER BY e.id) FROM bed_events e JOIN admissions a ON a.id=e.admission_id WHERE a.request_key IN ('restart-placed','restart-discharged'))
+           );
+           SQL
+           }
++          login() {
++            curl -fsS -c "$scratch/cookies" -H 'Content-Type: application/json' \
++              -d "{\"subject\":\"$1\"}" http://127.0.0.1:18080/api/staff/demo-login >/dev/null
++            token="$(awk '$6 == "__Host-vaidyantra-staff" {print $7}' "$scratch/cookies")"
++            [[ -n "$token" ]] || { echo "Demo login did not issue a staff cookie" >&2; exit 1; }
++            cookie="__Host-vaidyantra-staff=$token"
++            curl -fsS -H "Cookie: $cookie" http://127.0.0.1:18080/api/staff/session > "$scratch/session.json"
++            csrf="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["csrfToken"])' "$scratch/session.json")"
++            instance="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["instance"])' "$scratch/session.json")"
++          }
++          post_action() {
++            local path="$1" body="$2" expected="${3:-204}" code
++            code="$(curl -sS -o "$scratch/action.json" -w '%{http_code}' -X POST \
++              -H "Cookie: $cookie" -H "X-CSRF-Token: $csrf" -H "Demo-Instance: $instance" \
++              -H 'Content-Type: application/json' -d "$body" "http://127.0.0.1:18080$path")"
++            [[ "$code" == "$expected" ]] || { cat "$scratch/action.json" >&2; echo "$path returned $code" >&2; return 1; }
++          }
++          assert_board() {
++            curl -fsS -H "Cookie: $cookie" http://127.0.0.1:18080/api/beds > "$scratch/board.json"
++            python3 - "$scratch/board.json" "$admission" "$1" "$2" "$3" <<'PYTHON'
++          import json, sys
++          with open(sys.argv[1]) as f:
++              board = json.load(f)
++          a = next(a for a in board["admissions"] if a["id"] == int(sys.argv[2]))
++          assert a["status"] == "placed" and a["bedLabel"] == "Restart occupied", a
++          assert a["requirementsVerified"] and a["requirementsRevision"] == 1, a
++          assert a["reservationVersion"] == int(sys.argv[3]), a
++          beds = [b for w in board["wards"] for b in w["beds"]]
++          source = next(b for b in beds if b["label"] == "Restart occupied")
++          destination = next(b for b in beds if b["label"] == "Restart destination")
++          assert source["status"] == "occupied" and source["admissionId"] == a["id"], source
++          assert destination["status"] == sys.argv[4], destination
++          if sys.argv[5] == "none":
++              assert not a.get("transfer"), a
++          else:
++              assert a["transfer"]["id"] == int(sys.argv[5]) and a["transfer"]["status"] == "reserved", a
++          PYTHON
++          }
++          admission="$(sql -Atc "SELECT id FROM admissions WHERE request_key='restart-placed'")"
++          destination="$(sql -Atc "SELECT id FROM beds WHERE label='Restart destination'")"
++          login demo-nurse
++          post_action "/api/admissions/$admission/verify-requirements" '{"requiredCapabilities":[],"requirementsRevision":0,"reservationVersion":0}'
++          login demo-bed-manager
++          post_action "/api/admissions/$admission/transfers" "{\"bedId\":$destination,\"reservationVersion\":0}"
++          cancelled_transfer="$(sql -Atc "SELECT id FROM bed_transfers WHERE admission_id=$admission AND status='reserved'")"
++          assert_board 1 reserved "$cancelled_transfer"
++          post_action "/api/admissions/$admission/transfers/$cancelled_transfer/cancel" '{}'
++          assert_board 2 ready none
+           sql <<'SQL'
+           DO $$
+           BEGIN
+-            IF (SELECT count(*) FROM bed_claims c JOIN admissions a ON a.id=c.admission_id WHERE a.request_key='restart-placed') <> 2
++            IF (SELECT count(*) FROM bed_claims c JOIN admissions a ON a.id=c.admission_id WHERE a.request_key='restart-placed') <> 1
+               OR NOT EXISTS (SELECT 1 FROM admissions a JOIN beds b ON b.id=a.bed_id WHERE a.request_key='restart-placed' AND a.status='placed' AND b.label='Restart occupied' AND b.status='occupied')
+-              OR NOT EXISTS (SELECT 1 FROM bed_transfers t JOIN admissions a ON a.id=t.admission_id JOIN beds b ON b.id=t.destination_bed_id WHERE a.request_key='restart-placed' AND t.status='reserved' AND b.label='Restart destination' AND b.status='reserved')
++              OR NOT EXISTS (SELECT 1 FROM bed_transfers t JOIN admissions a ON a.id=t.admission_id JOIN beds b ON b.id=t.destination_bed_id WHERE a.request_key='restart-placed' AND a.reservation_version=2 AND a.requirements_revision=1 AND t.status='cancelled' AND b.label='Restart destination' AND b.status='ready')
+               OR NOT EXISTS (SELECT 1 FROM cleaning_tasks c JOIN admissions a ON a.id=c.admission_id JOIN beds b ON b.id=c.bed_id WHERE a.request_key='restart-discharged' AND c.status='open' AND b.label='Restart cleaning' AND b.status='cleaning')
+-              OR (SELECT count(*) FROM bed_events e JOIN admissions a ON a.id=e.admission_id WHERE a.request_key IN ('restart-placed','restart-discharged')) <> 2
++              OR (SELECT count(*) FROM bed_events e JOIN admissions a ON a.id=e.admission_id WHERE a.request_key IN ('restart-placed','restart-discharged')) <> 4
++              OR (SELECT count(*) FROM bed_requirement_reviews r JOIN admissions a ON a.id=r.admission_id WHERE a.request_key='restart-placed' AND r.revision=1) <> 1
+             THEN RAISE EXCEPTION 'Synthetic restart fixture is incomplete'; END IF;
+           END $$;
+           SQL
+@@ -138,6 +186,25 @@ jobs:
+           stop_server
+           start_server
+           [[ "$(snapshot)" == "$before" ]] || { echo "Bed state changed after application restart" >&2; exit 1; }
++          assert_board 2 ready none
++          post_action "/api/admissions/$admission/transfers" "{\"bedId\":$destination,\"reservationVersion\":1}" 409
++          grep -Fq 'The admission or transfer plan changed' "$scratch/action.json"
++          [[ "$(snapshot)" == "$before" ]] || { echo "Stale transfer reservation changed state" >&2; exit 1; }
++          post_action "/api/admissions/$admission/transfers" "{\"bedId\":$destination,\"reservationVersion\":2}"
++          transfer="$(sql -Atc "SELECT id FROM bed_transfers WHERE admission_id=$admission AND status='reserved'")"
++          [[ -n "$transfer" && "$transfer" != "$cancelled_transfer" ]]
++          assert_board 3 reserved "$transfer"
++          sql <<'SQL'
++          DO $$
++          BEGIN
++            IF (SELECT count(*) FROM bed_claims c JOIN admissions a ON a.id=c.admission_id WHERE a.request_key='restart-placed') <> 2
++              OR (SELECT count(*) FROM bed_transfers t JOIN admissions a ON a.id=t.admission_id WHERE a.request_key='restart-placed' AND t.status IN ('reserved','cancelled')) <> 2
++              OR NOT EXISTS (SELECT 1 FROM bed_events e JOIN admissions a ON a.id=e.admission_id JOIN staff_accounts s ON s.id=e.staff_id
++                WHERE a.request_key='restart-placed' AND e.kind='bed_released' AND s.subject='demo-bed-manager' AND s.issuer='https://demo-staff.invalid')
++            THEN RAISE EXCEPTION 'Transfer reservation did not preserve both claims and cancellation history'; END IF;
++          END $$;
++          SQL
++          before="$(snapshot)"
+           stop_server
+           docker restart "$POSTGRES_CONTAINER" >/dev/null
+           for attempt in {1..80}; do
+@@ -147,15 +214,14 @@ jobs:
+           docker exec "$POSTGRES_CONTAINER" pg_isready -U demo -d bed_restart_test
+           start_server
+           [[ "$(snapshot)" == "$before" ]] || { echo "Bed state changed after PostgreSQL and application restart" >&2; exit 1; }
++          assert_board 3 reserved "$transfer"
++          # Reject a stale change to the reviewed requirements after both orderly restarts.
++          login demo-nurse
++          assert_board 3 reserved "$transfer"
++          post_action "/api/admissions/$admission/revise-requirements" '{"requiredCapabilities":["oxygen"],"requirementsRevision":1,"reservationVersion":2,"reason":"Synthetic stale review"}' 409
++          grep -Fq 'The admission or requirements changed' "$scratch/action.json"
++          [[ "$(snapshot)" == "$before" ]] || { echo "Stale requirements review changed state" >&2; exit 1; }
+           # Exercise a real synthetic staff action after both orderly restarts.
+-          curl -fsS -c "$scratch/cookies" -H 'Content-Type: application/json' \
+-            -d '{"subject":"demo-nurse"}' http://127.0.0.1:18080/api/staff/demo-login >/dev/null
+-          token="$(awk '$6 == "__Host-vaidyantra-staff" {print $7}' "$scratch/cookies")"
+-          [[ -n "$token" ]] || { echo "Demo login did not issue a staff cookie" >&2; exit 1; }
+-          cookie="__Host-vaidyantra-staff=$token"
+-          curl -fsS -H "Cookie: $cookie" http://127.0.0.1:18080/api/staff/session > "$scratch/session.json"
+-          csrf="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["csrfToken"])' "$scratch/session.json")"
+-          instance="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["instance"])' "$scratch/session.json")"
+           task="$(sql -Atc "SELECT c.id FROM cleaning_tasks c JOIN admissions a ON a.id=c.admission_id WHERE a.request_key='restart-discharged'")"
+           curl -fsS -H "Cookie: $cookie" http://127.0.0.1:18080/api/cleaning > "$scratch/cleaning.json"
+           python3 -c 'import json,sys; assert any(str(item["id"]) == sys.argv[2] for item in json.load(open(sys.argv[1])))' "$scratch/cleaning.json" "$task"
+@@ -199,17 +265,8 @@ jobs:
+           [[ "$reconnected" == true ]] || { echo "Application did not reconnect after PostgreSQL restart" >&2; cat "$scratch/server.log" >&2; exit 1; }
+           cmp "$scratch/before-reconnect.json" "$scratch/after-reconnect.json"
+           [[ "$(snapshot)" == "$before_live_db_restart" ]] || { echo "Bed state changed after live PostgreSQL restart" >&2; exit 1; }
+-          # Continue the retained transfer through review, acceptance and placement.
+-          admission="$(sql -Atc "SELECT id FROM admissions WHERE request_key='restart-placed'")"
+-          transfer="$(sql -Atc "SELECT id FROM bed_transfers WHERE admission_id=$admission AND status='reserved'")"
+-          post_action() {
+-            local path="$1" body="$2" code
+-            code="$(curl -sS -o "$scratch/action.json" -w '%{http_code}' -X POST \
+-              -H "Cookie: $cookie" -H "X-CSRF-Token: $csrf" -H "Demo-Instance: $instance" \
+-              -H 'Content-Type: application/json' -d "$body" "http://127.0.0.1:18080$path")"
+-            [[ "$code" == 204 ]] || { cat "$scratch/action.json" >&2; echo "$path returned $code" >&2; return 1; }
+-          }
+-          post_action "/api/admissions/$admission/verify-requirements" '{"requiredCapabilities":[],"requirementsRevision":0,"reservationVersion":0}'
++          # Continue the already reviewed retained transfer through acceptance and placement.
++          assert_board 3 reserved "$transfer"
+           post_action "/api/admissions/$admission/transfers/$transfer/accept" '{}'
+           sql <<'SQL'
+           DO $$
+@@ -217,6 +274,7 @@ jobs:
+             IF NOT EXISTS (SELECT 1 FROM admissions a JOIN beds b ON b.id=a.bed_id
+               JOIN bed_transfers t ON t.admission_id=a.id JOIN beds dest ON dest.id=t.destination_bed_id
+               WHERE a.request_key='restart-placed' AND a.status='placed' AND b.label='Restart occupied'
++              AND a.reservation_version=3 AND a.requirements_revision=1
+               AND b.status='occupied' AND t.status='accepted' AND dest.label='Restart destination' AND dest.status='reserved')
+               OR (SELECT count(*) FROM bed_claims c JOIN admissions a ON a.id=c.admission_id WHERE a.request_key='restart-placed') <> 2
+             THEN RAISE EXCEPTION 'Post-restart acceptance did not preserve location and claims'; END IF;
+@@ -228,7 +286,7 @@ jobs:
+           BEGIN
+             IF NOT EXISTS (SELECT 1 FROM admissions a JOIN beds dest ON dest.id=a.bed_id JOIN bed_transfers t ON t.admission_id=a.id
+               WHERE a.request_key='restart-placed' AND a.status='placed' AND dest.label='Restart destination'
+-              AND dest.status='occupied' AND t.status='completed')
++              AND dest.status='occupied' AND t.status='completed' AND a.reservation_version=4 AND a.requirements_revision=1)
+               OR NOT EXISTS (SELECT 1 FROM cleaning_tasks c JOIN beds b ON b.id=c.bed_id JOIN admissions a ON a.id=c.admission_id
+                 WHERE a.request_key='restart-placed' AND b.label='Restart occupied' AND b.status='cleaning' AND c.status='open')
+               OR (SELECT count(*) FROM bed_claims c JOIN admissions a ON a.id=c.admission_id WHERE a.request_key='restart-placed') <> 1
