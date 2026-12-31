@@ -30,11 +30,25 @@ func allowedHost(host string) bool {
 	return host == "localhost" || host == "127.0.0.1" || host == "::1" || publicHosts[host] != nil
 }
 
+// setHardeningHeaders sets the headers shared by both boundaries. HSTS is sent
+// only when the request arrived over TLS (directly or through a proxy that says
+// so), so a plain-HTTP facility install is not affected.
+func setHardeningHeaders(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Cross-Origin-Opener-Policy", "same-origin")
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()")
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		h.Set("Strict-Transport-Security", "max-age=31536000")
+	}
+}
+
 func demoBoundary(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("X-Frame-Options", "DENY")
+		setHardeningHeaders(w, r)
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 		host := r.Host
 		if value, _, err := net.SplitHostPort(host); err == nil {
@@ -64,9 +78,7 @@ func demoBoundary(next http.Handler) http.Handler {
 // cross-site requests and any Origin that is not this server.
 func openBoundary(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("X-Frame-Options", "DENY")
+		setHardeningHeaders(w, r)
 		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
