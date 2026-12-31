@@ -33,6 +33,8 @@ UNION ALL SELECT 'catalogue_import_batches', count(*) FROM catalogue_import_batc
 UNION ALL SELECT 'catalogue_import_rows', count(*) FROM catalogue_import_rows
 UNION ALL SELECT 'staff_accounts', count(*) FROM staff_accounts
 UNION ALL SELECT 'staff_reception_audit', count(*) FROM staff_reception_audit
+UNION ALL SELECT 'patient_attachments', count(*) FROM patient_attachments
+UNION ALL SELECT 'attachment_versions', count(*) FROM attachment_versions
 ORDER BY 1;
 SQL
 

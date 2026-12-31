@@ -80,6 +80,40 @@ link_check "visit_notes -> appointments" "SELECT count(*) FROM visit_notes v WHE
 link_check "catalogue_import_rows -> batches" "SELECT count(*) FROM catalogue_import_rows r WHERE NOT EXISTS (SELECT 1 FROM catalogue_import_batches b WHERE b.id = r.batch_id)"
 link_check "staff_reception_audit -> staff_accounts" "SELECT count(*) FROM staff_reception_audit x WHERE NOT EXISTS (SELECT 1 FROM staff_accounts s WHERE s.id = x.staff_id)"
 
+link_check "patient_attachments -> patients" "SELECT count(*) FROM patient_attachments x WHERE NOT EXISTS (SELECT 1 FROM patients p WHERE p.id = x.patient_id)"
+link_check "attachment_versions -> patient_attachments" "SELECT count(*) FROM attachment_versions v WHERE NOT EXISTS (SELECT 1 FROM patient_attachments x WHERE x.id = v.attachment_id)"
+
+# Attachment files: every database row must have its file in the matching archive,
+# with the recorded size and SHA-256. A missing archive, a missing file or a changed
+# file is a failure, so an incomplete attachment backup is detected.
+hash_file() { if command -v sha256sum >/dev/null 2>&1; then sha256sum -- "$1" | cut -d' ' -f1; else shasum -a 256 -- "$1" | cut -d' ' -f1; fi; }
+attachment_rows="$(sql "SELECT storage_path || E'\t' || encode(sha256, 'hex') || E'\t' || size_bytes FROM (SELECT storage_path, sha256, size_bytes FROM patient_attachments UNION SELECT storage_path, sha256, size_bytes FROM attachment_versions) f ORDER BY 1")"
+archive="${dump%.dump}.attachments.tar.gz"
+if [[ -z "$attachment_rows" ]]; then
+  echo "attachments: no attachment rows in the database"
+elif [[ ! -f "$archive" ]]; then
+  fail "attachments: database has $(wc -l <<<"$attachment_rows" | tr -d ' ') file reference(s) but no attachment archive was backed up"
+else
+  (cd -- "$(dirname -- "$archive")" && sha256sum --check --status -- "$(basename -- "$archive").sha256") \
+    || fail "attachments: checksum mismatch for $(basename -- "$archive")"
+  files_dir="$(mktemp -d)"
+  trap 'rm -rf -- "$files_dir"; cleanup' EXIT
+  tar -C "$files_dir" -xzf "$archive"
+  checked=0
+  while IFS=$'\t' read -r name digest size; do
+    [[ -n "$name" ]] || continue
+    file="$files_dir/$name"
+    if [[ ! -f "$file" ]]; then
+      fail "attachments: missing file $name"
+    elif [[ "$(wc -c < "$file" | tr -d ' ')" != "$size" || "$(hash_file "$file")" != "$digest" ]]; then
+      fail "attachments: $name differs from its recorded size or SHA-256"
+    else
+      checked=$((checked + 1))
+    fi
+  done <<<"$attachment_rows"
+  echo "attachments: $checked file(s) match their recorded size and SHA-256"
+fi
+
 if (( failures > 0 )); then
   echo "restore check FAILED: $failures problem(s)" >&2
   exit 1

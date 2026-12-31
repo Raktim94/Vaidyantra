@@ -39,6 +39,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: web
       - run: bash scripts/check.sh
+      - name: Backup and restore with attachments
+        run: bash scripts/restore-attachments-test.sh
       - name: Verify bed state survives application and PostgreSQL restarts
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
