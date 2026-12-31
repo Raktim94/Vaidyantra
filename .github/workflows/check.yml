@@ -40,7 +40,10 @@ jobs:
         working-directory: web
       - run: bash scripts/check.sh
       - name: Backup and restore with attachments
-        run: bash scripts/restore-attachments-test.sh
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y postgresql-client-18 >/dev/null
+          PG_BIN=/usr/lib/postgresql/18/bin bash scripts/restore-attachments-test.sh
       - name: Verify bed state survives application and PostgreSQL restarts
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
