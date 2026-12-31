@@ -19,7 +19,7 @@ Register patients, book appointments, manage arrivals and hand patients off, wit
 [![Go](https://img.shields.io/badge/API-Go-00add8)](api/go.mod)
 [![PostgreSQL](https://img.shields.io/badge/data-PostgreSQL-4169e1)](api/schema.sql)
 
-[Quick start](#quick-start) · [Screenshots](#screenshots) · [Features](#features) · [Architecture](#architecture) · [Tutorial](TUTORIAL.md) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md) · [Website](https://vaidyantra.raktimranjit.in) ([source](website/)) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[Get it on Microsoft Store](https://apps.microsoft.com/detail/9p6stth53zt8?hl=en-US&gl=US) · [Quick start](#quick-start) · [Screenshots](#screenshots) · [Features](#features) · [Architecture](#architecture) · [Tutorial](TUTORIAL.md) · [Documentation](docs/README.md) · [Roadmap](ROADMAP.md) · [Website](https://vaidyantra.raktimranjit.in) ([source](website/)) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 </div>
 
@@ -412,6 +412,10 @@ The full set is in the [tutorial gallery](TUTORIAL.md#workflow-screenshot-galler
 Reception and staff captures come from the project's Chromium browser tests; staff screens use mocked sessions and API responses, so they illustrate the interface and do not show live authentication or message delivery. The earlier gallery below does not include Overview, AI intake, or Bengali screens. Capture dates and provenance are in [docs/assets/README.md](docs/assets/README.md).
 
 ## Quick start
+
+### Windows (Microsoft Store)
+
+Vaidyantra is on the [Microsoft Store](https://apps.microsoft.com/detail/9p6stth53zt8?hl=en-US&gl=US). Install it from the Store page on Windows. The Store app has the same pre-pilot limits as the rest of this project: synthetic data only, not clinical software.
 
 Vaidyantra installs as a real application: an empty database, a one-time setup token, your own administrator, then your own staff. Nothing is pre-filled, and there are no built-in accounts.
 
