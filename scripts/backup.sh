@@ -44,7 +44,7 @@ mv -- "$partial" "$dump"
 (cd -- "$backup_dir" && sha256sum -- "$(basename -- "$dump")" > "$(basename -- "$dump").sha256")
 "${PG_BIN:+$PG_BIN/}pg_restore" --list "$dump" > /dev/null
 
-bytes=$(stat -c %s -- "$dump")
+bytes=$(wc -c < "$dump" | tr -d ' ')
 attachments="${FRONT_DESK_ATTACHMENT_DIR:-${FRONT_DESK_DATA_DIR:+$FRONT_DESK_DATA_DIR/attachments}}"
 if [[ -n "$attachments" && -d "$attachments" ]]; then
   files="$backup_dir/vaidyantra-demo-$stamp.attachments.tar.gz"
